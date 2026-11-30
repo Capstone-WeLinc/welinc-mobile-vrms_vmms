@@ -613,6 +613,7 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
     useState<PdfExportModalState | null>(null);
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
   const [pullRefreshing, setPullRefreshing] = useState(false);
   const [reloadVersion, setReloadVersion] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
@@ -728,17 +729,26 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
 
   const refreshWorkOrders = () => {
     if (isLoading || pullRefreshing) return;
+    setRefreshNotice(null);
     setPullRefreshing(true);
     onLoadingChange?.(true);
     const reloadFromCache = () => setReloadVersion((version) => version + 1);
     if (syncService) {
       void syncService.sync()
-        .catch((error) => console.warn("[WorkOrderScreen] Pull-to-refresh sync failed", error))
+        .then(result => {
+          if (result.status === "offline") setRefreshNotice("Offline. Showing saved work orders.");
+        })
+        .catch(() => setRefreshNotice("Refresh failed. Showing saved work orders. Pull down to retry."))
         .finally(reloadFromCache);
     } else {
       reloadFromCache();
     }
   };
+
+  const refreshControl = <RefreshControl refreshing={pullRefreshing} onRefresh={refreshWorkOrders} colors={["#1a1f6e", "#d4a93f"]} tintColor="#1a1f6e" progressBackgroundColor="#ffffff" />;
+  const refreshFeedback = refreshNotice ? (
+    <Text accessibilityRole="alert" style={{ color: "#854d0e", paddingVertical: 8 }}>{refreshNotice}</Text>
+  ) : null;
 
   useEffect(() => {
     onLoadingChange?.(isLoading);
@@ -2701,8 +2711,9 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
           }}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-          refreshControl={<RefreshControl refreshing={pullRefreshing} onRefresh={refreshWorkOrders} colors={["#1a1f6e", "#d4a93f"]} tintColor="#1a1f6e" progressBackgroundColor="#ffffff" />}
+          refreshControl={refreshControl}
         >
+          {refreshFeedback}
           {/* Step 1: Details */}
           {activeStep === "details" && (
             <>
@@ -3600,8 +3611,9 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
       contentContainerStyle={styles.listPageContent}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-      refreshControl={<RefreshControl refreshing={pullRefreshing} onRefresh={refreshWorkOrders} colors={["#1a1f6e", "#d4a93f"]} tintColor="#1a1f6e" progressBackgroundColor="#ffffff" />}
+      refreshControl={refreshControl}
     >
+      {refreshFeedback}
       <View style={styles.pageHeader}>
         <MobilePageHeader
           title="Work Orders"
