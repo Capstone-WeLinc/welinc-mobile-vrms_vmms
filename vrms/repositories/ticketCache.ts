@@ -194,6 +194,17 @@ export async function readTicket(
   return { ticket: JSON.parse(row.json), hasDetail: row.has_detail === 1, fetchedAt: row.fetched_at };
 }
 
+/** Child 0001, AC-1: My tickets rows with no current detail, in list order, at most `limit`. */
+export async function idsNeedingDetail(ownerUserId: string, limit: number): Promise<string[]> {
+  const database = await vrmsDb();
+  const rows = await database.getAllAsync<{ id: string }>(
+    'SELECT id FROM vrms_tickets WHERE owner_user_id = ? AND in_mine = 1 AND has_detail = 0 ORDER BY sort_key LIMIT ?',
+    ownerUserId,
+    limit,
+  );
+  return rows.map((row) => row.id);
+}
+
 /** Sign out: every VRMS row goes, beside VMMS's clearDatabase(). */
 export async function clearVrmsData(): Promise<void> {
   const database = await vrmsDb();

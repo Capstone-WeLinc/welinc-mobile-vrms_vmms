@@ -1,5 +1,6 @@
 // VRMS spec 0035 child 0001: the one rule, the in order replay per ticket and the retry steps.
 import { replayPass, type OutboxStore, type ReplayApi } from "../sync/replay";
+import { runLimited } from "../sync/runLimited";
 import {
   LATER_MOVE_REASON,
   NO_LONGER_ON_TICKET,
@@ -186,5 +187,21 @@ describe("replay pass (AC-4, AC-5)", () => {
     const { store } = fakeStore([{ ...tick("t1"), owner_user_id: "someone-else" }]);
     const api = fakeApi();
     expect(await replayPass(OWNER, store, api, NOW)).toEqual({ sent: 0, notApplied: 0, waiting: 0 });
+  });
+});
+
+describe("detail prefetch (child 0001, AC-1)", () => {
+  it("runs at most 4 at a time and keeps going past a failure", async () => {
+    let active = 0;
+    let peak = 0;
+    const result = await runLimited(Array.from({ length: 10 }, (_, i) => i), 4, async (i) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      active -= 1;
+      if (i === 3) throw new Error("one ticket failed");
+    });
+    expect(peak).toBe(4);
+    expect(result).toEqual({ done: 9, failed: 1 });
   });
 });

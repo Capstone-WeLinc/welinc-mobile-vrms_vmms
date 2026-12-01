@@ -10,6 +10,7 @@ import {
   saveListPage,
   type TicketList,
 } from '../repositories/ticketCache';
+import { prefetchDetails } from '../sync/prefetch';
 import type { TicketPage, TicketView } from '../types';
 
 const ROUTES: Record<TicketList, { url: string; params: Record<string, string> }> = {
@@ -59,6 +60,8 @@ export function useTicketList(userId: string, list: TicketList, search = '') {
       await saveListPage(userId, list, page, data.data, now);
       setFetchedAt(now);
       setTickets(await readList(userId, list));
+      // Child 0001, AC-1: the details follow in the background, so every ticket opens offline
+      if (list === 'mine') void prefetchDetails(userId).catch(() => undefined);
     },
     [list, term, userId],
   );
