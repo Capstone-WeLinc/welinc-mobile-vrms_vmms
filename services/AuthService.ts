@@ -293,14 +293,14 @@ export class AuthService {
   }
 
   async updateOwnProfile(
-    profile: Pick<AuthenticatedUser, "name" | "email" | "contact">,
+    profile: Pick<AuthenticatedUser, "name" | "contact">,
   ): Promise<AuthenticatedUser> {
     const token = await this.profileToken();
     if (!token) throw new Error("Your session has expired. Please log in again.");
 
     const response = await this.api.patch<AuthenticatedUser>(
       "/auth/profile",
-      profile,
+      { name: profile.name, contact: profile.contact },
       { headers: { Authorization: `Bearer ${token}` } },
     );
 
