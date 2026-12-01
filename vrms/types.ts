@@ -46,6 +46,8 @@ export type TicketView = {
   closedAt: string | null;
   issues: TicketIssue[];
   mechanics: { id: string; name: string }[];
+  /** Child 0001, AC-3: this phone's waiting changes for the ticket (from the cache, never the server). */
+  pendingCount?: number;
 };
 
 export type TicketMove = {

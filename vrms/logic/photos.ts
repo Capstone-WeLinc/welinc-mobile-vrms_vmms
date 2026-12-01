@@ -49,12 +49,3 @@ export function photoResize(
   if (width <= maxSide && height <= maxSide) return null;
   return width >= height ? { width: maxSide } : { height: maxSide };
 }
-
-/** AC-13: how a failed upload reads in its Not sent row. */
-export function uploadFailureText(status: number | undefined, serverMessage: string | null): string {
-  if (status === undefined) return "Not sent: you're offline or the connection dropped.";
-  if (status === 409 && serverMessage) return serverMessage;
-  if (status === 413) return 'Not sent: the photo is too large.';
-  if (status === 403) return "Not sent: you can't add photos to this ticket now.";
-  return serverMessage ?? 'Not sent: the server refused it.';
-}

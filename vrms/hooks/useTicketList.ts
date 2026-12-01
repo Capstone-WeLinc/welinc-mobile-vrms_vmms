@@ -10,6 +10,7 @@ import {
   saveListPage,
   type TicketList,
 } from '../repositories/ticketCache';
+import { onOutboxChange } from '../sync/engine';
 import { prefetchDetails } from '../sync/prefetch';
 import type { TicketPage, TicketView } from '../types';
 
@@ -126,8 +127,13 @@ export function useTicketList(userId: string, list: TicketList, search = '') {
       }
       if (active) void refresh();
     })();
+    // Child 0001, AC-3: a queued or sent change updates the cards' Waiting to send marker
+    const stop = onOutboxChange(() => {
+      if (active) void showCached().catch(() => 0);
+    });
     return () => {
       active = false;
+      stop();
     };
   }, [list, refresh, showCached, userId]);
 

@@ -1,0 +1,97 @@
+import { vrmsApi } from '../api/client';
+import { outboxStore } from '../repositories/outbox';
+import type { TicketDetail } from '../types';
+import { replayPass, type PassResult, type ReplayApi } from './replay';
+
+// VRMS spec 0035 child 0001, AC-4: one send at a time over the whole queue, and a signal the
+// screens listen to so counts, markers and the Not applied list follow each change.
+
+type Listener = () => void;
+const listeners = new Set<Listener>();
+
+export function onOutboxChange(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Something changed in the queue (a row written, sent, refused or dismissed). */
+export function outboxChanged(): void {
+  for (const listener of listeners) listener();
+}
+
+// Upload progress per queued photo row, 0 to 1 (index AC-13)
+type ProgressListener = (rowFile: string, progress: number) => void;
+const progressListeners = new Set<ProgressListener>();
+
+export function onUploadProgress(listener: ProgressListener): () => void {
+  progressListeners.add(listener);
+  return () => {
+    progressListeners.delete(listener);
+  };
+}
+
+export const liveApi: ReplayApi = {
+  async readTicket(ticketId) {
+    const { data } = await vrmsApi.get<TicketDetail>(`/vrms/repairs/${ticketId}`);
+    return data;
+  },
+  async move(ticketId, body) {
+    const { data } = await vrmsApi.patch<TicketDetail>(`/vrms/repairs/${ticketId}/status`, body);
+    return data;
+  },
+  async tick(ticketId, step) {
+    await vrmsApi.patch(`/vrms/repairs/${ticketId}/issues/${step.issueId}/steps/${step.stepId}`, {
+      checked: step.checked,
+    });
+  },
+  async uploadPhoto(ticketId, filePath, photo) {
+    const form = new FormData();
+    // React Native's FormData takes a file as { uri, name, type }; the same file every try
+    form.append('file', { uri: filePath, name: 'photo.jpg', type: 'image/jpeg' } as unknown as Blob);
+    form.append('kind', 'PHOTO');
+    form.append('group', photo.group);
+    form.append('takenAt', photo.takenAt);
+    await vrmsApi.post(`/vrms/repairs/${ticketId}/attachments`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (event) => {
+        if (!event.total) return;
+        const progress = Math.min(event.loaded / event.total, 1);
+        for (const listener of progressListeners) listener(filePath, progress);
+      },
+    });
+  },
+};
+
+let running: Promise<PassResult> | null = null;
+let again = false;
+
+/**
+ * AC-4: sends what is due. Only one pass runs; a call during a pass runs one more pass after
+ * it, so a change queued meanwhile is not left for the next trigger.
+ */
+export function syncNow(owner: string): Promise<PassResult> {
+  if (running) {
+    again = true;
+    return running;
+  }
+  running = (async () => {
+    let total: PassResult = { sent: 0, notApplied: 0, waiting: 0 };
+    do {
+      again = false;
+      const pass = await replayPass(owner, outboxStore, liveApi);
+      total = {
+        sent: total.sent + pass.sent,
+        notApplied: total.notApplied + pass.notApplied,
+        waiting: pass.waiting,
+      };
+      if (pass.sent || pass.notApplied) outboxChanged();
+    } while (again);
+    return total;
+  })().finally(() => {
+    running = null;
+    outboxChanged();
+  });
+  return running;
+}

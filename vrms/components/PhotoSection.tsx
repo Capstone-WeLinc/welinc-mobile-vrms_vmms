@@ -4,7 +4,8 @@ import { ActivityIndicator, Alert, Image, Modal, Pressable, StyleSheet, Text, Vi
 import type { PendingPhoto, PhotoSource, TicketPhoto } from '../hooks/useTicketPhotos';
 import { colors } from '../theme';
 
-// VRMS spec 0035, AC-12 to AC-13a: Before and After photos, Add photo, uploads, Not sent, viewer
+// VRMS spec 0035, AC-12 to AC-13a: Before and After photos, Add photo, uploads, Not sent, viewer.
+// Child 0001, AC-1: offline, photos already on the server are not drawn (their links expire).
 
 type Props = {
   before: TicketPhoto[];
@@ -53,7 +54,7 @@ function Thumbs({
         <View key={photo.key} style={styles.thumb}>
           <Image source={{ uri: photo.uri }} style={[styles.thumb, styles.dim]} />
           <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${Math.round((photo.progress ?? 0) * 100)}%` }]} />
+            <View style={[styles.progressFill, { width: `${Math.round(photo.progress * 100)}%` }]} />
           </View>
         </View>
       ))}
@@ -80,12 +81,7 @@ export function PhotoSection({
       <View style={styles.header}>
         <Text style={styles.section}>Photos</Text>
         {canAdd ? (
-          <Pressable
-            accessibilityRole="button"
-            disabled={offline}
-            onPress={() => chooseSource(onAdd)}
-            style={[styles.addButton, offline && styles.disabled]}
-          >
+          <Pressable accessibilityRole="button" onPress={() => chooseSource(onAdd)} style={styles.addButton}>
             <Text style={styles.addText}>Add photo</Text>
           </Pressable>
         ) : null}
@@ -93,9 +89,9 @@ export function PhotoSection({
       <View style={styles.block}>
         {loadError ? <Text style={styles.error}>{loadError}</Text> : null}
         <Text style={styles.group}>Before</Text>
-        <Thumbs photos={before} uploading={uploading.filter((p) => p.group === 'BEFORE')} onOpen={setViewing} />
+        <Thumbs photos={offline ? [] : before} uploading={uploading.filter((p) => p.group === 'BEFORE')} onOpen={setViewing} />
         <Text style={styles.group}>After</Text>
-        <Thumbs photos={after} uploading={uploading.filter((p) => p.group === 'AFTER')} onOpen={setViewing} />
+        <Thumbs photos={offline ? [] : after} uploading={uploading.filter((p) => p.group === 'AFTER')} onOpen={setViewing} />
         {failed.map((photo) => (
           <View key={photo.key} style={styles.failedRow}>
             <Image source={{ uri: photo.uri }} style={styles.smallThumb} />
@@ -108,7 +104,9 @@ export function PhotoSection({
             </Pressable>
           </View>
         ))}
-        {offline && canAdd ? <Text style={styles.none}>Adding photos needs a connection.</Text> : null}
+        {offline && (before.length > 0 || after.length > 0) ? (
+          <Text style={styles.none}>Offline: photos already sent show when you&apos;re back online.</Text>
+        ) : null}
       </View>
       <Modal visible={viewing !== null} transparent animationType="fade" onRequestClose={() => setViewing(null)}>
         <Pressable accessibilityLabel="Close photo" style={styles.viewer} onPress={() => setViewing(null)}>
@@ -137,7 +135,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   addText: { color: colors.primaryForeground, fontSize: 14, fontWeight: '600' },
-  disabled: { opacity: 0.5 },
   block: {
     backgroundColor: colors.card,
     borderRadius: 8,

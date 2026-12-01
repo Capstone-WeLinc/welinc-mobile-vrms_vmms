@@ -27,6 +27,7 @@ export function TicketRow({ ticket, onPress }: { ticket: TicketView; onPress: ()
         {due ? <Text style={styles.caption}>{due}</Text> : null}
         <Text style={[styles.caption, styles.id]}>{ticket.repairNumber}</Text>
       </View>
+      {ticket.pendingCount ? <Text style={styles.waiting}>Waiting to send</Text> : null}
     </Pressable>
   );
 }
@@ -44,5 +45,6 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   issue: { fontSize: 15, lineHeight: 20, color: colors.foreground },
   caption: { fontSize: 12, color: colors.mutedForeground },
+  waiting: { fontSize: 12, fontWeight: '600', color: colors.primary },
   id: { fontFamily: MONO, marginLeft: 'auto' },
 });

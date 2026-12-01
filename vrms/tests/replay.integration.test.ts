@@ -1,5 +1,6 @@
 // VRMS spec 0035 child 0001: the one rule, the in order replay per ticket and the retry steps.
 import { replayPass, type OutboxStore, type ReplayApi } from "../sync/replay";
+import { applyWaiting, effectiveBlock, waitingLabel, waitingMove } from "../sync/overlay";
 import { runLimited } from "../sync/runLimited";
 import {
   LATER_MOVE_REASON,
@@ -203,5 +204,39 @@ describe("detail prefetch (child 0001, AC-1)", () => {
     });
     expect(peak).toBe(4);
     expect(result).toEqual({ done: 9, failed: 1 });
+  });
+});
+
+describe("waiting changes on top of the cached ticket (child 0001, AC-2, AC-3)", () => {
+  const cached = {
+    status: "ASSIGNED",
+    workStartedAt: null,
+    issues: [{ id: "i1", steps: [{ id: "s1", checkedAt: null }] }],
+  } as unknown as TicketDetail;
+
+  it("shows a queued Start work, its work start and a queued tick", () => {
+    const rows = [startWork("t1"), tick("t1")];
+    const shown = applyWaiting(cached, rows);
+    expect(shown.status).toBe("IN_PROGRESS");
+    expect(shown.workStartedAt).toBe(rows[0].created_at);
+    expect(shown.issues[0].steps[0].checkedAt).toBe(rows[1].created_at);
+    expect(waitingMove(rows)).toBe("IN_PROGRESS");
+  });
+
+  it("draws nothing for Not applied rows", () => {
+    const rows = [{ ...startWork("t1"), state: "not_applied" as const }];
+    expect(applyWaiting(cached, rows).status).toBe("ASSIGNED");
+    expect(waitingMove(rows)).toBeNull();
+  });
+
+  it("lets a waiting After photo unblock Send for verification", () => {
+    expect(effectiveBlock({ blockedBy: "afterPhoto" }, [photo("t1")])).toBeNull();
+    expect(effectiveBlock({ blockedBy: "beforePhoto" }, [photo("t1")])).toBe("beforePhoto");
+  });
+
+  it("counts waiting changes in words", () => {
+    expect(waitingLabel(0)).toBeNull();
+    expect(waitingLabel(1)).toBe("1 waiting to send");
+    expect(waitingLabel(3)).toBe("3 waiting to send");
   });
 });

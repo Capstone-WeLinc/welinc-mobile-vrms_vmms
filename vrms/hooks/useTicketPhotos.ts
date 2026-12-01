@@ -1,21 +1,17 @@
-import { isAxiosError } from 'axios';
 import { SaveFormat, ImageManipulator } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, Linking } from 'react-native';
 
 import { vrmsApi, vrmsErrorMessage } from '../api/client';
-import {
-  PHOTO_QUALITY,
-  photoGroupFor,
-  photoResize,
-  photoTakenAt,
-  uploadFailureText,
-  type PhotoGroup,
-} from '../logic/photos';
+import { PHOTO_QUALITY, photoGroupFor, photoResize, photoTakenAt, type PhotoGroup } from '../logic/photos';
+import { enqueue } from '../repositories/outbox';
+import { onUploadProgress, outboxChanged, syncNow } from '../sync/engine';
+import type { OutboxRow, PhotoPayload } from '../sync/replayRules';
 
-// VRMS spec 0035, AC-12 to AC-13a: the ticket's photos, adding one, and the Not sent row.
-// Not sent photos live in memory in this slice; child 0001 keeps them across restarts.
+// VRMS spec 0035, AC-12 to AC-13a, and child 0001, AC-2 and AC-8: the ticket's photos and
+// adding one. A new photo goes into the outbox with its resized file, its group and its time
+// before anything is sent, so a dead spot or a killed app loses nothing.
 
 export type TicketPhoto = {
   id: string;
@@ -32,14 +28,29 @@ type AttachmentList = {
 
 export type PendingPhoto = {
   key: string;
-  /** The resized file: every retry sends these same bytes, so a resend counts as a duplicate. */
+  /** The queued file: every try sends these same bytes, so a resend counts as a duplicate. */
   uri: string;
   group: PhotoGroup;
-  takenAt: string;
-  /** 0 to 1 while it uploads; null once it failed. */
-  progress: number | null;
+  /** 0 to 1 while it uploads; 0 while it waits. */
+  progress: number;
+  /** The reason it was Not applied, or null while it waits or sends. */
   error: string | null;
+  row: OutboxRow;
 };
+
+/** The ticket's queued photos (waiting and Not applied), from the outbox rows `useTicket` reads. */
+export function pendingPhotos(rows: OutboxRow[], progress: Record<string, number>): PendingPhoto[] {
+  return rows
+    .filter((row) => row.kind === 'ticket.photo' && row.file_path)
+    .map((row) => ({
+      key: row.id,
+      uri: row.file_path as string,
+      group: (JSON.parse(row.payload) as PhotoPayload).group,
+      progress: progress[row.file_path as string] ?? 0,
+      error: row.state === 'not_applied' ? row.last_error : null,
+      row,
+    }));
+}
 
 export type PhotoSource = 'camera' | 'gallery';
 
@@ -76,59 +87,45 @@ async function prepare(asset: ImagePicker.ImagePickerAsset): Promise<string> {
   return saved.uri;
 }
 
-export function useTicketPhotos(ticketId: string, workStartedAt: string | null, enabled: boolean) {
+export function useTicketPhotos(
+  userId: string,
+  ticketId: string,
+  workStartedAt: string | null,
+  enabled: boolean,
+  online: boolean,
+) {
   const [photos, setPhotos] = useState<TicketPhoto[]>([]);
   const [canAdd, setCanAdd] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [pending, setPending] = useState<PendingPhoto[]>([]);
-  const counter = useRef(0);
+  const [progress, setProgress] = useState<Record<string, number>>({});
+  const [loaded, setLoaded] = useState(false);
 
   const reload = useCallback(async () => {
-    if (!enabled) return;
+    if (!enabled || !online) return;
     try {
       const { data } = await vrmsApi.get<AttachmentList>(`/vrms/repairs/${ticketId}/attachments`);
       setPhotos(data.items.filter((item) => [...BEFORE_KINDS, ...AFTER_KINDS].includes(item.kind)));
       setCanAdd(data.can.addFiles);
       setLoadError(null);
+      setLoaded(true);
     } catch (error) {
       setLoadError(vrmsErrorMessage(error, "Photos couldn't load."));
     }
-  }, [ticketId, enabled]);
+  }, [ticketId, enabled, online]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void reload();
   }, [reload]);
 
-  const patch = (key: string, change: Partial<PendingPhoto>) =>
-    setPending((list) => list.map((p) => (p.key === key ? { ...p, ...change } : p)));
-
-  const send = useCallback(
-    async (photo: PendingPhoto) => {
-      patch(photo.key, { progress: 0, error: null });
-      const form = new FormData();
-      // React Native's FormData takes a file as { uri, name, type }
-      form.append('file', { uri: photo.uri, name: `photo-${photo.key}.jpg`, type: 'image/jpeg' } as unknown as Blob);
-      form.append('kind', 'PHOTO');
-      form.append('group', photo.group);
-      form.append('takenAt', photo.takenAt);
-      try {
-        // A duplicate answer (the same bytes already there) counts as sent (AC-13)
-        await vrmsApi.post(`/vrms/repairs/${ticketId}/attachments`, form, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-          onUploadProgress: (event) => {
-            if (event.total) patch(photo.key, { progress: Math.min(event.loaded / event.total, 1) });
-          },
-        });
-        setPending((list) => list.filter((p) => p.key !== photo.key));
-        await reload();
-      } catch (error) {
-        const status = isAxiosError(error) ? error.response?.status : undefined;
-        const message = status === undefined ? null : vrmsErrorMessage(error, '');
-        patch(photo.key, { progress: null, error: uploadFailureText(status, message || null) });
-      }
-    },
-    [ticketId, reload],
+  // Upload progress on the thumbnail (AC-13); a finished upload refreshes the server's list
+  useEffect(
+    () =>
+      onUploadProgress((file, value) => {
+        setProgress((current) => ({ ...current, [file]: value }));
+        if (value >= 1) setTimeout(() => void reload(), 300);
+      }),
+    [reload],
   );
 
   const add = useCallback(
@@ -146,43 +143,30 @@ export function useTicketPhotos(ticketId: string, workStartedAt: string | null, 
         const returnedAt = new Date();
         const asset = result.canceled ? undefined : result.assets[0];
         if (!asset) return;
-        // The group and time are fixed now, before any upload or retry (spec 0035)
-        const group = photoGroupFor(workStartedAt);
-        const takenAt = photoTakenAt(source === 'gallery' ? asset.exif : null, returnedAt);
-        const uri = await prepare(asset);
-        counter.current += 1;
-        const photo: PendingPhoto = {
-          key: `${Date.now()}-${counter.current}`,
-          uri,
-          group,
-          takenAt,
-          progress: 0,
-          error: null,
+        // The group and time are fixed now, before the row is written (spec 0035, child 0001 AC-8)
+        const payload: PhotoPayload = {
+          group: photoGroupFor(workStartedAt),
+          takenAt: photoTakenAt(source === 'gallery' ? asset.exif : null, returnedAt),
         };
-        setPending((list) => [...list, photo]);
-        await send(photo);
+        const file = await prepare(asset);
+        await enqueue({ owner: userId, kind: 'ticket.photo', ticketId, payload, sourceFile: file });
+        outboxChanged();
+        if (online) await syncNow(userId).catch(() => undefined);
       } catch (error) {
         Alert.alert("Couldn't add the photo", error instanceof Error ? error.message : 'Try again.');
       }
     },
-    [workStartedAt, send],
+    [online, ticketId, userId, workStartedAt],
   );
-
-  const retry = (key: string) => {
-    const photo = pending.find((p) => p.key === key);
-    if (photo) void send(photo);
-  };
-  const remove = (key: string) => setPending((list) => list.filter((p) => p.key !== key));
 
   return {
     before: photos.filter((p) => BEFORE_KINDS.includes(p.kind)),
     after: photos.filter((p) => AFTER_KINDS.includes(p.kind)),
-    pending,
-    canAdd,
+    progress,
+    /** Offline before the first load the add right is unknown: the ticket's own rules decide. */
+    canAdd: loaded ? canAdd : true,
     loadError,
     reload,
     add,
-    retry,
-    remove,
   };
 }

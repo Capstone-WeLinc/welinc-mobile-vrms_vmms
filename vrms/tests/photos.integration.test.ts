@@ -1,5 +1,5 @@
 // VRMS spec 0035, AC-12 and AC-13: the photo group, taken time, resize and Not sent text.
-import { photoGroupFor, photoResize, photoTakenAt, uploadFailureText } from "../logic/photos";
+import { photoGroupFor, photoResize, photoTakenAt } from "../logic/photos";
 
 describe("photo group (AC-12)", () => {
   it("is Before until work starts and After once it has", () => {
@@ -35,16 +35,5 @@ describe("photo resize (AC-12)", () => {
     expect(photoResize(4000, 3000)).toEqual({ width: 2048 });
     expect(photoResize(3000, 4000)).toEqual({ height: 2048 });
     expect(photoResize(2048, 1536)).toBeNull();
-  });
-});
-
-describe("Not sent text (AC-13)", () => {
-  it("shows the server's cap message and plain reasons otherwise", () => {
-    expect(uploadFailureText(409, "This ticket already has 20 After photos.")).toBe(
-      "This ticket already has 20 After photos.",
-    );
-    expect(uploadFailureText(undefined, null)).toMatch(/offline/);
-    expect(uploadFailureText(413, null)).toMatch(/too large/);
-    expect(uploadFailureText(500, null)).toMatch(/refused/);
   });
 });

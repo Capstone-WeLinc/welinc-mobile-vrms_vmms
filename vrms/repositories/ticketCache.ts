@@ -153,11 +153,11 @@ export async function saveListPage(
 
 export async function readList(ownerUserId: string, list: TicketList): Promise<TicketView[]> {
   const database = await vrmsDb();
-  const rows = await database.getAllAsync<Pick<CachedTicketRow, 'json'>>(
-    `SELECT json FROM vrms_tickets WHERE owner_user_id = ? AND ${LIST_FLAG[list]} = 1 ORDER BY sort_key`,
+  const rows = await database.getAllAsync<Pick<CachedTicketRow, 'json' | 'pending_count'>>(
+    `SELECT json, pending_count FROM vrms_tickets WHERE owner_user_id = ? AND ${LIST_FLAG[list]} = 1 ORDER BY sort_key`,
     ownerUserId,
   );
-  return rows.map((row) => JSON.parse(row.json) as TicketView);
+  return rows.map((row) => ({ ...(JSON.parse(row.json) as TicketView), pendingCount: row.pending_count ?? 0 }));
 }
 
 export async function listFetchedAt(list: TicketList): Promise<string | null> {

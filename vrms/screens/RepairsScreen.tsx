@@ -12,7 +12,9 @@ import {
 } from 'react-native';
 
 import { TicketRow } from '../components/TicketRow';
+import { useQueueCounts } from '../hooks/useQueueCounts';
 import { useTicketList } from '../hooks/useTicketList';
+import { waitingLabel } from '../sync/overlay';
 import { updatedLabel } from '../logic/cacheRules';
 import { colors } from '../theme';
 import { TicketScreen } from './TicketScreen';
@@ -48,6 +50,7 @@ export function RepairsScreen({ userId, initialTicketId = null, refreshSignal = 
   const history = useTicketList(userId, 'history', search);
   const list = segment === 'active' ? mine : history;
   const offline = list.offline || net.isConnected === false;
+  const queue = useQueueCounts(userId);
   const updated = updatedLabel(list.fetchedAt);
 
   const firstSignal = useRef(refreshSignal);
@@ -116,6 +119,12 @@ export function RepairsScreen({ userId, initialTicketId = null, refreshSignal = 
         ) : null}
         {updated ? <Text style={styles.caption}>{updated}</Text> : null}
         {offline ? <Text style={styles.offline}>Offline, showing your last copy</Text> : null}
+        {queue.waiting > 0 ? <Text style={styles.offline}>{waitingLabel(queue.waiting)}</Text> : null}
+        {queue.refused > 0 ? (
+          <Text style={styles.error}>
+            {queue.refused === 1 ? '1 change' : `${queue.refused} changes`} not applied: open the ticket to see why
+          </Text>
+        ) : null}
         {list.error ? <Text style={styles.error}>{list.error}</Text> : null}
       </View>
       <FlatList
