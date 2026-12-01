@@ -61,10 +61,11 @@ describe('VRMS push data (AC-21)', () => {
 });
 
 describe('push permission and token (AC-18)', () => {
-  it('asks only while the phone allows it, and shows the settings line after a refusal', () => {
+  it('asks while the phone allows it, Android 13 never asked included, and is blocked after', () => {
     expect(pushPermissionOf('granted', true)).toBe('granted');
     expect(pushPermissionOf('undetermined', true)).toBe('ask');
-    expect(pushPermissionOf('denied', true)).toBe('blocked');
+    expect(pushPermissionOf('denied', true)).toBe('ask');
+    expect(pushPermissionOf('denied', false)).toBe('blocked');
     expect(pushPermissionOf('undetermined', false)).toBe('blocked');
   });
 

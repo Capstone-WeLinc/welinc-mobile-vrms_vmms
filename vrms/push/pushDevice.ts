@@ -46,8 +46,15 @@ export type RegisterResult = 'registered' | 'blocked' | 'unavailable';
  * failure only means no push, never an error on screen.
  */
 export async function registerPushDevice(): Promise<RegisterResult> {
+  const result = await register();
+  // Dev builds only: the outcome shows in Metro, since a failure is silent on screen
+  if (__DEV__) console.log(`[push] register: ${result.outcome}`, result.detail ?? '');
+  return result.outcome;
+}
+
+async function register(): Promise<{ outcome: RegisterResult; detail?: string }> {
   // Emulators and Expo Go get no remote push token
-  if (!Device.isDevice || Platform.OS === 'web') return 'unavailable';
+  if (!Device.isDevice || Platform.OS === 'web') return { outcome: 'unavailable', detail: 'no device' };
   try {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL, {
@@ -60,11 +67,11 @@ export async function registerPushDevice(): Promise<RegisterResult> {
       const asked = await Notifications.requestPermissionsAsync();
       permission = pushPermissionOf(asked.status, asked.canAskAgain);
     }
-    if (permission !== 'granted') return 'blocked';
+    if (permission !== 'granted') return { outcome: 'blocked', detail: permission };
     const id = projectId();
-    if (!id) return 'unavailable';
+    if (!id) return { outcome: 'unavailable', detail: 'no project id' };
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: id });
-    if (!isExpoPushToken(token)) return 'unavailable';
+    if (!isExpoPushToken(token)) return { outcome: 'unavailable', detail: 'bad token' };
     await vrmsApi.put('/vrms/notifications/push-devices', {
       expoToken: token,
       platform: Platform.OS === 'ios' ? 'ios' : 'android',
@@ -72,9 +79,22 @@ export async function registerPushDevice(): Promise<RegisterResult> {
       deviceName: Device.modelName?.slice(0, 100) ?? undefined,
     });
     await SecureStore.setItemAsync(TOKEN_KEY, token);
-    return 'registered';
+    return { outcome: 'registered', detail: token };
+  } catch (error) {
+    return { outcome: 'unavailable', detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
+ * AC-18: back in the app after turning notifications on in the phone's settings, register
+ * without a restart. Never asks: it only registers a phone that is allowed and not yet registered.
+ */
+export async function registerIfNewlyAllowed(): Promise<void> {
+  try {
+    if (await SecureStore.getItemAsync(TOKEN_KEY)) return;
+    if ((await readPushPermission()) === 'granted') await registerPushDevice();
   } catch {
-    return 'unavailable';
+    // Same as a failed register: no push, nothing on screen
   }
 }
 

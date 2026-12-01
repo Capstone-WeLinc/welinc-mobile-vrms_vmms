@@ -102,7 +102,7 @@ export function NotificationSettingsCard() {
         </View>
       ) : (
         <>
-          {view.pushAvailable && permission === 'blocked' && (
+          {view.pushAvailable && permission !== null && permission !== 'granted' && (
             <View style={styles.notice}>
               <Text style={styles.noticeText}>{PUSH_BLOCKED_TEXT}</Text>
               <Pressable accessibilityRole="button" onPress={() => void Linking.openSettings()} style={styles.linkButton}>

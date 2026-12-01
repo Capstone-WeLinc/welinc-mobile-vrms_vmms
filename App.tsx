@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import {
   Animated,
+  AppState,
   ActivityIndicator,
   Alert,
   Dimensions,
@@ -72,6 +73,7 @@ import { RepairsScreen } from "./vrms/screens/RepairsScreen";
 import { NotificationSettingsCard } from "./vrms/screens/NotificationSettingsCard";
 import {
   configurePushPresentation,
+  registerIfNewlyAllowed,
   registerPushDevice,
   unregisterPushDevice,
 } from "./vrms/push/pushDevice";
@@ -446,7 +448,12 @@ export default function App() {
 
   // VRMS spec 0035, AC-18: register this phone for VRMS push at every app start and sign in
   useEffect(() => {
-    if (userId && holdsVrms) void registerPushDevice();
+    if (!userId || !holdsVrms) return;
+    void registerPushDevice();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void registerIfNewlyAllowed();
+    });
+    return () => sub.remove();
   }, [userId, holdsVrms]);
 
   // AC-21: a tap on a VRMS push opens its ticket; one that arrives while open refreshes the list

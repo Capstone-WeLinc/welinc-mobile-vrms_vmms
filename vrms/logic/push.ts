@@ -35,10 +35,13 @@ export function olderPushesForTicket(
 
 export type PushPermission = 'granted' | 'ask' | 'blocked';
 
-/** AC-18: ask only while the phone still lets the app ask; a refusal shows the settings line. */
+/**
+ * AC-18: ask whenever the phone still lets the app ask. Android 13 and later report a permission
+ * the app never asked for as `denied` with `canAskAgain`, so `denied` alone never means blocked.
+ */
 export function pushPermissionOf(status: string, canAskAgain: boolean): PushPermission {
   if (status === 'granted') return 'granted';
-  return canAskAgain && status !== 'denied' ? 'ask' : 'blocked';
+  return canAskAgain ? 'ask' : 'blocked';
 }
 
 /** An Expo push token as the backend accepts it (`ExponentPushToken[…]` or `ExpoPushToken[…]`). */
