@@ -69,6 +69,16 @@ import {
 } from "./services/mobileAudiences";
 import { clearVrmsData } from "./vrms/repositories/ticketCache";
 import { RepairsScreen } from "./vrms/screens/RepairsScreen";
+import { NotificationSettingsCard } from "./vrms/screens/NotificationSettingsCard";
+import {
+  configurePushPresentation,
+  registerPushDevice,
+  unregisterPushDevice,
+} from "./vrms/push/pushDevice";
+import { usePushRouting } from "./vrms/push/usePushRouting";
+
+// VRMS spec 0035, AC-21: pushes that arrive while the app is open still show
+configurePushPresentation();
 
 const authService = new AuthService(API_BASE_URL);
 const welinc = require("./assets/welinc_logo.jpg");
@@ -255,6 +265,7 @@ export default function App() {
   // VRMS spec 0035, AC-2 and AC-3: the systems this person may use here, and their roles
   const [audienceState, setAudienceState] = useState<AudienceState | null>(null);
   const holdsVmms = Boolean(audienceState?.audiences.includes("VMMS"));
+  const holdsVrms = Boolean(audienceState?.audiences.includes("VRMS"));
   // AC-3: VMMS's inbox (a VMMS call) only loads for a VMMS person
   const inbox = useNotifications(holdsVmms ? user?.id : undefined);
   const globalSearchHistory = useSearchHistory(user?.id, "global");
@@ -382,6 +393,8 @@ export default function App() {
   const logout = async () => {
     syncService.stopAutoSync();
     try {
+      // VRMS spec 0035, AC-18: drop this phone from VRMS push first; bounded, never blocks sign out
+      await unregisterPushDevice();
       await authService.recordLogout();
       await authService.clearSession();
       // Prevent one account from seeing another account's cached data.
@@ -430,6 +443,27 @@ export default function App() {
     };
     // logout is recreated each render; the subscription only follows the person
   }, [userId]);
+
+  // VRMS spec 0035, AC-18: register this phone for VRMS push at every app start and sign in
+  useEffect(() => {
+    if (userId && holdsVrms) void registerPushDevice();
+  }, [userId, holdsVrms]);
+
+  // AC-21: a tap on a VRMS push opens its ticket; one that arrives while open refreshes the list
+  const [pushTicket, setPushTicket] = useState<{ id: string; n: number } | null>(null);
+  const [repairsRefresh, setRepairsRefresh] = useState(0);
+  usePushRouting(Boolean(userId) && holdsVrms, {
+    onOpenTicket: (id) => {
+      setPushTicket((current) => ({ id, n: (current?.n ?? 0) + 1 }));
+      setActiveScreen("repairs");
+    },
+    onVrmsPush: () => setRepairsRefresh((n) => n + 1),
+  });
+  // A ticket opened from a push opens once: leaving the tab forgets it
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (activeScreen !== "repairs") setPushTicket(null);
+  }, [activeScreen]);
 
   // AC-2: a hidden tab is never the open one; the app opens on its home tab
   const audiencesKey = audienceState?.audiences.join(",");
@@ -929,8 +963,10 @@ export default function App() {
           />
         ) : shownScreen === "repairs" ? (
           <RepairsScreen
-            key={navigationReloadKey}
+            key={`${navigationReloadKey}-${pushTicket?.n ?? 0}`}
             userId={user.id}
+            initialTicketId={pushTicket?.id ?? null}
+            refreshSignal={repairsRefresh}
             onLoadingChange={setIsPageRefreshing}
           />
         ) : shownScreen === "notifications" ? (
@@ -1191,6 +1227,8 @@ export default function App() {
                 </View>
               ) : null}
             </View>
+
+            {holdsVrms ? <NotificationSettingsCard /> : null}
 
             <TouchableOpacity
               style={styles.logoutButton}

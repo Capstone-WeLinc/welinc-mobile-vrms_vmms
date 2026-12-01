@@ -1,5 +1,5 @@
 import { useNetInfo } from '@react-native-community/netinfo';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -21,13 +21,15 @@ type Props = {
   userId: string;
   /** A ticket to open straight away (a notification tap, AC-16). */
   initialTicketId?: string | null;
+  /** Grows when a VRMS push arrives while the app is open: refresh the lists (spec 0035, AC-21). */
+  refreshSignal?: number;
   onLoadingChange?: (loading: boolean) => void;
 };
 
 type Segment = 'active' | 'history';
 
 // VRMS spec 0035, AC-5, AC-6 and AC-14: the Repairs tab opens on My tickets, with History beside it
-export function RepairsScreen({ userId, initialTicketId = null, onLoadingChange }: Props) {
+export function RepairsScreen({ userId, initialTicketId = null, refreshSignal = 0, onLoadingChange }: Props) {
   const [segment, setSegment] = useState<Segment>('active');
   const [open, setOpen] = useState<{ id: string; fromHistory: boolean } | null>(
     initialTicketId ? { id: initialTicketId, fromHistory: false } : null,
@@ -47,6 +49,15 @@ export function RepairsScreen({ userId, initialTicketId = null, onLoadingChange 
   const list = segment === 'active' ? mine : history;
   const offline = list.offline || net.isConnected === false;
   const updated = updatedLabel(list.fetchedAt);
+
+  const firstSignal = useRef(refreshSignal);
+  const { refresh: refreshMine } = mine;
+  const { refresh: refreshHistory } = history;
+  useEffect(() => {
+    if (refreshSignal === firstSignal.current) return;
+    void refreshMine();
+    void refreshHistory();
+  }, [refreshSignal, refreshMine, refreshHistory]);
 
   useEffect(() => {
     onLoadingChange?.(list.loading);
