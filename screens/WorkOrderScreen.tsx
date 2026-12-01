@@ -6,6 +6,7 @@ import {
   getChangedExecutionItems,
   getChangedPartsSubmissionError,
   getChecklistSubmissionError,
+  calculatePartLineTotal,
   mergeUploadedAttachments,
   normalizePartDetailEntries,
   type PartDetailEntry,
@@ -154,6 +155,25 @@ type WorkOrder = {
   workOrderProgress: string | null;
   repairReferral: MobileRepairReferral | null;
 };
+
+const calculateWorkOrderPartsCost = (order: Pick<WorkOrder, "executionItems" | "partDetails">) =>
+  Math.round(
+    getChangedExecutionItems(order.executionItems).reduce(
+      (total, item) => total + calculatePartLineTotal(
+        order.partDetails[item.id]?.quantity,
+        order.partDetails[item.id]?.materialCost,
+      ),
+      0,
+    ) * 100,
+  ) / 100;
+
+const formatPeso = (value: number) =>
+  new Intl.NumberFormat("en-PH", {
+    style: "currency",
+    currency: "PHP",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
 
 function isRepairReferralStatus(
   value: unknown,
@@ -1136,11 +1156,11 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
 
   const persistWorkOrder = (order: WorkOrder, _status?: string, action = "SAVE") => {
     const partDetails = normalizePartDetailEntries(order.partDetails);
-    const partsCost = Object.values(partDetails).reduce((total, entry) => {
-      if (typeof entry?.partsUsed !== "string" || !entry.partsUsed.trim()) return total;
-      const cost = Number.parseFloat(entry.materialCost);
-      return total + (Number.isFinite(cost) && cost >= 0 ? cost : 0);
-    }, 0);
+    const partsCost = calculateWorkOrderPartsCost({ ...order, partDetails });
+    const laborCost = Number(order.laborCost);
+    const totalCost = Number.isFinite(laborCost) && laborCost >= 0
+      ? Math.round((partsCost + laborCost + Number.EPSILON) * 100) / 100
+      : null;
     const progress = {
       executionItems: Array.isArray(order.executionItems) ? order.executionItems : [], partDetails,
       inspectionItems: Array.isArray(order.inspectionItems) ? order.inspectionItems : [], chiefMechanic: order.chiefMechanic,
@@ -1151,6 +1171,7 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
       rejectionRemarks: order.rejectionRemarks, approvalStatus: order.approvalStatus,
       mechanicSubmitted: order.mechanicSubmitted, workflowStatus: order.status, action,
       partsCost,
+      totalCost,
     };
     const revision = (progressRevision.current.get(order.id) ?? 0) + 1;
     progressRevision.current.set(order.id, revision);
@@ -1161,7 +1182,7 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
     setWorkOrders((current) =>
       current.map((item) =>
         item.id === order.id
-          ? { ...item, workOrderProgress: pendingProgressJson }
+          ? { ...item, partsCost, totalCost, workOrderProgress: pendingProgressJson }
           : item,
       ),
     );
@@ -1908,6 +1929,9 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
           : null,
         serviceOdometerReading: selectedOrder.serviceOdometerReading,
         summary: selectedOrder.summary,
+        partsCost: calculateWorkOrderPartsCost(selectedOrder),
+        laborCost: selectedOrder.laborCost,
+        totalCost: Math.round((calculateWorkOrderPartsCost(selectedOrder) + (Number(selectedOrder.laborCost) || 0) + Number.EPSILON) * 100) / 100,
         scheduleDetails: selectedOrder.scheduleDetails,
         maintenanceRemarks: selectedOrder.maintenanceRemarks,
         rejectionRemarks: isMechanicRole ? selectedOrder.rejectionRemarks : "",
@@ -3066,9 +3090,15 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
                             </Text>
                           </View>
                           <View style={styles.partsItemColumn}>
-                            <Text style={styles.partsLabel}>Material Cost</Text>
+                            <Text style={styles.partsLabel}>Unit price</Text>
                             <Text style={styles.partsValue}>
-                              ₱{Number.parseFloat(entry.materialCost || "0").toFixed(2)}
+                              {formatPeso(Number.parseFloat(entry.materialCost || "0") || 0)}
+                            </Text>
+                          </View>
+                          <View style={styles.partsItemColumn}>
+                            <Text style={styles.partsLabel}>Line total</Text>
+                            <Text style={styles.partsValue}>
+                              {formatPeso(calculatePartLineTotal(entry.quantity, entry.materialCost))}
                             </Text>
                           </View>
                         </View>
@@ -3340,7 +3370,7 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
                     </View>
                     <View style={styles.partsItemRow}>
                       <View style={styles.partsItemColumn}>
-                        <Text style={styles.partsLabel}>Material Cost</Text>
+                        <Text style={styles.partsLabel}>Unit price (₱)</Text>
                         <TextInput
                           style={styles.partsInput}
                           editable={!executionReadOnly}
@@ -3358,6 +3388,9 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
                           placeholder="0.00"
                           placeholderTextColor="#94a3b8"
                         />
+                        <Text style={styles.sectionText}>
+                          Line total: {formatPeso(calculatePartLineTotal(partEntry.quantity, partEntry.materialCost))}
+                        </Text>
                       </View>
                     </View>
                     <Text style={styles.partsLabel}>Photos / Attachments</Text>
@@ -3400,6 +3433,26 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
                 );
               })}
 
+              {getChangedExecutionItems(selectedOrder.executionItems).length > 0 && (
+                <View style={styles.costSummaryRow} accessibilityLabel="Material, labor, and total cost preview">
+                  {(() => {
+                    const materials = calculateWorkOrderPartsCost(selectedOrder);
+                    const labor = Number(selectedOrder.laborCost);
+                    const laborAmount = Number.isFinite(labor) && labor >= 0 ? labor : 0;
+                    return [
+                      { label: "Materials subtotal", value: materials },
+                      { label: "Labor", value: laborAmount },
+                      { label: "Total maintenance cost", value: Math.round((materials + laborAmount + Number.EPSILON) * 100) / 100 },
+                    ].map((cost) => (
+                      <View key={cost.label} style={styles.costCard}>
+                        <Text style={styles.costLabel}>{cost.label}</Text>
+                        <Text style={styles.costValue}>{formatPeso(cost.value)}</Text>
+                      </View>
+                    ));
+                  })()}
+                </View>
+              )}
+
               {getChangedExecutionItems(selectedOrder.executionItems).length === 0 && (
                 <Text style={styles.emptyPartsText}>
                   No checklist items are available for recording parts.
@@ -3419,9 +3472,9 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
               {canChiefReviewSelectedOrder ? (
                 <View style={styles.costSummaryRow} accessibilityLabel="Maintenance cost summary">
                   {[
-                    { label: "Parts Cost", value: selectedOrder.partsCost },
-                    { label: "Labor Cost", value: selectedOrder.laborCost },
-                    { label: "Total Maintenance Cost", value: selectedOrder.totalCost },
+                    { label: "Materials subtotal", value: calculateWorkOrderPartsCost(selectedOrder) },
+                    { label: "Labor", value: selectedOrder.laborCost },
+                    { label: "Total maintenance cost", value: Math.round((calculateWorkOrderPartsCost(selectedOrder) + (Number(selectedOrder.laborCost) || 0) + Number.EPSILON) * 100) / 100 },
                   ].map((cost) => (
                     <View key={cost.label} style={styles.costCard}>
                       <Text style={styles.costLabel}>{cost.label}</Text>

@@ -29,6 +29,19 @@ export interface PartDetailEntry {
   attachmentName: string;
 }
 
+export function calculatePartLineTotal(
+  quantity: string | number | null | undefined,
+  unitPrice: string | number | null | undefined,
+): number {
+  const numericQuantity = Number(quantity);
+  const numericUnitPrice = Number(unitPrice);
+  if (
+    !Number.isFinite(numericQuantity) || numericQuantity <= 0 ||
+    !Number.isFinite(numericUnitPrice) || numericUnitPrice < 0
+  ) return 0;
+  return Math.round((numericQuantity * numericUnitPrice + Number.EPSILON) * 100) / 100;
+}
+
 const asText = (value: unknown): string =>
   typeof value === "string" || typeof value === "number" ? String(value) : "";
 
@@ -91,5 +104,5 @@ export function getChangedPartsSubmissionError(
       !entry?.materialCost?.trim() || !Number.isFinite(cost) || cost < 0 || !entry.attachments?.length;
   });
   if (!incomplete.length) return null;
-  return `Record the parts, quantity, cost, and an attachment for each changed item:\n${incomplete.map((item) => `- ${item.label}`).join("\n")}`;
+  return `Record the parts, quantity, unit price, and an attachment for each changed item:\n${incomplete.map((item) => `- ${item.label}`).join("\n")}`;
 }
