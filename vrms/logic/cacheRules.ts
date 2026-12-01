@@ -3,7 +3,8 @@ import type { TicketDetail, TicketView } from '../types';
 // VRMS spec 0035, AC-6 and the data model: pure rules for the `vrms_tickets` cache, kept apart
 // from SQLite so they can be unit tested.
 
-export const VRMS_SCHEMA_VERSION = 1;
+/** 2: `sync_outbox` and `vrms_tickets.pending_count` (child 0001). */
+export const VRMS_SCHEMA_VERSION = 2;
 export const PAGE_SIZE = 20;
 
 export type CachedTicketRow = {
@@ -16,6 +17,8 @@ export type CachedTicketRow = {
   sort_key: number;
   updated_at: string;
   fetched_at: string;
+  /** Child 0001, AC-3: this ticket's waiting changes; absent on rows written before version 2. */
+  pending_count?: number;
 };
 
 /** The list's position for item `index` of page `page` (1 based), so pages keep the server's order. */

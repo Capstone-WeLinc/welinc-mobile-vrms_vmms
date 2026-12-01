@@ -34,7 +34,29 @@ export async function ensureVrmsTables(db?: SQLiteDatabase): Promise<SQLiteDatab
       fetched_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_vrms_tickets_owner_mine ON vrms_tickets(owner_user_id, in_mine, sort_key);
+    CREATE TABLE IF NOT EXISTS sync_outbox (
+      id TEXT PRIMARY KEY NOT NULL,
+      system TEXT NOT NULL,
+      owner_user_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      base_status TEXT,
+      file_path TEXT,
+      state TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_try_at TEXT NOT NULL,
+      last_error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sync_outbox_owner_state ON sync_outbox(owner_user_id, state, target_id, created_at);
   `);
+  // Version 2 (child 0001): the waiting count on each cached ticket
+  const columns = await database.getAllAsync<{ name: string }>('PRAGMA table_info(vrms_tickets)');
+  if (!columns.some((column) => column.name === 'pending_count')) {
+    await database.execAsync('ALTER TABLE vrms_tickets ADD COLUMN pending_count INTEGER NOT NULL DEFAULT 0');
+  }
   await database.runAsync(
     'INSERT OR REPLACE INTO sync_metadata (key, value) VALUES (?, ?)',
     'vrms_schema_version',
@@ -43,7 +65,8 @@ export async function ensureVrmsTables(db?: SQLiteDatabase): Promise<SQLiteDatab
   return database;
 }
 
-async function db(): Promise<SQLiteDatabase> {
+/** The app database with VRMS's tables ready (shared with the outbox repository). */
+export async function vrmsDb(): Promise<SQLiteDatabase> {
   if (!ready) ready = ensureVrmsTables().catch((error: unknown) => {
     ready = null;
     throw error;
@@ -54,8 +77,9 @@ async function db(): Promise<SQLiteDatabase> {
 async function writeRow(database: SQLiteDatabase, row: CachedTicketRow): Promise<void> {
   await database.runAsync(
     `INSERT OR REPLACE INTO vrms_tickets
-      (id, owner_user_id, json, has_detail, in_mine, in_history, sort_key, updated_at, fetched_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, owner_user_id, json, has_detail, in_mine, in_history, sort_key, updated_at, fetched_at, pending_count)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
+        (SELECT COUNT(*) FROM sync_outbox WHERE target_id = ? AND owner_user_id = ? AND state <> 'not_applied'))`,
     row.id,
     row.owner_user_id,
     row.json,
@@ -65,6 +89,8 @@ async function writeRow(database: SQLiteDatabase, row: CachedTicketRow): Promise
     row.sort_key,
     row.updated_at,
     row.fetched_at,
+    row.id,
+    row.owner_user_id,
   );
 }
 
@@ -74,7 +100,7 @@ async function readRow(database: SQLiteDatabase, id: string): Promise<CachedTick
 
 /** Rows another person cached on this phone go at sign in. */
 export async function pruneOtherOwners(ownerUserId: string): Promise<void> {
-  const database = await db();
+  const database = await vrmsDb();
   await database.runAsync('DELETE FROM vrms_tickets WHERE owner_user_id <> ?', ownerUserId);
 }
 
@@ -97,7 +123,7 @@ export async function saveListPage(
   items: TicketView[],
   fetchedAt: string = new Date().toISOString(),
 ): Promise<void> {
-  const database = await db();
+  const database = await vrmsDb();
   await database.withTransactionAsync(async () => {
     if (page === 1) {
       await database.runAsync(
@@ -126,7 +152,7 @@ export async function saveListPage(
 }
 
 export async function readList(ownerUserId: string, list: TicketList): Promise<TicketView[]> {
-  const database = await db();
+  const database = await vrmsDb();
   const rows = await database.getAllAsync<Pick<CachedTicketRow, 'json'>>(
     `SELECT json FROM vrms_tickets WHERE owner_user_id = ? AND ${LIST_FLAG[list]} = 1 ORDER BY sort_key`,
     ownerUserId,
@@ -135,7 +161,7 @@ export async function readList(ownerUserId: string, list: TicketList): Promise<T
 }
 
 export async function listFetchedAt(list: TicketList): Promise<string | null> {
-  const database = await db();
+  const database = await vrmsDb();
   const row = await database.getFirstAsync<{ value: string }>(
     'SELECT value FROM sync_metadata WHERE key = ?',
     LIST_FETCHED[list],
@@ -148,7 +174,7 @@ export async function saveDetail(
   detail: TicketDetail,
   fetchedAt: string = new Date().toISOString(),
 ): Promise<void> {
-  const database = await db();
+  const database = await vrmsDb();
   const existing = await readRow(database, detail.id);
   await writeRow(database, mergeDetail(existing, detail, { ownerUserId, fetchedAt }));
 }
@@ -158,7 +184,7 @@ export async function readTicket(
   ownerUserId: string,
   id: string,
 ): Promise<{ ticket: TicketView | TicketDetail; hasDetail: boolean; fetchedAt: string } | null> {
-  const database = await db();
+  const database = await vrmsDb();
   const row = await database.getFirstAsync<CachedTicketRow>(
     'SELECT * FROM vrms_tickets WHERE id = ? AND owner_user_id = ?',
     id,
@@ -170,7 +196,7 @@ export async function readTicket(
 
 /** Sign out: every VRMS row goes, beside VMMS's clearDatabase(). */
 export async function clearVrmsData(): Promise<void> {
-  const database = await db();
+  const database = await vrmsDb();
   await database.runAsync('DELETE FROM vrms_tickets');
   await database.runAsync(
     'DELETE FROM sync_metadata WHERE key IN (?, ?)',
