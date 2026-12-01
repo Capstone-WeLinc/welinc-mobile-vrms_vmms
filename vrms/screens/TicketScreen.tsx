@@ -12,9 +12,11 @@ import {
 
 import { PlateChip, PriorityBadge, StatusPill } from '../components/Badges';
 import { ConfirmSheet } from '../components/ConfirmSheet';
+import { PhotoSection } from '../components/PhotoSection';
 import { ResolutionSheet } from '../components/ResolutionSheet';
 import { vrmsErrorMessage } from '../api/client';
 import { useTicket } from '../hooks/useTicket';
+import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { dueLabel } from '../logic/format';
 import { isReadOnlyStatus, phoneMoves, simpleMoveBody } from '../logic/moves';
 import {
@@ -55,6 +57,9 @@ export function TicketScreen({
   const [sheetMessage, setSheetMessage] = useState<string | null>(null);
   const [pulling, setPulling] = useState(false);
   const ticket = view.ticket;
+  const workStartedAt = ticket && view.hasDetail ? (ticket as TicketDetail).workStartedAt : null;
+  // AC-12: photos load once the full ticket is here, and only online
+  const photos = useTicketPhotos(ticketId, workStartedAt, Boolean(ticket && view.hasDetail) && !offline);
   const isOffline = offline || view.offline;
   const tickable = ticket ? canTickSteps(ticket.status, isOffline, readOnly) : false;
 
@@ -96,7 +101,7 @@ export function TicketScreen({
               refreshing={pulling}
               onRefresh={() => {
                 setPulling(true);
-                void view.reload().finally(() => setPulling(false));
+                void Promise.all([view.reload(), photos.reload()]).finally(() => setPulling(false));
               }}
               colors={[colors.primary]}
               tintColor={colors.primary}
@@ -140,6 +145,19 @@ export function TicketScreen({
             </View>
           ))}
 
+          {view.hasDetail ? (
+            <PhotoSection
+              before={photos.before}
+              after={photos.after}
+              pending={photos.pending}
+              canAdd={photos.canAdd && !readOnly}
+              offline={isOffline}
+              loadError={photos.loadError}
+              onAdd={(source) => void photos.add(source)}
+              onRetry={photos.retry}
+              onRemove={photos.remove}
+            />
+          ) : null}
           <Text style={styles.section}>Truck and people</Text>
           <View style={styles.block}>
             <Text style={styles.detail}>{ticket.vehicleModel}</Text>

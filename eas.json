@@ -10,7 +10,8 @@
       "environment": "development",
       "android": {
         "buildType": "apk"
-      }
+      },
+      "channel": "development"
     },
     "preview": {
       "distribution": "internal",
@@ -20,7 +21,8 @@
       },
       "env": {
         "EXPO_PUBLIC_API_BASE_URL": "https://staging-api.welinc.app"
-      }
+      },
+      "channel": "preview"
     }
   }
 }
