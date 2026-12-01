@@ -2,16 +2,18 @@ import { create as createAxios, isAxiosError, type AxiosInstance } from "axios";
 import * as SecureStore from "expo-secure-store";
 import {
   ACCESS_TOKEN_KEY,
-  AUDIENCES_KEY,
   REFRESH_TOKEN_KEY,
+  SystemAccessLostError,
   accessTokenKey,
   clearStoredSession,
   parseAudiences,
   USER_KEY,
   installMobileAuthRefresh,
   MOBILE_CLIENT_ID,
-  refreshAccessToken,
+  profileAudience,
+  refreshAccessTokenFor,
 } from "./mobileAuthRefresh";
+import { readAudienceState, rememberGrant } from "./mobileAudiences";
 import { Platform } from "react-native";
 
 const DEFAULT_API_BASE_URL = "http://localhost:3000";
@@ -208,8 +210,17 @@ export class AuthService {
         SecureStore.setItemAsync(accessTokenKey(signedFor), accessToken),
         SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken),
         SecureStore.setItemAsync(USER_KEY, JSON.stringify(user)),
-        SecureStore.setItemAsync(AUDIENCES_KEY, JSON.stringify(audiences)),
     ]);
+    await rememberGrant(signedFor, { audiences, roles: user.roles });
+  }
+
+  /** The token the shared profile routes take: the first held system's (AC-2, Profile always shows). */
+  private async profileToken(): Promise<string | null> {
+    const audience = await profileAudience();
+    return (
+      (await SecureStore.getItemAsync(accessTokenKey(audience))) ??
+      refreshAccessTokenFor(API_BASE_URL, audience).catch(() => null)
+    );
   }
 
   /**
@@ -217,11 +228,11 @@ export class AuthService {
    * user so already-synchronized data remains available offline.
    */
   async restoreSession(): Promise<AuthenticatedUser | null> {
-    const [token, userJson] = await Promise.all([
-      this.getAccessToken(),
+    const [refreshToken, userJson] = await Promise.all([
+      SecureStore.getItemAsync(REFRESH_TOKEN_KEY),
       SecureStore.getItemAsync(USER_KEY),
     ]);
-    if (!token || !userJson) return null;
+    if (!refreshToken || !userJson) return null;
 
     let storedUser: AuthenticatedUser;
     try {
@@ -234,8 +245,21 @@ export class AuthService {
     }
 
     try {
-      await refreshAccessToken(API_BASE_URL);
-      return storedUser;
+      // AC-4: refresh for the first held system; a system refused on the way is dropped
+      // (mobileAudiences), and when none is left the session is over.
+      for (;;) {
+        const [audience] = (await readAudienceState()).audiences;
+        if (!audience) {
+          await this.clearSession();
+          return null;
+        }
+        try {
+          await refreshAccessTokenFor(API_BASE_URL, audience);
+          return storedUser;
+        } catch (error) {
+          if (!(error instanceof SystemAccessLostError)) throw error;
+        }
+      }
     } catch (error) {
       if (isAxiosError(error) && error.response) {
         if (error.response.status === 401 || error.response.status === 403) {
@@ -271,7 +295,7 @@ export class AuthService {
   async updateOwnProfile(
     profile: Pick<AuthenticatedUser, "name" | "email" | "contact">,
   ): Promise<AuthenticatedUser> {
-    const token = await this.getAccessToken();
+    const token = await this.profileToken();
     if (!token) throw new Error("Your session has expired. Please log in again.");
 
     const response = await this.api.patch<AuthenticatedUser>(
@@ -293,7 +317,7 @@ export class AuthService {
     newPassword: string;
     confirmPassword: string;
   }): Promise<void> {
-    const token = await this.getAccessToken();
+    const token = await this.profileToken();
     if (!token) throw new Error("Please log in again.");
     await this.api.patch("/auth/profile/password", input, {
       headers: { Authorization: `Bearer ${token}` },

@@ -55,7 +55,18 @@ import { isValidPhoneNumber, normalizePhoneNumber } from "./services/phoneNumber
 import { SyncService } from "./services/SyncService";
 import { setVrmsAuthHandlers } from "./vrms/api/client";
 import { RepairsTabIcon } from "./vrms/components/RepairsTabIcon";
-import { holdsVrms } from "./vrms/logic/audiences";
+import {
+  headerTitle,
+  homeScreen,
+  roleLine,
+  visibleScreens,
+  type ScreenKey,
+} from "./vrms/logic/audiences";
+import {
+  readAudienceState,
+  subscribeAudiences,
+  type AudienceState,
+} from "./services/mobileAudiences";
 import { clearVrmsData } from "./vrms/repositories/ticketCache";
 import { RepairsScreen } from "./vrms/screens/RepairsScreen";
 
@@ -241,7 +252,11 @@ export default function App() {
   >("loading");
   const [startupError, setStartupError] = useState<string | null>(null);
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
-  const inbox = useNotifications(user?.id);
+  // VRMS spec 0035, AC-2 and AC-3: the systems this person may use here, and their roles
+  const [audienceState, setAudienceState] = useState<AudienceState | null>(null);
+  const holdsVmms = Boolean(audienceState?.audiences.includes("VMMS"));
+  // AC-3: VMMS's inbox (a VMMS call) only loads for a VMMS person
+  const inbox = useNotifications(holdsVmms ? user?.id : undefined);
   const globalSearchHistory = useSearchHistory(user?.id, "global");
   const [notificationOrderId, setNotificationOrderId] = useState<string | null>(null);
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
@@ -274,9 +289,7 @@ export default function App() {
   >([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [activeScreen, setActiveScreen] = useState<
-    "dashboard" | "work-orders" | "repairs" | "notifications" | "profile"
-  >("dashboard");
+  const [activeScreen, setActiveScreen] = useState<ScreenKey>("dashboard");
   const [navigationReloadKey, setNavigationReloadKey] = useState(0);
   const [dashboardWorkOrderFilter, setDashboardWorkOrderFilter] =
     useState<DashboardWorkOrderFilter | null>(null);
@@ -366,8 +379,6 @@ export default function App() {
     };
   }, []);
 
-  // VRMS spec 0035, AC-4: a refused VRMS refresh hides the Repairs tab; an ended session signs out
-  const [vrmsLost, setVrmsLost] = useState(false);
   const logout = async () => {
     syncService.stopAutoSync();
     try {
@@ -378,7 +389,7 @@ export default function App() {
       await clearVrmsData();
     } finally {
       setUser(null);
-      setVrmsLost(false);
+      setAudienceState(null);
       setActiveScreen("dashboard");
       setIsSearchOpen(false);
       setSearchQuery("");
@@ -390,13 +401,45 @@ export default function App() {
 
   useEffect(() => {
     setVrmsAuthHandlers({
-      onVrmsAccessLost: () => {
-        setVrmsLost(true);
-        setActiveScreen((screen) => (screen === "repairs" ? "notifications" : screen));
-      },
+      // AC-4: the lost system is dropped from the stored audiences, which the listener below shows
+      onVrmsAccessLost: () => undefined,
       onSessionEnded: () => void logout(),
     });
   });
+
+  // AC-2 and AC-4: load the stored audiences for the signed in person and follow every change;
+  // when a refused refresh leaves no system, the app signs out.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    void readAudienceState().then((state) => {
+      if (active) setAudienceState(state);
+    });
+    const unsubscribe = subscribeAudiences((state, lost) => {
+      if (!active) return;
+      setAudienceState(state);
+      if (lost && state.audiences.length === 0) {
+        Alert.alert("Signed out", "Your account no longer uses this app.");
+        void logout();
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+    // logout is recreated each render; the subscription only follows the person
+  }, [userId]);
+
+  // AC-2: a hidden tab is never the open one; the app opens on its home tab
+  const audiencesKey = audienceState?.audiences.join(",");
+  useEffect(() => {
+    if (!audienceState) return;
+    const shown = visibleScreens(audienceState.audiences);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setActiveScreen((screen) => (shown.includes(screen) ? screen : homeScreen(audienceState.audiences)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audiencesKey]);
 
   const confirmLogout = () => {
     setConfirmation("logout");
@@ -504,9 +547,7 @@ export default function App() {
     }
   };
 
-  const navigateTo = (
-    screen: "dashboard" | "work-orders" | "repairs" | "notifications" | "profile",
-  ) => {
+  const navigateTo = (screen: ScreenKey) => {
     setNotificationOrderId(null);
     setSelectedWorkOrderId(null);
     setDashboardWorkOrderFilter(null);
@@ -632,19 +673,31 @@ export default function App() {
       );
     }
 
+    if (!audienceState) {
+      return (
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" />
+        </View>
+      );
+    }
+
+    // AC-3: never render a hidden system's screen, not even for the frame before the effect moves off it
+    const shownScreen = visibleScreens(audienceState.audiences).includes(activeScreen)
+      ? activeScreen
+      : homeScreen(audienceState.audiences);
     const vmmsRole = user.roles.find((item) => item.system === "VMMS")?.role;
     const accessRole = vmmsRole === "CHIEF_MECHANIC" ? "chiefMechanic" : "mechanic";
+    const headerRole = roleLine(shownScreen, audienceState.audiences, audienceState.roles);
+    const profileRole = roleLine("profile", audienceState.audiences, audienceState.roles);
 
-    const tabItems: {
-      key: "dashboard" | "work-orders" | "repairs" | "notifications" | "profile";
-      Icon: (props: { active: boolean }) => ReactElement;
-    }[] = [
-      { key: "dashboard", Icon: DashboardTabIcon },
-      { key: "work-orders", Icon: WorkOrderTabIcon },
-      ...(holdsVrms(user, vrmsLost) ? [{ key: "repairs" as const, Icon: RepairsTabIcon }] : []),
-      { key: "notifications", Icon: ({ active }: { active: boolean }) => <NotificationTabIcon active={active} count={inbox.unreadCount} /> },
-      { key: "profile", Icon: ProfileTabIcon },
-    ];
+    const tabIcons: Record<ScreenKey, (props: { active: boolean }) => ReactElement> = {
+      dashboard: DashboardTabIcon,
+      "work-orders": WorkOrderTabIcon,
+      repairs: RepairsTabIcon,
+      notifications: ({ active }: { active: boolean }) => <NotificationTabIcon active={active} count={inbox.unreadCount} />,
+      profile: ProfileTabIcon,
+    };
+    const tabItems = visibleScreens(audienceState.audiences).map((key) => ({ key, Icon: tabIcons[key] }));
 
     return (
       <View style={styles.shell}>
@@ -652,24 +705,25 @@ export default function App() {
           <View style={styles.headerTitleBlock}>
             <Image source={welinc} style={styles.logo} resizeMode="contain" />
             <View style={styles.headerTextBlock}>
-              <Text style={styles.title}>{activeScreen === "repairs" ? "VRMS" : "VMMS"}</Text>
+              <Text style={styles.title}>{headerTitle(shownScreen)}</Text>
               <Text style={styles.userName}>{user.name}</Text>
-              <Text style={styles.userRole}>
-                {accessRole === "chiefMechanic" ? "Chief Mechanic" : "Mechanic"}
-              </Text>
+              {headerRole ? <Text style={styles.userRole}>{headerRole}</Text> : null}
             </View>
           </View>
 
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={openGlobalSearch}
-            style={styles.searchButton}
-          >
-            <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-              <Circle cx="11" cy="11" r="5.5" stroke="#D4A93F" strokeWidth={2} />
-              <Path d="M16 16L21 21" stroke="#D4A93F" strokeWidth={2} strokeLinecap="round" />
-            </Svg>
-          </TouchableOpacity>
+          {/* AC-3: the search covers VMMS's work orders and inbox, so it starts only for VMMS */}
+          {holdsVmms ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={openGlobalSearch}
+              style={styles.searchButton}
+            >
+              <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
+                <Circle cx="11" cy="11" r="5.5" stroke="#D4A93F" strokeWidth={2} />
+                <Path d="M16 16L21 21" stroke="#D4A93F" strokeWidth={2} strokeLinecap="round" />
+              </Svg>
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         {isSearchOpen ? (
@@ -832,7 +886,7 @@ export default function App() {
 
         <View style={styles.tabBar}>
           {tabItems.map((item) => {
-            const isActive = activeScreen === item.key;
+            const isActive = shownScreen === item.key;
             const Icon = item.Icon;
 
             return (
@@ -854,7 +908,7 @@ export default function App() {
         </View>
         <NavbarRefreshLine visible={isPageRefreshing} />
 
-        {activeScreen === "dashboard" ? (
+        {shownScreen === "dashboard" ? (
           <DashboardScreen
             key={navigationReloadKey}
             user={user}
@@ -863,7 +917,7 @@ export default function App() {
             onLoadingChange={setIsPageRefreshing}
             onOpenWorkOrders={openDashboardWorkOrders}
           />
-        ) : activeScreen === "work-orders" ? (
+        ) : shownScreen === "work-orders" ? (
           <WorkOrderScreen
             key={navigationReloadKey}
             accessRole={accessRole}
@@ -875,13 +929,13 @@ export default function App() {
             syncService={syncService}
             onLoadingChange={setIsPageRefreshing}
           />
-        ) : activeScreen === "repairs" ? (
+        ) : shownScreen === "repairs" ? (
           <RepairsScreen
             key={navigationReloadKey}
             userId={user.id}
             onLoadingChange={setIsPageRefreshing}
           />
-        ) : activeScreen === "notifications" ? (
+        ) : shownScreen === "notifications" ? (
           <NotificationsScreen
             key={navigationReloadKey}
             notifications={inbox.notifications}
@@ -929,9 +983,7 @@ export default function App() {
 
                 <View style={styles.profileIdentity}>
                   <Text style={styles.profileName}>{user.name}</Text>
-                  <Text style={styles.profileRole}>
-                    {accessRole === "chiefMechanic" ? "Chief Mechanic" : "Mechanic"}
-                  </Text>
+                  {profileRole ? <Text style={styles.profileRole}>{profileRole}</Text> : null}
                 </View>
               </View>
 

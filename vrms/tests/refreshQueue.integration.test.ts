@@ -45,7 +45,7 @@ test("refreshes for two systems run one at a time, each with the newest refresh 
 
   const vmms = refresh.refreshAccessTokenFor(BASE, "VMMS");
   const vrms = refresh.refreshAccessTokenFor(BASE, "VRMS");
-  await new Promise((r) => setImmediate(r));
+  await new Promise<void>((r) => setImmediate(r));
   expect(mockAxiosPost).toHaveBeenCalledTimes(1);
 
   first.resolve({ data: { access_token: "vmms-1", refresh_token: "refresh-1" } });

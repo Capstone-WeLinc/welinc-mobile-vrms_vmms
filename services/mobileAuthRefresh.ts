@@ -1,5 +1,16 @@
 import axios, { isAxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 import * as SecureStore from 'expo-secure-store';
+import {
+  AUDIENCES_KEY,
+  SYSTEM_ROLES_KEY,
+  loseAudience,
+  parseAudiences,
+  readAudienceState,
+  rememberGrant,
+  type MobileAudience,
+} from './mobileAudiences';
+
+export { AUDIENCES_KEY, SYSTEM_ROLES_KEY, parseAudiences, type MobileAudience };
 
 export const ACCESS_TOKEN_KEY = 'vmms_access_token';
 export const REFRESH_TOKEN_KEY = 'vmms_refresh_token';
@@ -7,11 +18,6 @@ export const USER_KEY = 'vmms_authenticated_user';
 export const MOBILE_CLIENT_ID = 'vmms-mobile';
 // VRMS spec 0035, AC-4: one access token per system, one shared refresh token
 export const VRMS_ACCESS_TOKEN_KEY = 'vrms_access_token';
-// Suite spec 0003, AC-44: the systems this app may show, from the last grant answer
-export const AUDIENCES_KEY = 'mobile_audiences';
-
-export type MobileAudience = 'VMMS' | 'VRMS';
-
 const ACCESS_KEYS: Record<MobileAudience, string> = {
   VMMS: ACCESS_TOKEN_KEY,
   VRMS: VRMS_ACCESS_TOKEN_KEY,
@@ -33,7 +39,7 @@ type RefreshableRequest = InternalAxiosRequestConfig & { _vmmsRefreshRetried?: b
 type TokenAnswer = {
   access_token: string;
   refresh_token: string;
-  user?: { audiences?: unknown };
+  user?: { audiences?: unknown; roles?: unknown };
 };
 
 // Each refresh rotates the one refresh token, so refreshes for any system run one at a time.
@@ -75,19 +81,21 @@ async function runRefresh(apiBaseUrl: string, audience: MobileAudience): Promise
     );
   } catch (error) {
     const code = lostAccessCode(error);
-    if (code) throw new SystemAccessLostError(audience, code);
+    if (code) {
+      // AC-4: hide this system's tabs; the listeners sign out when none is left
+      await loseAudience(audience);
+      throw new SystemAccessLostError(audience, code);
+    }
     throw error;
   }
   if (!response.data.access_token || !response.data.refresh_token) {
     throw new Error('The sign in service returned an invalid refreshed session.');
   }
-  const writes = [
+  await Promise.all([
     SecureStore.setItemAsync(ACCESS_KEYS[audience], response.data.access_token),
     SecureStore.setItemAsync(REFRESH_TOKEN_KEY, response.data.refresh_token),
-  ];
-  const audiences = parseAudiences(response.data.user?.audiences);
-  if (audiences) writes.push(SecureStore.setItemAsync(AUDIENCES_KEY, JSON.stringify(audiences)));
-  await Promise.all(writes);
+  ]);
+  await rememberGrant(audience, response.data.user);
   return response.data.access_token;
 }
 
@@ -98,12 +106,6 @@ export function lostAccessCode(error: unknown): string | null {
   return code === 'NO_SYSTEM_ACCESS' || code === 'APP_NOT_ALLOWED' ? code : null;
 }
 
-/** `user.audiences` as the app keeps it: known systems only, in the server's order. */
-export function parseAudiences(value: unknown): MobileAudience[] | null {
-  if (!Array.isArray(value)) return null;
-  return value.filter((item): item is MobileAudience => item === 'VMMS' || item === 'VRMS');
-}
-
 /** Every token and the stored session, for sign out and an ended session. */
 export async function clearStoredSession(): Promise<void> {
   await Promise.all([
@@ -112,7 +114,13 @@ export async function clearStoredSession(): Promise<void> {
     SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
     SecureStore.deleteItemAsync(USER_KEY),
     SecureStore.deleteItemAsync(AUDIENCES_KEY),
+    SecureStore.deleteItemAsync(SYSTEM_ROLES_KEY),
   ]);
+}
+
+/** The system whose token the shared profile routes use: the first one the person holds. */
+export async function profileAudience(): Promise<MobileAudience> {
+  return (await readAudienceState()).audiences[0] ?? 'VMMS';
 }
 
 function isAuthRoute(url?: string) {
@@ -153,7 +161,11 @@ export function installMobileAuthRefresh(api: AxiosInstance, apiBaseUrl: string)
       }
       config._vmmsRefreshRetried = true;
       try {
-        const accessToken = await refreshAccessToken(apiBaseUrl);
+        // The profile routes take any of the person's systems; everything else here is VMMS's
+        const accessToken = await refreshAccessTokenFor(
+          apiBaseUrl,
+          config.url?.startsWith('/auth/profile') ? await profileAudience() : 'VMMS',
+        );
         config.headers.Authorization = `Bearer ${accessToken}`;
         if (config.url?.includes('/auth/logout')) {
           const latestRefreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
@@ -161,11 +173,10 @@ export function installMobileAuthRefresh(api: AxiosInstance, apiBaseUrl: string)
         }
         return await api.request(config);
       } catch (refreshError) {
-        await Promise.all([
-          SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
-          SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
-          SecureStore.deleteItemAsync(USER_KEY),
-        ]).catch(() => undefined);
+        // AC-4: a lost VMMS role hides VMMS's tabs but keeps the session (and the VRMS tab)
+        if (!(refreshError instanceof SystemAccessLostError)) {
+          await clearStoredSession().catch(() => undefined);
+        }
         return Promise.reject(refreshError);
       }
     },
