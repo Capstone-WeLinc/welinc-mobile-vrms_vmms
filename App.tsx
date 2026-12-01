@@ -70,6 +70,8 @@ import {
 } from "./services/mobileAudiences";
 import { clearVrmsData } from "./vrms/repositories/ticketCache";
 import { RepairsScreen } from "./vrms/screens/RepairsScreen";
+import { useVrmsInbox } from "./vrms/hooks/useVrmsInbox";
+import { mergeInbox, vrmsTicketTarget, type VrmsInboxItem } from "./vrms/logic/inboxMerge";
 import { NotificationSettingsCard } from "./vrms/screens/NotificationSettingsCard";
 import {
   configurePushPresentation,
@@ -270,6 +272,8 @@ export default function App() {
   const holdsVrms = Boolean(audienceState?.audiences.includes("VRMS"));
   // AC-3: VMMS's inbox (a VMMS call) only loads for a VMMS person
   const inbox = useNotifications(holdsVmms ? user?.id : undefined);
+  // VRMS spec 0035, AC-15: VRMS's inbox beside it, for a VRMS person
+  const vrmsInbox = useVrmsInbox(holdsVrms ? user?.id : undefined);
   const globalSearchHistory = useSearchHistory(user?.id, "global");
   const [notificationOrderId, setNotificationOrderId] = useState<string | null>(null);
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
@@ -464,7 +468,10 @@ export default function App() {
       setPushTicket((current) => ({ id, n: (current?.n ?? 0) + 1 }));
       setActiveScreen("repairs");
     },
-    onVrmsPush: () => setRepairsRefresh((n) => n + 1),
+    onVrmsPush: () => {
+      setRepairsRefresh((n) => n + 1);
+      void vrmsInbox.refresh();
+    },
   });
   // A ticket opened from a push opens once: leaving the tab forgets it
   useEffect(() => {
@@ -592,7 +599,10 @@ export default function App() {
     setDashboardWorkOrderFilter(null);
     setActiveScreen(screen);
     setNavigationReloadKey((key) => key + 1);
-    if (screen === "notifications") void inbox.refresh();
+    if (screen === "notifications") {
+      if (holdsVmms) void inbox.refresh();
+      if (holdsVrms) void vrmsInbox.refresh();
+    }
     if (screen === "profile") void refreshProfile();
   };
 
@@ -609,6 +619,28 @@ export default function App() {
     setSearchQuery("");
     setSearchLoading(false);
     setSearchError(null);
+  };
+
+  // AC-16: a VRMS item is marked read; a ticket item opens that ticket in the Repairs tab
+  const openVrmsNotification = (item: VrmsInboxItem) => {
+    void vrmsInbox.markRead(item);
+    const ticketId = vrmsTicketTarget(item);
+    if (ticketId) {
+      setPushTicket((current) => ({ id: ticketId, n: (current?.n ?? 0) + 1 }));
+      setActiveScreen("repairs");
+    }
+  };
+
+  // AC-15: the next page comes from the system whose older items the list is waiting for
+  const loadMoreNotifications = async () => {
+    const { loadFrom } = mergeInbox(
+      { system: "VMMS", items: inbox.notifications, hasMore: inbox.hasMore },
+      { system: "VRMS", items: vrmsInbox.items, hasMore: vrmsInbox.hasMore },
+    );
+    await Promise.all([
+      loadFrom.includes("VMMS") ? inbox.loadMore() : undefined,
+      loadFrom.includes("VRMS") ? vrmsInbox.loadMore() : undefined,
+    ]);
   };
 
   const openNotification = (notification: MaintenanceNotification) => {
@@ -733,7 +765,7 @@ export default function App() {
       dashboard: DashboardTabIcon,
       "work-orders": WorkOrderTabIcon,
       repairs: RepairsTabIcon,
-      notifications: ({ active }: { active: boolean }) => <NotificationTabIcon active={active} count={inbox.unreadCount} />,
+      notifications: ({ active }: { active: boolean }) => <NotificationTabIcon active={active} count={inbox.unreadCount + vrmsInbox.unreadCount} />,
       profile: ProfileTabIcon,
     };
     const tabItems = visibleScreens(audienceState.audiences).map((key) => ({ key, Icon: tabIcons[key] }));
@@ -980,18 +1012,39 @@ export default function App() {
           <NotificationsScreen
             key={navigationReloadKey}
             notifications={inbox.notifications}
-            loading={inbox.loading}
+            loading={inbox.loading || vrmsInbox.loading}
             error={inbox.error}
-            onRefresh={() => inbox.refresh()}
+            onRefresh={async () => {
+              await Promise.all([
+                holdsVmms ? inbox.refresh() : undefined,
+                holdsVrms ? vrmsInbox.refresh() : undefined,
+              ]);
+            }}
             onLoadingChange={setIsPageRefreshing}
             accessRole={accessRole}
             onOpen={openNotification}
-            unreadCount={inbox.unreadCount}
-            totalCount={inbox.totalCount}
+            unreadCount={inbox.unreadCount + vrmsInbox.unreadCount}
+            totalCount={inbox.totalCount + vrmsInbox.totalCount}
             hasMore={inbox.hasMore}
             loadingMore={inbox.loadingMore}
-            onLoadMore={inbox.loadMore}
-            onMarkAllRead={inbox.markAllRead}
+            onLoadMore={loadMoreNotifications}
+            onMarkAllRead={async () => {
+              await Promise.all([
+                holdsVmms ? inbox.markAllRead() : undefined,
+                holdsVrms ? vrmsInbox.markAllRead() : undefined,
+              ]);
+            }}
+            showVmms={holdsVmms}
+            vrms={
+              holdsVrms
+                ? {
+                    items: vrmsInbox.items,
+                    hasMore: vrmsInbox.hasMore,
+                    error: vrmsInbox.error,
+                    onOpen: openVrmsNotification,
+                  }
+                : undefined
+            }
           />
         ) : (
           <ScrollView

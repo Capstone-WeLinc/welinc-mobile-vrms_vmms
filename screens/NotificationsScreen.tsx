@@ -5,6 +5,7 @@ import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TextIn
 import { acknowledgeFuelAnomaly, getFuelAnomalyApprovals, type FuelAnomalyApproval, type MaintenanceNotification } from "../services/NotificationService";
 import { MobilePageHeader } from "../components/MobilePageHeader";
 import { getPendingCriticalFuelApprovals, shouldShowFuelAnomalyApprovalPanel } from "../services/fuelAnomalyApprovalVisibility";
+import { mergeInbox, type VrmsInboxItem } from "../vrms/logic/inboxMerge";
 
 const notificationColors = {
   CREATED: workOrderStatusColors.pending,
@@ -30,7 +31,7 @@ const labels = {
   GENERAL: "Notification",
 };
 
-export function NotificationsScreen({ notifications, loading, error, onRefresh, onOpen, onLoadingChange, accessRole, unreadCount = 0, totalCount = notifications.length, hasMore = false, loadingMore = false, onLoadMore, onMarkAllRead }: {
+export function NotificationsScreen({ notifications, loading, error, onRefresh, onOpen, onLoadingChange, accessRole, unreadCount = 0, totalCount = notifications.length, hasMore = false, loadingMore = false, onLoadMore, onMarkAllRead, showVmms = true, vrms }: {
   notifications: MaintenanceNotification[];
   loading: boolean;
   error: string | null;
@@ -44,6 +45,15 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
   loadingMore?: boolean;
   onLoadMore?: () => void | Promise<void>;
   onMarkAllRead?: () => void | Promise<void>;
+  /** VRMS spec 0035, AC-3: VMMS's own panels only for a VMMS person. */
+  showVmms?: boolean;
+  /** VRMS spec 0035, AC-15: VRMS's inbox merged in by time, each item tagged with its system. */
+  vrms?: {
+    items: VrmsInboxItem[];
+    hasMore: boolean;
+    error: string | null;
+    onOpen: (item: VrmsInboxItem) => void;
+  };
 }) {
   const [pullRefreshing, setPullRefreshing] = useState(false);
   const [fuelAnomalies, setFuelAnomalies] = useState<FuelAnomalyApproval[]>([]);
@@ -52,11 +62,16 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
   const fuelRequestId = useRef(0);
   const [remarks, setRemarks] = useState<Record<string, string>>({});
   const [acknowledging, setAcknowledging] = useState<Record<string, boolean>>({});
+  const showFuel = showVmms && shouldShowFuelAnomalyApprovalPanel(accessRole);
   const pendingFuelApprovals = getPendingCriticalFuelApprovals(accessRole, fuelAnomalies);
+  const merged = mergeInbox(
+    { system: "VMMS", items: notifications, hasMore },
+    { system: "VRMS", items: vrms?.items ?? [], hasMore: vrms?.hasMore ?? false },
+  );
 
   const refreshFuelAnomalies = useCallback(async () => {
     const requestId = ++fuelRequestId.current;
-    if (!shouldShowFuelAnomalyApprovalPanel(accessRole)) {
+    if (!showFuel) {
       setFuelLoading(false);
       return;
     }
@@ -72,7 +87,7 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
     } finally {
       if (requestId === fuelRequestId.current) setFuelLoading(false);
     }
-  }, [accessRole]);
+  }, [showFuel]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void refreshFuelAnomalies(); }, [refreshFuelAnomalies]);
@@ -112,10 +127,22 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
     onLoadingChange?.(loading);
     return () => onLoadingChange?.(false);
   }, [loading, onLoadingChange]);
+  const renderVmms = (item: MaintenanceNotification) => (
+        <TouchableOpacity key={`${item.source}-${item.id}`} style={[styles.card, notificationColors[item.kind]]} accessibilityRole="button" accessibilityLabel={`${item.readAt ? "Read" : "Unread"}. ${item.kind === "CRITICAL_ESCALATION" ? "Critical alert. " : ""}${item.message}${item.scheduleId ? ". Open work order." : ". Mark as read."}`} onPress={() => onOpen(item)}>
+          <View style={styles.row}>
+            <Text style={[styles.label, item.kind === "CRITICAL_ESCALATION" && styles.criticalLabel]}>{vrms ? <Text style={styles.systemTag}>VMMS</Text> : null}{vrms ? "  " : ""}{labels[item.kind]}</Text>
+            {!item.readAt ? <Text style={styles.label}>New</Text> : null}
+          </View>
+          <Text style={styles.message}>{item.message}</Text>
+          <Text style={styles.date}>{new Date(item.createdAt).toLocaleString()}</Text>
+        </TouchableOpacity>
+      
+  );
+
   return (
     <ScrollView testID="notifications-scroll-view" contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={pullRefreshing} onRefresh={() => { void handlePullRefresh().catch(() => undefined); }} colors={["#1a1f6e", "#d4a93f"]} tintColor="#1a1f6e" progressBackgroundColor="#ffffff" />}>
-      <MobilePageHeader title="Notifications" subtitle="Maintenance updates and alerts" />
-      <MaintenanceStatusLegend />
+      <MobilePageHeader title="Notifications" subtitle={vrms ? "Maintenance and repair updates" : "Maintenance updates and alerts"} />
+      {showVmms ? <MaintenanceStatusLegend /> : null}
       <View style={styles.inboxActions}>
         <Text style={styles.inboxCount}>{unreadCount} unread · {totalCount} total</Text>
         <TouchableOpacity
@@ -128,7 +155,7 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
           <Text style={styles.markAllButtonText}>Mark all read</Text>
         </TouchableOpacity>
       </View>
-      {shouldShowFuelAnomalyApprovalPanel(accessRole) ? (
+      {showFuel ? (
         <View style={styles.approvalSection}>
           <Text style={styles.sectionTitle}>Critical Fuel Anomalies</Text>
           <Text style={styles.sectionDescription}>Review and acknowledge open fuel anomalies that have reached the 7-day critical stage.</Text>
@@ -149,18 +176,19 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
         </View>
       ) : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      {!loading && !error && !notifications.length ? <Text>No notifications yet.</Text> : null}
-      {notifications.map((item) => (
-        <TouchableOpacity key={`${item.source}-${item.id}`} style={[styles.card, notificationColors[item.kind]]} accessibilityRole="button" accessibilityLabel={`${item.readAt ? "Read" : "Unread"}. ${item.kind === "CRITICAL_ESCALATION" ? "Critical alert. " : ""}${item.message}${item.scheduleId ? ". Open work order." : ". Mark as read."}`} onPress={() => onOpen(item)}>
+      {vrms?.error ? <Text accessibilityRole="alert" style={styles.error}>{vrms.error}</Text> : null}
+      {!loading && !error && !vrms?.error && !merged.entries.length ? <Text>No notifications yet.</Text> : null}
+      {merged.entries.map((entry) => entry.system === "VRMS" ? (
+        <TouchableOpacity key={entry.key} style={[styles.card, styles.vrmsCard]} accessibilityRole="button" accessibilityLabel={`${entry.item.isRead ? "Read" : "Unread"}. Repairs. ${entry.item.title}. ${entry.item.message}`} onPress={() => vrms?.onOpen(entry.item)}>
           <View style={styles.row}>
-            <Text style={[styles.label, item.kind === "CRITICAL_ESCALATION" && styles.criticalLabel]}>{labels[item.kind]}</Text>
-            {!item.readAt ? <Text style={styles.label}>New</Text> : null}
+            <Text style={styles.label}><Text style={styles.systemTag}>VRMS</Text>  {entry.item.title}</Text>
+            {!entry.item.isRead ? <Text style={styles.label}>New</Text> : null}
           </View>
-          <Text style={styles.message}>{item.message}</Text>
-          <Text style={styles.date}>{new Date(item.createdAt).toLocaleString()}</Text>
+          <Text style={styles.message}>{entry.item.message}</Text>
+          <Text style={styles.date}>{new Date(entry.item.createdAt).toLocaleString()}</Text>
         </TouchableOpacity>
-      ))}
-      {hasMore && onLoadMore ? (
+      ) : renderVmms(entry.item))}
+      {merged.hasMore && onLoadMore ? (
         <TouchableOpacity
           accessibilityRole="button"
           onPress={() => void onLoadMore()}
@@ -185,6 +213,8 @@ const styles = StyleSheet.create({
   loadMoreButton: { alignItems: "center", paddingVertical: 12, borderRadius: 8, borderWidth: 1, borderColor: "#1a1f6e" },
   loadMoreButtonText: { color: "#1a1f6e", fontWeight: "700" },
   card: { padding: 16, borderRadius: 12, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dedede" },
+  vrmsCard: { backgroundColor: "#f8fafc", borderColor: "#94a3b8" },
+  systemTag: { fontSize: 11, fontWeight: "700", color: "#475569", letterSpacing: 0.5 },
 
   row: { flexDirection: "row", justifyContent: "space-between", marginBottom: 8 },
   label: { fontWeight: "700", color: workOrderStatusTextColor },
