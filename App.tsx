@@ -69,6 +69,8 @@ import {
   type AudienceState,
 } from "./services/mobileAudiences";
 import { clearVrmsData } from "./vrms/repositories/ticketCache";
+import { clearOutbox, waitingCount } from "./vrms/repositories/outbox";
+import { useOutboxSync } from "./vrms/sync/useOutboxSync";
 import { RepairsScreen } from "./vrms/screens/RepairsScreen";
 import { useVrmsInbox } from "./vrms/hooks/useVrmsInbox";
 import { mergeInbox, vrmsTicketTarget, type VrmsInboxItem } from "./vrms/logic/inboxMerge";
@@ -396,7 +398,11 @@ export default function App() {
     };
   }, []);
 
-  const logout = async () => {
+  /**
+   * VRMS spec 0035 child 0001, AC-11: a sign out the person chose deletes the VRMS queue (they
+   * were warned); one forced by the session ending keeps it for when they sign in again.
+   */
+  const logout = async (forced = false) => {
     syncService.stopAutoSync();
     try {
       // VRMS spec 0035, AC-18: drop this phone from VRMS push first; bounded, never blocks sign out
@@ -406,6 +412,7 @@ export default function App() {
       // Prevent one account from seeing another account's cached data.
       await clearDatabase();
       await clearVrmsData();
+      if (!forced) await clearOutbox().catch(() => undefined);
     } finally {
       setUser(null);
       setAudienceState(null);
@@ -422,7 +429,7 @@ export default function App() {
     setVrmsAuthHandlers({
       // AC-4: the lost system is dropped from the stored audiences, which the listener below shows
       onVrmsAccessLost: () => undefined,
-      onSessionEnded: () => void logout(),
+      onSessionEnded: () => void logout(true),
     });
   });
 
@@ -440,7 +447,7 @@ export default function App() {
       setAudienceState(state);
       if (lost && state.audiences.length === 0) {
         Alert.alert("Signed out", "Your account no longer uses this app.");
-        void logout();
+        void logout(true);
       }
     });
     return () => {
@@ -449,6 +456,9 @@ export default function App() {
     };
     // logout is recreated each render; the subscription only follows the person
   }, [userId]);
+
+  // VRMS spec 0035 child 0001, AC-4: the offline queue sends itself
+  useOutboxSync(userId, holdsVrms);
 
   // VRMS spec 0035, AC-18: register this phone for VRMS push at every app start and sign in
   useEffect(() => {
@@ -489,8 +499,14 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [audiencesKey]);
 
+  // Child 0001, AC-11: changes still waiting to send are named before the second tap
+  const [unsentCount, setUnsentCount] = useState(0);
   const confirmLogout = () => {
+    setUnsentCount(0);
     setConfirmation("logout");
+    if (userId && holdsVrms) {
+      void waitingCount(userId).then(setUnsentCount).catch(() => undefined);
+    }
   };
 
   const closeConfirmation = () => {
@@ -945,7 +961,11 @@ export default function App() {
         <ConfirmationDialog
           visible={confirmation !== null}
           title="Confirm sign out"
-          message="Are you sure you want to sign out of your account?"
+          message={
+            unsentCount > 0
+              ? `${unsentCount === 1 ? "1 change hasn't" : `${unsentCount} changes haven't`} been sent. Signing out deletes ${unsentCount === 1 ? "it" : "them"}.`
+              : "Are you sure you want to sign out of your account?"
+          }
           confirmLabel="Sign out"
           variant="danger"
           onConfirm={() => {
@@ -984,7 +1004,7 @@ export default function App() {
             key={navigationReloadKey}
             user={user}
             syncService={syncService}
-            onLogout={logout}
+            onLogout={() => logout()}
             onLoadingChange={setIsPageRefreshing}
             onOpenWorkOrders={openDashboardWorkOrders}
           />

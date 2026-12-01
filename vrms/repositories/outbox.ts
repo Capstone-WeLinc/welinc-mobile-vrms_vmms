@@ -197,14 +197,24 @@ export async function resetSending(): Promise<void> {
   await database.runAsync("UPDATE sync_outbox SET state = 'waiting' WHERE state = 'sending'");
 }
 
-/** AC-9: the network came back, so waiting rows try again now. */
+/** AC-9: the network came back, so waiting rows try again now and the retry steps start over. */
 export async function retryAllNow(owner: string): Promise<void> {
   const database = await vrmsDb();
   await database.runAsync(
-    "UPDATE sync_outbox SET next_try_at = ? WHERE owner_user_id = ? AND state = 'waiting'",
+    "UPDATE sync_outbox SET next_try_at = ?, attempts = 0 WHERE owner_user_id = ? AND state = 'waiting'",
     new Date().toISOString(),
     owner,
   );
+}
+
+/** AC-9: when the earliest waiting row may try again, or null when nothing waits. */
+export async function nextTryTime(owner: string): Promise<string | null> {
+  const database = await vrmsDb();
+  const row = await database.getFirstAsync<{ at: string | null }>(
+    "SELECT MIN(next_try_at) AS at FROM sync_outbox WHERE owner_user_id = ? AND state = 'waiting'",
+    owner,
+  );
+  return row?.at ?? null;
 }
 
 /** AC-3: waiting changes in all (the Repairs tab) or for one ticket. */

@@ -10,7 +10,7 @@ import {
   saveListPage,
   type TicketList,
 } from '../repositories/ticketCache';
-import { onOutboxChange } from '../sync/engine';
+import { onOutboxChange, syncNow } from '../sync/engine';
 import { prefetchDetails } from '../sync/prefetch';
 import type { TicketPage, TicketView } from '../types';
 
@@ -77,7 +77,11 @@ export function useTicketList(userId: string, list: TicketList, search = '') {
     async (pull = false) => {
       const request = ++latest.current;
       busy.current = true;
-      if (pull) setRefreshing(true);
+      if (pull) {
+        setRefreshing(true);
+        // Child 0001, AC-4: a pull also sends what waits
+        void syncNow(userId).catch(() => undefined);
+      }
       try {
         await fetchPage(1, request);
       } catch (failure) {
@@ -96,7 +100,7 @@ export function useTicketList(userId: string, list: TicketList, search = '') {
         }
       }
     },
-    [fetchPage, list, showCached],
+    [fetchPage, list, showCached, userId],
   );
 
   const loadMore = useCallback(async () => {
