@@ -393,8 +393,7 @@ export default function App() {
     const name = `${profileForm.firstName.trim()} ${profileForm.lastName.trim()}`.trim();
     if (
       !profileForm.firstName.trim() ||
-      !profileForm.lastName.trim() ||
-      !profileForm.email.trim()
+      !profileForm.lastName.trim()
     ) {
       setProfileMessage("Complete all required personal details.");
       return;
@@ -410,7 +409,6 @@ export default function App() {
     try {
       const updatedUser = await authService.updateOwnProfile({
         name,
-        email: profileForm.email.trim(),
         contact: normalizePhoneNumber(profileForm.contact) || null,
       });
       setUser(updatedUser);
@@ -958,15 +956,11 @@ export default function App() {
 
               <View style={styles.formGrid}>
                 <View style={styles.formFieldHalf}>
-                  <FieldLabel required>Email</FieldLabel>
+                  <FieldLabel>Email</FieldLabel>
                   <TextInput
                     style={styles.textInput}
-                    editable={profileEditing}
+                    editable={false}
                     value={profileForm.email}
-                    onChangeText={(email) => {
-                      setProfileForm((current) => ({ ...current, email }));
-                      setProfileMessage(null);
-                    }}
                     autoCapitalize="none"
                     keyboardType="email-address"
                   />
