@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,9 +12,17 @@ import {
 
 import { PlateChip, PriorityBadge, StatusPill } from '../components/Badges';
 import { ConfirmSheet } from '../components/ConfirmSheet';
+import { ResolutionSheet } from '../components/ResolutionSheet';
+import { vrmsErrorMessage } from '../api/client';
 import { useTicket } from '../hooks/useTicket';
 import { dueLabel } from '../logic/format';
 import { isReadOnlyStatus, phoneMoves, simpleMoveBody } from '../logic/moves';
+import {
+  blockedReason,
+  canTickSteps,
+  serverErrorsByIssue,
+  type DraftErrors,
+} from '../logic/resolutions';
 import { MONO, colors } from '../theme';
 import type { TicketDetail, TicketMove } from '../types';
 
@@ -21,28 +30,55 @@ type Props = {
   userId: string;
   ticketId: string;
   offline: boolean;
+  /** Opened from History (AC-14): no bottom bar, no ticks. */
+  readOnly?: boolean;
+  backLabel?: string;
   onBack: () => void;
 };
 
+/** The moves the phone can ask for: nothing extra, or the resolutions sheet (AC-8, AC-9). */
+const PHONE_NEEDS: readonly (string | null)[] = [null, 'resolutions'];
+
 // VRMS spec 0035, AC-7: the ticket top to bottom, the server's moves in a fixed bottom bar
-export function TicketScreen({ userId, ticketId, offline, onBack }: Props) {
+export function TicketScreen({
+  userId,
+  ticketId,
+  offline,
+  readOnly = false,
+  backLabel = 'My tickets',
+  onBack,
+}: Props) {
   const view = useTicket(userId, ticketId);
   const [confirming, setConfirming] = useState<TicketMove | null>(null);
+  const [resolving, setResolving] = useState<TicketMove | null>(null);
+  const [sheetErrors, setSheetErrors] = useState<DraftErrors | null>(null);
+  const [sheetMessage, setSheetMessage] = useState<string | null>(null);
   const [pulling, setPulling] = useState(false);
   const ticket = view.ticket;
   const isOffline = offline || view.offline;
+  const tickable = ticket ? canTickSteps(ticket.status, isOffline, readOnly) : false;
 
   const moves =
-    ticket && view.hasDetail && !isReadOnlyStatus(ticket.status)
-      ? phoneMoves(ticket as TicketDetail).filter((move) => move.needs === null)
+    ticket && view.hasDetail && !readOnly && !isReadOnlyStatus(ticket.status)
+      ? phoneMoves(ticket as TicketDetail).filter((move) => PHONE_NEEDS.includes(move.needs))
       : [];
+
+  const openMove = (move: TicketMove) => {
+    if (move.needs === 'resolutions') {
+      setSheetErrors(null);
+      setSheetMessage(null);
+      setResolving(move);
+    } else {
+      setConfirming(move);
+    }
+  };
   const due = ticket ? dueLabel(ticket.dueAt) : null;
 
   return (
     <View style={styles.screen}>
       <View style={styles.topBar}>
         <Pressable accessibilityRole="button" onPress={onBack} hitSlop={12} style={styles.back}>
-          <Text style={styles.backText}>‹ My tickets</Text>
+          <Text style={styles.backText}>‹ {backLabel}</Text>
         </Pressable>
       </View>
 
@@ -84,9 +120,19 @@ export function TicketScreen({ userId, ticketId, offline, onBack }: Props) {
                 {index + 1}. {issue.description}
               </Text>
               {issue.steps.map((step) => (
-                <Text key={step.id} style={styles.step}>
-                  {step.checkedAt ? '☑' : '☐'} {step.text}
-                </Text>
+                <Pressable
+                  key={step.id}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: Boolean(step.checkedAt), disabled: !tickable }}
+                  disabled={!tickable}
+                  onPress={() => void view.toggleStep(issue.id, step.id, !step.checkedAt)}
+                  style={({ pressed }) => [styles.stepRow, pressed && styles.pressed]}
+                >
+                  <View style={[styles.box, step.checkedAt && styles.boxChecked, !tickable && styles.boxLocked]}>
+                    {step.checkedAt ? <Text style={styles.tick}>✓</Text> : null}
+                  </View>
+                  <Text style={[styles.step, step.checkedAt && styles.stepDone]}>{step.text}</Text>
+                </Pressable>
               ))}
               {issue.resolutionNote ? (
                 <Text style={styles.fixed}>What fixed it: {issue.resolutionNote}</Text>
@@ -106,14 +152,14 @@ export function TicketScreen({ userId, ticketId, offline, onBack }: Props) {
       {moves.length > 0 ? (
         <View style={styles.bottomBar}>
           {moves.map((move) => {
-            const reason = isOffline ? "You're offline." : move.blockedBy;
+            const reason = isOffline ? "You're offline." : blockedReason(move.blockedBy);
             return (
               <View key={move.to} style={styles.moveSlot}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ disabled: Boolean(reason) || view.moving }}
                   disabled={Boolean(reason) || view.moving}
-                  onPress={() => setConfirming(move)}
+                  onPress={() => openMove(move)}
                   style={[styles.moveButton, (reason || view.moving) && styles.disabled]}
                 >
                   <Text style={styles.moveText}>{move.label}</Text>
@@ -123,6 +169,38 @@ export function TicketScreen({ userId, ticketId, offline, onBack }: Props) {
             );
           })}
         </View>
+      ) : null}
+
+      {ticket ? (
+        <ResolutionSheet
+          visible={resolving !== null}
+          title={`${resolving?.label ?? 'Send for verification'} · ${ticket.repairNumber}`}
+          issues={ticket.issues}
+          busy={view.moving}
+          serverErrors={sheetErrors}
+          serverMessage={sheetMessage}
+          onCancel={() => setResolving(null)}
+          onSend={(resolutions) => {
+            if (!resolving) return;
+            void view
+              .move({ ...simpleMoveBody(resolving.to, ticket.updatedAt), resolutions })
+              .then((result) => {
+                if (result.ok) {
+                  setResolving(null);
+                  return;
+                }
+                // AC-9: a 400 stays in the sheet, under the issue it names, with what was typed
+                if (isAxiosError(result.error) && result.error.response?.status === 400) {
+                  const message = vrmsErrorMessage(result.error, 'Check what fixed each issue.');
+                  view.setNotice(null);
+                  setSheetErrors(serverErrorsByIssue(message, ticket.issues));
+                  setSheetMessage(message);
+                } else {
+                  setResolving(null);
+                }
+              });
+          }}
+        />
       ) : null}
 
       <ConfirmSheet
@@ -164,7 +242,22 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   issueTitle: { fontSize: 15, fontWeight: '600', color: colors.foreground },
-  step: { fontSize: 14, color: colors.foreground, paddingVertical: 2 },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingVertical: 4 },
+  pressed: { opacity: 0.6 },
+  box: {
+    width: 22,
+    height: 22,
+    borderRadius: 4,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  boxChecked: { backgroundColor: colors.primary },
+  boxLocked: { opacity: 0.5 },
+  tick: { color: colors.primaryForeground, fontSize: 14, fontWeight: '700', lineHeight: 16 },
+  step: { flex: 1, fontSize: 14, color: colors.foreground },
+  stepDone: { color: colors.mutedStrong },
   fixed: { fontSize: 14, color: colors.mutedStrong, marginTop: 4 },
   detail: { fontSize: 14, color: colors.foreground },
   empty: { padding: 24, textAlign: 'center', color: colors.mutedForeground },

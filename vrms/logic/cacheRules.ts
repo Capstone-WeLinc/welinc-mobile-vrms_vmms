@@ -76,3 +76,11 @@ export function updatedLabel(fetchedAt: string | null, now: Date = new Date()): 
   if (hours < 24) return `Updated ${hours} h ago`;
   return `Updated ${Math.floor(hours / 24)} d ago`;
 }
+
+/** AC-14, offline: History's search on the cached copy, by plate or repair number. */
+export function matchesSearch(ticket: Pick<TicketView, 'vehiclePlate' | 'repairNumber'>, term: string): boolean {
+  const needle = term.trim().toLowerCase().replace(/\s+/g, '');
+  if (!needle) return true;
+  const squash = (text: string) => text.toLowerCase().replace(/\s+/g, '');
+  return squash(ticket.vehiclePlate).includes(needle) || squash(ticket.repairNumber).includes(needle);
+}

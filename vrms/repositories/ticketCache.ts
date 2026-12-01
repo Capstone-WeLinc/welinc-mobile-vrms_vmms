@@ -78,9 +78,21 @@ export async function pruneOtherOwners(ownerUserId: string): Promise<void> {
   await database.runAsync('DELETE FROM vrms_tickets WHERE owner_user_id <> ?', ownerUserId);
 }
 
-/** Write one page of My tickets. Page 1 replaces the list flags in the same transaction. */
-export async function saveMinePage(
+export type TicketList = 'mine' | 'history';
+
+const LIST_FLAG: Record<TicketList, 'in_mine' | 'in_history'> = {
+  mine: 'in_mine',
+  history: 'in_history',
+};
+const LIST_FETCHED: Record<TicketList, string> = {
+  mine: META_MINE_FETCHED,
+  history: META_HISTORY_FETCHED,
+};
+
+/** Write one page of a list (AC-5, AC-14). Page 1 replaces that list's flags in the same transaction. */
+export async function saveListPage(
   ownerUserId: string,
+  list: TicketList,
   page: number,
   items: TicketView[],
   fetchedAt: string = new Date().toISOString(),
@@ -89,7 +101,7 @@ export async function saveMinePage(
   await database.withTransactionAsync(async () => {
     if (page === 1) {
       await database.runAsync(
-        'UPDATE vrms_tickets SET in_mine = 0 WHERE owner_user_id = ?',
+        `UPDATE vrms_tickets SET ${LIST_FLAG[list]} = 0 WHERE owner_user_id = ?`,
         ownerUserId,
       );
     }
@@ -99,7 +111,7 @@ export async function saveMinePage(
         database,
         mergeListItem(existing, item, {
           ownerUserId,
-          list: 'mine',
+          list,
           sortKey: sortKeyFor(page, index),
           fetchedAt,
         }),
@@ -107,26 +119,26 @@ export async function saveMinePage(
     }
     await database.runAsync(
       'INSERT OR REPLACE INTO sync_metadata (key, value) VALUES (?, ?)',
-      META_MINE_FETCHED,
+      LIST_FETCHED[list],
       fetchedAt,
     );
   });
 }
 
-export async function readMine(ownerUserId: string): Promise<TicketView[]> {
+export async function readList(ownerUserId: string, list: TicketList): Promise<TicketView[]> {
   const database = await db();
   const rows = await database.getAllAsync<Pick<CachedTicketRow, 'json'>>(
-    'SELECT json FROM vrms_tickets WHERE owner_user_id = ? AND in_mine = 1 ORDER BY sort_key',
+    `SELECT json FROM vrms_tickets WHERE owner_user_id = ? AND ${LIST_FLAG[list]} = 1 ORDER BY sort_key`,
     ownerUserId,
   );
   return rows.map((row) => JSON.parse(row.json) as TicketView);
 }
 
-export async function mineFetchedAt(): Promise<string | null> {
+export async function listFetchedAt(list: TicketList): Promise<string | null> {
   const database = await db();
   const row = await database.getFirstAsync<{ value: string }>(
     'SELECT value FROM sync_metadata WHERE key = ?',
-    META_MINE_FETCHED,
+    LIST_FETCHED[list],
   );
   return row?.value ?? null;
 }

@@ -3,14 +3,16 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
 import { TicketRow } from '../components/TicketRow';
-import { useMyTickets } from '../hooks/useMyTickets';
+import { useTicketList } from '../hooks/useTicketList';
 import { updatedLabel } from '../logic/cacheRules';
 import { colors } from '../theme';
 import { TicketScreen } from './TicketScreen';
@@ -22,11 +24,27 @@ type Props = {
   onLoadingChange?: (loading: boolean) => void;
 };
 
-// VRMS spec 0035, AC-5 and AC-6: the Repairs tab opens on My tickets
+type Segment = 'active' | 'history';
+
+// VRMS spec 0035, AC-5, AC-6 and AC-14: the Repairs tab opens on My tickets, with History beside it
 export function RepairsScreen({ userId, initialTicketId = null, onLoadingChange }: Props) {
-  const list = useMyTickets(userId);
-  const [openId, setOpenId] = useState<string | null>(initialTicketId);
+  const [segment, setSegment] = useState<Segment>('active');
+  const [open, setOpen] = useState<{ id: string; fromHistory: boolean } | null>(
+    initialTicketId ? { id: initialTicketId, fromHistory: false } : null,
+  );
+  const [typed, setTyped] = useState('');
+  const [search, setSearch] = useState('');
   const net = useNetInfo();
+
+  // History asks the server a moment after typing stops
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(typed), 300);
+    return () => clearTimeout(timer);
+  }, [typed]);
+
+  const mine = useTicketList(userId, 'mine');
+  const history = useTicketList(userId, 'history', search);
+  const list = segment === 'active' ? mine : history;
   const offline = list.offline || net.isConnected === false;
   const updated = updatedLabel(list.fetchedAt);
 
@@ -34,14 +52,16 @@ export function RepairsScreen({ userId, initialTicketId = null, onLoadingChange 
     onLoadingChange?.(list.loading);
   }, [list.loading, onLoadingChange]);
 
-  if (openId) {
+  if (open) {
     return (
       <TicketScreen
         userId={userId}
-        ticketId={openId}
+        ticketId={open.id}
         offline={offline}
+        readOnly={open.fromHistory}
+        backLabel={open.fromHistory ? 'History' : 'My tickets'}
         onBack={() => {
-          setOpenId(null);
+          setOpen(null);
           void list.refresh();
         }}
       />
@@ -51,17 +71,52 @@ export function RepairsScreen({ userId, initialTicketId = null, onLoadingChange 
   return (
     <View style={styles.screen}>
       <View style={styles.head}>
-        <Text style={styles.title}>My tickets</Text>
+        <View style={styles.segments} accessibilityRole="tablist">
+          {(['active', 'history'] as const).map((key) => {
+            const selected = segment === key;
+            return (
+              <Pressable
+                key={key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                onPress={() => setSegment(key)}
+                style={[styles.segment, selected && styles.segmentSelected]}
+              >
+                <Text style={[styles.segmentText, selected && styles.segmentTextSelected]}>
+                  {key === 'active' ? 'Active' : 'History'}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {segment === 'history' ? (
+          <TextInput
+            accessibilityLabel="Search history by plate or repair number"
+            value={typed}
+            onChangeText={setTyped}
+            placeholder="Plate or repair number"
+            placeholderTextColor={colors.mutedForeground}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            returnKeyType="search"
+            clearButtonMode="while-editing"
+            style={styles.search}
+          />
+        ) : null}
         {updated ? <Text style={styles.caption}>{updated}</Text> : null}
         {offline ? <Text style={styles.offline}>Offline, showing your last copy</Text> : null}
         {list.error ? <Text style={styles.error}>{list.error}</Text> : null}
       </View>
       <FlatList
+        key={segment}
         data={list.tickets}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <TicketRow ticket={item} onPress={() => setOpenId(item.id)} />}
+        renderItem={({ item }) => (
+          <TicketRow ticket={item} onPress={() => setOpen({ id: item.id, fromHistory: segment === 'history' })} />
+        )}
         onEndReached={() => void list.loadMore()}
         onEndReachedThreshold={0.4}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={list.refreshing}
@@ -74,7 +129,13 @@ export function RepairsScreen({ userId, initialTicketId = null, onLoadingChange 
           list.loading ? (
             <ActivityIndicator style={styles.spinner} color={colors.primary} />
           ) : (
-            <Text style={styles.empty}>No tickets assigned to you right now.</Text>
+            <Text style={styles.empty}>
+              {segment === 'active'
+                ? 'No tickets assigned to you right now.'
+                : search.trim()
+                  ? 'No closed tickets match that search.'
+                  : 'No closed tickets yet.'}
+            </Text>
           )
         }
         ListFooterComponent={
@@ -87,8 +148,29 @@ export function RepairsScreen({ userId, initialTicketId = null, onLoadingChange 
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  head: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8, gap: 2 },
-  title: { fontSize: 20, fontWeight: '700', color: colors.foreground },
+  head: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, gap: 8 },
+  segments: {
+    flexDirection: 'row',
+    backgroundColor: colors.secondary,
+    borderRadius: 8,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  segment: { flex: 1, minHeight: 40, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  segmentSelected: { backgroundColor: colors.card },
+  segmentText: { fontSize: 14, fontWeight: '600', color: colors.mutedStrong },
+  segmentTextSelected: { color: colors.primary },
+  search: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: colors.input,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    color: colors.foreground,
+    backgroundColor: colors.card,
+  },
   caption: { fontSize: 12, color: colors.mutedForeground },
   offline: { fontSize: 12, color: colors.mutedStrong, fontWeight: '600' },
   error: { fontSize: 13, color: colors.destructive },

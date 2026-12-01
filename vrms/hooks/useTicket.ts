@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { isOfflineError, vrmsApi, vrmsErrorMessage } from '../api/client';
 import { STALE_MESSAGE } from '../logic/moves';
+import { withStep } from '../logic/resolutions';
 import { readTicket, saveDetail } from '../repositories/ticketCache';
 import type { TicketDetail, TicketView } from '../types';
 
@@ -80,5 +81,32 @@ export function useTicket(userId: string, ticketId: string) {
     [reload, show, ticketId],
   );
 
-  return { ticket, hasDetail, loading, offline, error, notice, moving, reload, move, setNotice };
+  /**
+   * AC-10: tick or untick a step, shown at once; a refusal puts it back and says why. The tick
+   * does not change the ticket's `updatedAt`, so a move after it is not stale.
+   */
+  const toggleStep = useCallback(
+    async (issueId: string, stepId: string, checked: boolean) => {
+      const before = ticket;
+      if (!before) return;
+      const previous =
+        before.issues.find((i) => i.id === issueId)?.steps.find((s) => s.id === stepId)?.checkedAt ?? null;
+      setNotice(null);
+      setTicket(withStep(before, issueId, stepId, checked ? new Date().toISOString() : null));
+      try {
+        const { data } = await vrmsApi.patch<{ id: string; checkedAt: string | null }>(
+          `/vrms/repairs/${ticketId}/issues/${issueId}/steps/${stepId}`,
+          { checked },
+        );
+        // The cached copy catches up on the next detail load
+        setTicket((current) => (current ? withStep(current, issueId, stepId, data.checkedAt) : current));
+      } catch (failure) {
+        setTicket((current) => (current ? withStep(current, issueId, stepId, previous) : current));
+        setNotice(vrmsErrorMessage(failure, 'That step could not be saved.'));
+      }
+    },
+    [ticket, ticketId],
+  );
+
+  return { ticket, hasDetail, loading, offline, error, notice, moving, reload, move, toggleStep, setNotice };
 }

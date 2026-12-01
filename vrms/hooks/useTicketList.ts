@@ -1,0 +1,139 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+
+import { isOfflineError, vrmsApi, vrmsErrorMessage } from '../api/client';
+import { PAGE_SIZE, matchesSearch } from '../logic/cacheRules';
+import {
+  listFetchedAt,
+  pruneOtherOwners,
+  readList,
+  saveListPage,
+  type TicketList,
+} from '../repositories/ticketCache';
+import type { TicketPage, TicketView } from '../types';
+
+const ROUTES: Record<TicketList, { url: string; params: Record<string, string> }> = {
+  mine: { url: '/vrms/repairs', params: { view: 'mine' } },
+  history: { url: '/vrms/repairs/history', params: {} },
+};
+
+const FAILED: Record<TicketList, string> = {
+  mine: 'Unable to load your tickets.',
+  history: 'Unable to load your history.',
+};
+
+// VRMS spec 0035, AC-5, AC-6 and AC-14: My tickets and History, read from the cache and
+// refreshed when the tab opens, on pull, and when the app comes back to the foreground.
+// A History search asks the server and is not cached; offline it filters the cached copy.
+export function useTicketList(userId: string, list: TicketList, search = '') {
+  const [tickets, setTickets] = useState<TicketView[]>([]);
+  const [fetchedAt, setFetchedAt] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
+  const pageRef = useRef(1);
+  const busy = useRef(false);
+  // The newest refresh wins: a search typed while an older answer is on its way drops that answer
+  const latest = useRef(0);
+  const term = search.trim();
+
+  const fetchPage = useCallback(
+    async (page: number, request: number) => {
+      const route = ROUTES[list];
+      const { data } = await vrmsApi.get<TicketPage>(route.url, {
+        params: { ...route.params, page, limit: PAGE_SIZE, ...(term ? { search: term } : {}) },
+      });
+      if (request !== latest.current) return;
+      pageRef.current = page;
+      setTotal(data.total);
+      setOffline(false);
+      setError(null);
+      if (term) {
+        setTickets((current) => (page === 1 ? data.data : [...current, ...data.data]));
+        return;
+      }
+      const now = new Date().toISOString();
+      await saveListPage(userId, list, page, data.data, now);
+      setFetchedAt(now);
+      setTickets(await readList(userId, list));
+    },
+    [list, term, userId],
+  );
+
+  const showCached = useCallback(async () => {
+    const cached = await readList(userId, list);
+    setTickets(term ? cached.filter((ticket) => matchesSearch(ticket, term)) : cached);
+    return cached.length;
+  }, [list, term, userId]);
+
+  const refresh = useCallback(
+    async (pull = false) => {
+      const request = ++latest.current;
+      busy.current = true;
+      if (pull) setRefreshing(true);
+      try {
+        await fetchPage(1, request);
+      } catch (failure) {
+        if (request !== latest.current) return;
+        if (isOfflineError(failure)) {
+          setOffline(true);
+          await showCached().catch(() => 0);
+        } else {
+          setError(vrmsErrorMessage(failure, FAILED[list]));
+        }
+      } finally {
+        if (request === latest.current) {
+          busy.current = false;
+          setRefreshing(false);
+          setLoading(false);
+        }
+      }
+    },
+    [fetchPage, list, showCached],
+  );
+
+  const loadMore = useCallback(async () => {
+    if (busy.current || total === null || tickets.length >= total) return;
+    busy.current = true;
+    setLoadingMore(true);
+    try {
+      await fetchPage(pageRef.current + 1, latest.current);
+    } catch (failure) {
+      if (isOfflineError(failure)) setOffline(true);
+    } finally {
+      busy.current = false;
+      setLoadingMore(false);
+    }
+  }, [fetchPage, tickets.length, total]);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        await pruneOtherOwners(userId);
+        const [count, at] = await Promise.all([showCached(), listFetchedAt(list)]);
+        if (!active) return;
+        setFetchedAt(at);
+        if (count > 0) setLoading(false);
+      } catch {
+        // A cache failure only costs the offline copy; the server refresh still runs
+      }
+      if (active) void refresh();
+    })();
+    return () => {
+      active = false;
+    };
+  }, [list, refresh, showCached, userId]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refresh();
+    });
+    return () => subscription.remove();
+  }, [refresh]);
+
+  return { tickets, fetchedAt, loading, refreshing, loadingMore, offline, error, refresh, loadMore };
+}
