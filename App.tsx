@@ -53,6 +53,11 @@ import {
 import { useSearchHistory } from "./services/useSearchHistory";
 import { isValidPhoneNumber, normalizePhoneNumber } from "./services/phoneNumber";
 import { SyncService } from "./services/SyncService";
+import { setVrmsAuthHandlers } from "./vrms/api/client";
+import { RepairsTabIcon } from "./vrms/components/RepairsTabIcon";
+import { holdsVrms } from "./vrms/logic/audiences";
+import { clearVrmsData } from "./vrms/repositories/ticketCache";
+import { RepairsScreen } from "./vrms/screens/RepairsScreen";
 
 const authService = new AuthService(API_BASE_URL);
 const welinc = require("./assets/welinc_logo.jpg");
@@ -270,7 +275,7 @@ export default function App() {
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [activeScreen, setActiveScreen] = useState<
-    "dashboard" | "work-orders" | "notifications" | "profile"
+    "dashboard" | "work-orders" | "repairs" | "notifications" | "profile"
   >("dashboard");
   const [navigationReloadKey, setNavigationReloadKey] = useState(0);
   const [dashboardWorkOrderFilter, setDashboardWorkOrderFilter] =
@@ -361,6 +366,8 @@ export default function App() {
     };
   }, []);
 
+  // VRMS spec 0035, AC-4: a refused VRMS refresh hides the Repairs tab; an ended session signs out
+  const [vrmsLost, setVrmsLost] = useState(false);
   const logout = async () => {
     syncService.stopAutoSync();
     try {
@@ -368,8 +375,10 @@ export default function App() {
       await authService.clearSession();
       // Prevent one account from seeing another account's cached data.
       await clearDatabase();
+      await clearVrmsData();
     } finally {
       setUser(null);
+      setVrmsLost(false);
       setActiveScreen("dashboard");
       setIsSearchOpen(false);
       setSearchQuery("");
@@ -378,6 +387,16 @@ export default function App() {
       setSearchLoading(false);
     }
   };
+
+  useEffect(() => {
+    setVrmsAuthHandlers({
+      onVrmsAccessLost: () => {
+        setVrmsLost(true);
+        setActiveScreen((screen) => (screen === "repairs" ? "notifications" : screen));
+      },
+      onSessionEnded: () => void logout(),
+    });
+  });
 
   const confirmLogout = () => {
     setConfirmation("logout");
@@ -486,7 +505,7 @@ export default function App() {
   };
 
   const navigateTo = (
-    screen: "dashboard" | "work-orders" | "notifications" | "profile",
+    screen: "dashboard" | "work-orders" | "repairs" | "notifications" | "profile",
   ) => {
     setNotificationOrderId(null);
     setSelectedWorkOrderId(null);
@@ -617,11 +636,12 @@ export default function App() {
     const accessRole = vmmsRole === "CHIEF_MECHANIC" ? "chiefMechanic" : "mechanic";
 
     const tabItems: {
-      key: "dashboard" | "work-orders" | "notifications" | "profile";
+      key: "dashboard" | "work-orders" | "repairs" | "notifications" | "profile";
       Icon: (props: { active: boolean }) => ReactElement;
     }[] = [
       { key: "dashboard", Icon: DashboardTabIcon },
       { key: "work-orders", Icon: WorkOrderTabIcon },
+      ...(holdsVrms(user, vrmsLost) ? [{ key: "repairs" as const, Icon: RepairsTabIcon }] : []),
       { key: "notifications", Icon: ({ active }: { active: boolean }) => <NotificationTabIcon active={active} count={inbox.unreadCount} /> },
       { key: "profile", Icon: ProfileTabIcon },
     ];
@@ -632,7 +652,7 @@ export default function App() {
           <View style={styles.headerTitleBlock}>
             <Image source={welinc} style={styles.logo} resizeMode="contain" />
             <View style={styles.headerTextBlock}>
-              <Text style={styles.title}>VMMS</Text>
+              <Text style={styles.title}>{activeScreen === "repairs" ? "VRMS" : "VMMS"}</Text>
               <Text style={styles.userName}>{user.name}</Text>
               <Text style={styles.userRole}>
                 {accessRole === "chiefMechanic" ? "Chief Mechanic" : "Mechanic"}
@@ -853,6 +873,12 @@ export default function App() {
             initialDashboardFilter={dashboardWorkOrderFilter}
             onSelectedOrderChange={setSelectedWorkOrderId}
             syncService={syncService}
+            onLoadingChange={setIsPageRefreshing}
+          />
+        ) : activeScreen === "repairs" ? (
+          <RepairsScreen
+            key={navigationReloadKey}
+            userId={user.id}
             onLoadingChange={setIsPageRefreshing}
           />
         ) : activeScreen === "notifications" ? (

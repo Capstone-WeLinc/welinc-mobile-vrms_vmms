@@ -2,7 +2,11 @@ import { create as createAxios, isAxiosError, type AxiosInstance } from "axios";
 import * as SecureStore from "expo-secure-store";
 import {
   ACCESS_TOKEN_KEY,
+  AUDIENCES_KEY,
   REFRESH_TOKEN_KEY,
+  accessTokenKey,
+  clearStoredSession,
+  parseAudiences,
   USER_KEY,
   installMobileAuthRefresh,
   MOBILE_CLIENT_ID,
@@ -195,10 +199,16 @@ export class AuthService {
     if (!accessToken || !refreshToken || !isAuthenticatedUser(user)) {
         throw new Error("The backend returned an invalid login response");
     }
+    // VRMS spec 0035, AC-1 and AC-4: the token is for the first system in `audiences`
+    // (VMMS when an older welinc-auth sends none); the other system's token is fetched on use.
+    const audiences = parseAudiences((user as { audiences?: unknown }).audiences) ?? ["VMMS"];
+    const signedFor = audiences[0] ?? "VMMS";
+    await clearStoredSession();
     await Promise.all([
-        SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken),
+        SecureStore.setItemAsync(accessTokenKey(signedFor), accessToken),
         SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken),
         SecureStore.setItemAsync(USER_KEY, JSON.stringify(user)),
+        SecureStore.setItemAsync(AUDIENCES_KEY, JSON.stringify(audiences)),
     ]);
   }
 
@@ -410,11 +420,7 @@ export class AuthService {
   }
 
   async clearSession(): Promise<void> {
-    await Promise.all([
-      SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
-      SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
-      SecureStore.deleteItemAsync(USER_KEY),
-    ]);
+    await clearStoredSession();
   }
 
 }

@@ -5,38 +5,114 @@ export const ACCESS_TOKEN_KEY = 'vmms_access_token';
 export const REFRESH_TOKEN_KEY = 'vmms_refresh_token';
 export const USER_KEY = 'vmms_authenticated_user';
 export const MOBILE_CLIENT_ID = 'vmms-mobile';
+// VRMS spec 0035, AC-4: one access token per system, one shared refresh token
+export const VRMS_ACCESS_TOKEN_KEY = 'vrms_access_token';
+// Suite spec 0003, AC-44: the systems this app may show, from the last grant answer
+export const AUDIENCES_KEY = 'mobile_audiences';
+
+export type MobileAudience = 'VMMS' | 'VRMS';
+
+const ACCESS_KEYS: Record<MobileAudience, string> = {
+  VMMS: ACCESS_TOKEN_KEY,
+  VRMS: VRMS_ACCESS_TOKEN_KEY,
+};
+
+export function accessTokenKey(audience: MobileAudience): string {
+  return ACCESS_KEYS[audience];
+}
+
+/** A refresh refused for one system (403 NO_SYSTEM_ACCESS or APP_NOT_ALLOWED): hide it, keep the session. */
+export class SystemAccessLostError extends Error {
+  constructor(readonly audience: MobileAudience, readonly code: string) {
+    super(`This account can no longer use ${audience} on this app.`);
+    this.name = 'SystemAccessLostError';
+  }
+}
 
 type RefreshableRequest = InternalAxiosRequestConfig & { _vmmsRefreshRetried?: boolean };
-type TokenAnswer = { access_token: string; refresh_token: string };
-let refreshInFlight: Promise<string> | null = null;
+type TokenAnswer = {
+  access_token: string;
+  refresh_token: string;
+  user?: { audiences?: unknown };
+};
 
-export async function refreshAccessToken(apiBaseUrl: string): Promise<string> {
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
-      const refreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
-      if (!refreshToken) throw new Error('Your session has expired. Please sign in again.');
-      const form = new URLSearchParams({
-        grant_type: 'refresh_token',
-        refresh_token: refreshToken,
-        client_id: MOBILE_CLIENT_ID,
-        audience: 'VMMS',
-      });
-      const response = await axios.post<TokenAnswer>(
-        `${apiBaseUrl.replace(/\/$/, '')}/auth/token`,
-        form.toString(),
-        { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },
-      );
-      if (!response.data.access_token || !response.data.refresh_token) {
-        throw new Error('The sign in service returned an invalid refreshed session.');
-      }
-      await Promise.all([
-        SecureStore.setItemAsync(ACCESS_TOKEN_KEY, response.data.access_token),
-        SecureStore.setItemAsync(REFRESH_TOKEN_KEY, response.data.refresh_token),
-      ]);
-      return response.data.access_token;
-    })().finally(() => { refreshInFlight = null; });
+// Each refresh rotates the one refresh token, so refreshes for any system run one at a time.
+// A second ask for the same system while one is waiting shares it.
+let refreshChain: Promise<unknown> = Promise.resolve();
+const refreshInFlight: Partial<Record<MobileAudience, Promise<string>>> = {};
+
+export function refreshAccessTokenFor(apiBaseUrl: string, audience: MobileAudience): Promise<string> {
+  const waiting = refreshInFlight[audience];
+  if (waiting) return waiting;
+  const run = refreshChain.then(() => runRefresh(apiBaseUrl, audience));
+  refreshChain = run.catch(() => undefined);
+  const shared = run.finally(() => {
+    if (refreshInFlight[audience] === shared) delete refreshInFlight[audience];
+  });
+  refreshInFlight[audience] = shared;
+  return shared;
+}
+
+export function refreshAccessToken(apiBaseUrl: string): Promise<string> {
+  return refreshAccessTokenFor(apiBaseUrl, 'VMMS');
+}
+
+async function runRefresh(apiBaseUrl: string, audience: MobileAudience): Promise<string> {
+  const refreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
+  if (!refreshToken) throw new Error('Your session has expired. Please sign in again.');
+  const form = new URLSearchParams({
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken,
+    client_id: MOBILE_CLIENT_ID,
+    audience,
+  });
+  let response;
+  try {
+    response = await axios.post<TokenAnswer>(
+      `${apiBaseUrl.replace(/\/$/, '')}/auth/token`,
+      form.toString(),
+      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },
+    );
+  } catch (error) {
+    const code = lostAccessCode(error);
+    if (code) throw new SystemAccessLostError(audience, code);
+    throw error;
   }
-  return refreshInFlight;
+  if (!response.data.access_token || !response.data.refresh_token) {
+    throw new Error('The sign in service returned an invalid refreshed session.');
+  }
+  const writes = [
+    SecureStore.setItemAsync(ACCESS_KEYS[audience], response.data.access_token),
+    SecureStore.setItemAsync(REFRESH_TOKEN_KEY, response.data.refresh_token),
+  ];
+  const audiences = parseAudiences(response.data.user?.audiences);
+  if (audiences) writes.push(SecureStore.setItemAsync(AUDIENCES_KEY, JSON.stringify(audiences)));
+  await Promise.all(writes);
+  return response.data.access_token;
+}
+
+/** The 403 codes that mean "this system, not the session" (contract 0001, section 5). */
+export function lostAccessCode(error: unknown): string | null {
+  if (!isAxiosError(error) || error.response?.status !== 403) return null;
+  const code = (error.response.data as { code?: unknown } | undefined)?.code;
+  return code === 'NO_SYSTEM_ACCESS' || code === 'APP_NOT_ALLOWED' ? code : null;
+}
+
+/** `user.audiences` as the app keeps it: known systems only, in the server's order. */
+export function parseAudiences(value: unknown): MobileAudience[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.filter((item): item is MobileAudience => item === 'VMMS' || item === 'VRMS');
+}
+
+/** Every token and the stored session, for sign out and an ended session. */
+export async function clearStoredSession(): Promise<void> {
+  await Promise.all([
+    SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
+    SecureStore.deleteItemAsync(VRMS_ACCESS_TOKEN_KEY),
+    SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
+    SecureStore.deleteItemAsync(USER_KEY),
+    SecureStore.deleteItemAsync(AUDIENCES_KEY),
+  ]);
 }
 
 function isAuthRoute(url?: string) {
