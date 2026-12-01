@@ -1,3 +1,5 @@
+import { calculatePartLineTotal } from "./workOrderSubmission";
+
 export interface WorkOrderPdfData {
   number: string;
   plate: string;
@@ -10,6 +12,9 @@ export interface WorkOrderPdfData {
   startDate: string | null;
   serviceOdometerReading: number | null;
   summary: string;
+  partsCost?: number | null;
+  laborCost?: number | null;
+  totalCost?: number | null;
   scheduleDetails: readonly { label: string; value: string }[];
   maintenanceRemarks: string;
   rejectionRemarks: string;
@@ -21,7 +26,7 @@ export interface WorkOrderPdfData {
   }[];
   partDetails: Record<string, {
     partsUsed?: string;
-    quantity?: string;
+    quantity?: string | number;
     materialCost?: string;
     attachments?: readonly { name: string }[];
   }>;
@@ -98,11 +103,14 @@ export function buildWorkOrderPdfHtml(
         return [];
       }
       const attachments = details.attachments?.map((attachment) => attachment.name).join(", ");
+      const unitPrice = Number(details.materialCost);
+      const lineTotal = calculatePartLineTotal(details.quantity, details.materialCost);
       return [
         `<tr class="keep-together"><td>${escapeHtml(item.label)}</td>` +
           `<td>${escapeHtml(displayValue(details.partsUsed))}</td>` +
           `<td>${escapeHtml(displayValue(details.quantity))}</td>` +
-          `<td>${escapeHtml(details.materialCost ? `PHP ${details.materialCost}` : "Not recorded")}</td>` +
+          `<td>${escapeHtml(details.materialCost?.trim() && Number.isFinite(unitPrice) ? `PHP ${unitPrice.toFixed(2)}` : "Not recorded")}</td>` +
+          `<td>${escapeHtml(lineTotal > 0 || unitPrice === 0 ? `PHP ${lineTotal.toFixed(2)}` : "Not recorded")}</td>` +
           `<td>${escapeHtml(displayValue(attachments))}</td></tr>`,
       ];
     })
@@ -164,8 +172,14 @@ export function buildWorkOrderPdfHtml(
         : ""}
       <h3>Parts used</h3>
       ${partRows
-        ? `<table><thead><tr><th>Checklist item</th><th>Part</th><th>Quantity</th><th>Material cost</th><th>Attachments</th></tr></thead><tbody>${partRows}</tbody></table>`
+        ? `<table><thead><tr><th>Checklist item</th><th>Part</th><th>Quantity</th><th>Unit price</th><th>Line total</th><th>Attachments</th></tr></thead><tbody>${partRows}</tbody></table>`
         : '<p class="empty">No parts recorded for this work order.</p>'}
+      <h3>Cost summary</h3>
+      <table><tbody>${renderRows([
+        ["Materials subtotal", workOrder.partsCost == null ? "Not recorded" : `PHP ${workOrder.partsCost.toFixed(2)}`],
+        ["Labor", workOrder.laborCost == null ? "Not recorded" : `PHP ${workOrder.laborCost.toFixed(2)}`],
+        ["Total maintenance cost", workOrder.totalCost == null ? "Not recorded" : `PHP ${workOrder.totalCost.toFixed(2)}`],
+      ])}</tbody></table>
     </section>
     <section id="execution">
       <h2>Execution</h2>
