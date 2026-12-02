@@ -105,6 +105,10 @@ type ExecutionItem = {
   label: string;
   status: "checked" | "changed" | "notChecked" | "pending";
   note: string;
+  instruction: string;
+  expectedResult: string;
+  requiresNote: boolean;
+  requiresPhoto: boolean;
 };
 
 type InspectionItem = {
@@ -466,6 +470,10 @@ const buildExecutionItems = (
       label: item.text,
       status: "pending",
       note: "",
+      instruction: item.instruction ?? "",
+      expectedResult: item.expectedResult ?? "",
+      requiresNote: Boolean(item.requiresNote),
+      requiresPhoto: Boolean(item.requiresPhoto),
     }));
 };
 
@@ -3174,6 +3182,13 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
                       <Text style={styles.checklistItemLabel}>
                         {item.label}
                       </Text>
+                      {item.instruction ? <Text style={styles.sectionText}>{item.instruction}</Text> : null}
+                      {item.expectedResult ? <Text style={styles.sectionText}>Expected: {item.expectedResult}</Text> : null}
+                      {item.requiresNote || item.requiresPhoto ? (
+                        <Text style={styles.sectionText}>
+                          Required evidence: {[item.requiresNote ? "note" : null, item.requiresPhoto ? "photo" : null].filter(Boolean).join(" and ")}.
+                        </Text>
+                      ) : null}
                       <View style={styles.checklistItemStatus}>
                         <Text style={styles.statusLabel}>{statusLabel}</Text>
                       </View>
@@ -3215,7 +3230,7 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
                       <TextInput
                         style={styles.noteInput}
                         editable={!executionReadOnly}
-                        placeholder="Add note"
+                        placeholder={item.requiresNote ? "Add required note" : "Add note"}
                         placeholderTextColor="#94a3b8"
                         value={item.note}
                         onFocus={() =>
@@ -3277,7 +3292,7 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
                 </Text>
               </View>
 
-              {getChangedExecutionItems(selectedOrder.executionItems).map((item) => {
+              {selectedOrder.executionItems.filter((item) => item.status === "changed" || item.requiresPhoto).map((item) => {
                 const partEntry = selectedOrder.partDetails[item.id] ?? {
                   partsUsed: "",
                   quantity: "",
@@ -3294,7 +3309,8 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
 
                 return (
                   <View key={item.id} style={styles.partsItemCard}>
-                    <Text style={styles.partsItemTitle}>{item.label}</Text>
+                    <Text style={styles.partsItemTitle}>{item.label}{item.requiresPhoto ? " · Photo required" : ""}</Text>
+                    {item.status === "changed" ? <>
                     <View style={styles.partsItemRow}>
                       <View style={styles.partsItemColumn}>
                         <Text style={styles.partsLabel}>Parts Used</Text>
@@ -3393,6 +3409,7 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
                         </Text>
                       </View>
                     </View>
+                    </> : null}
                     <Text style={styles.partsLabel}>Photos / Attachments</Text>
                     <TouchableOpacity
                       style={styles.uploadButton}
@@ -3453,9 +3470,9 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
                 </View>
               )}
 
-              {getChangedExecutionItems(selectedOrder.executionItems).length === 0 && (
+              {selectedOrder.executionItems.every((item) => item.status !== "changed" && !item.requiresPhoto) && (
                 <Text style={styles.emptyPartsText}>
-                  No checklist items are available for recording parts.
+                  No changed items or required photo evidence for this work order.
                 </Text>
               )}
 

@@ -96,9 +96,21 @@ interface ServerChecklistItem {
   id: string;
   text?: string;
   description?: string;
+  instruction?: string | null;
+  expectedResult?: string | null;
+  requiresNote?: boolean;
+  requiresPhoto?: boolean;
 }
 
-type ServerChecklistResponse = Record<string, ServerChecklistItem[]>;
+interface ServerChecklistTemplate {
+  id: string;
+  type: string;
+  version: number;
+  isActive: boolean;
+  items: ServerChecklistItem[];
+  createdAt?: string;
+  updatedAt?: string;
+}
 
 /**
  * Pull server-owned reference data and push locally queued work-order progress.
@@ -223,7 +235,7 @@ export class SyncService {
         await Promise.all([
           this.api.get<ServerVehicle[]>("/vehicles"),
           this.api.get<ServerMaintenanceSchedule[]>("/maintenance-schedules"),
-          this.api.get<ServerChecklistResponse>("/checklists"),
+          this.api.get<ServerChecklistTemplate[]>("/checklists/snapshot"),
         ]);
 
       const vehicles = unwrapArray<ServerVehicle>(
@@ -235,7 +247,7 @@ export class SyncService {
         "maintenanceSchedules",
       ).map((schedule) => mapMaintenanceSchedule(schedule, synchronizedAt));
       const { templates, items } = mapChecklists(
-        unwrapObject(checklistResponse.data),
+        unwrapArray<ServerChecklistTemplate>(checklistResponse.data, "checklists"),
         synchronizedAt,
       );
 
@@ -599,17 +611,19 @@ function mapMaintenanceSchedule(
 }
 
 function mapChecklists(
-  response: ServerChecklistResponse,
+  response: ServerChecklistTemplate[],
   fallbackTimestamp: string,
 ): { templates: ChecklistTemplate[]; items: ChecklistItem[] } {
   const templates: ChecklistTemplate[] = [];
   const items: ChecklistItem[] = [];
 
-  for (const [type, serverItems] of Object.entries(response)) {
-    const templateId = `type:${encodeURIComponent(type)}`;
+  for (const serverTemplate of response) {
+    const type = serverTemplate.type;
+    const serverItems = serverTemplate.items;
+    const templateId = requireText(serverTemplate.id, `checklist template ${type}`);
     templates.push({
       id: templateId,
-      type,
+      type: serverTemplate.isActive ? type : `${type} (v${serverTemplate.version})`,
       deletedAt: null,
       createdAt: fallbackTimestamp,
       updatedAt: fallbackTimestamp,
@@ -623,6 +637,10 @@ function mapChecklists(
           item.text ?? item.description,
           `checklist item ${item.id}`,
         ),
+        instruction: item.instruction ?? null,
+        expectedResult: item.expectedResult ?? null,
+        requiresNote: item.requiresNote ? 1 : 0,
+        requiresPhoto: item.requiresPhoto ? 1 : 0,
         order,
         deletedAt: null,
         createdAt: fallbackTimestamp,
@@ -795,18 +813,6 @@ function tryParseJsonObject(value: unknown): Record<string, unknown> | null {
   } catch {
     return null;
   }
-}
-
-function unwrapObject(value: unknown): ServerChecklistResponse {
-  const candidate =
-    isObject(value) && isObject(value.data) ? value.data : value;
-  if (!isObject(candidate))
-    throw new Error("The API returned an invalid checklists response");
-  for (const [key, items] of Object.entries(candidate)) {
-    if (!Array.isArray(items))
-      throw new Error(`Checklist template ${key} is not an array`);
-  }
-  return candidate as ServerChecklistResponse;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

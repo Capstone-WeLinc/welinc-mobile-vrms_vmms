@@ -95,6 +95,10 @@ export interface ChecklistItem {
   id: string;
   checklistTemplateId: string;
   text: string;
+  instruction: string | null;
+  expectedResult: string | null;
+  requiresNote: number;
+  requiresPhoto: number;
   order: number;
   deletedAt: string | null;
   createdAt: string;
@@ -162,6 +166,10 @@ export const CREATE_TABLES_SQL = `
     id TEXT PRIMARY KEY NOT NULL,
     checklistTemplateId TEXT NOT NULL,
     text TEXT NOT NULL,
+    instruction TEXT,
+    expectedResult TEXT,
+    requiresNote INTEGER NOT NULL DEFAULT 0,
+    requiresPhoto INTEGER NOT NULL DEFAULT 0,
     "order" INTEGER NOT NULL DEFAULT 0,
     deletedAt TEXT,
     createdAt TEXT NOT NULL,

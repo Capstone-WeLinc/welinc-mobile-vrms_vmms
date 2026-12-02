@@ -630,6 +630,10 @@ async function ensureChecklistItemsSchema(
         id TEXT PRIMARY KEY NOT NULL,
         checklistTemplateId TEXT NOT NULL,
         text TEXT NOT NULL,
+        instruction TEXT,
+        expectedResult TEXT,
+        requiresNote INTEGER NOT NULL DEFAULT 0,
+        requiresPhoto INTEGER NOT NULL DEFAULT 0,
         "order" INTEGER NOT NULL DEFAULT 0,
         deletedAt TEXT,
         createdAt TEXT NOT NULL,
@@ -652,6 +656,10 @@ async function ensureChecklistItemsSchema(
     "text",
     "TEXT NOT NULL DEFAULT ''",
   );
+  await addColumnIfMissing(db, "checklist_items", "instruction", "TEXT");
+  await addColumnIfMissing(db, "checklist_items", "expectedResult", "TEXT");
+  await addColumnIfMissing(db, "checklist_items", "requiresNote", "INTEGER NOT NULL DEFAULT 0");
+  await addColumnIfMissing(db, "checklist_items", "requiresPhoto", "INTEGER NOT NULL DEFAULT 0");
   await addColumnIfMissing(
     db,
     "checklist_items",
