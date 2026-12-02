@@ -115,16 +115,24 @@ export class ChecklistRepository {
           item.id,
         );
         await this.db.runAsync(
-          `INSERT INTO checklist_items (id, checklistTemplateId, text, "order", deletedAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO checklist_items (id, checklistTemplateId, text, instruction, expectedResult, requiresNote, requiresPhoto, "order", deletedAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              checklistTemplateId = excluded.checklistTemplateId,
              text = excluded.text,
+             instruction = excluded.instruction,
+             expectedResult = excluded.expectedResult,
+             requiresNote = excluded.requiresNote,
+             requiresPhoto = excluded.requiresPhoto,
              "order" = excluded."order",
              deletedAt = excluded.deletedAt,
              updatedAt = excluded.updatedAt`,
           item.id,
           item.checklistTemplateId,
           item.text,
+          item.instruction,
+          item.expectedResult,
+          item.requiresNote,
+          item.requiresPhoto,
           item.order,
           item.deletedAt,
           item.createdAt,
