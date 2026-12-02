@@ -83,7 +83,12 @@ export function NotificationSettingsCard() {
 
   return (
     <View style={styles.card}>
-      <Text style={styles.title}>Notifications</Text>
+      {/* One card per system, so VMMS's settings can sit beside it later under their own name */}
+      <Text style={styles.overline}>NOTIFICATIONS</Text>
+      <Text style={styles.title}>Repairs (VRMS)</Text>
+      <Text style={[styles.note, styles.gap]}>
+        Repair ticket alerts: the bell in VRMS on the web, email, and push to this phone.
+      </Text>
       {!view && !failed ? (
         <ActivityIndicator color={colors.primary} accessibilityLabel="Loading notification settings" />
       ) : failed || !view ? (
@@ -191,7 +196,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 2,
   },
-  title: { fontSize: 17, fontWeight: '800', color: colors.foreground, marginBottom: 6 },
+  overline: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6, color: colors.mutedForeground },
+  title: { fontSize: 17, fontWeight: '800', color: colors.foreground, marginBottom: 2 },
   center: { alignItems: 'center', gap: 8, paddingVertical: 12 },
   notice: { borderWidth: 1, borderColor: colors.border, borderRadius: 8, padding: 12, marginVertical: 8, gap: 6 },
   noticeText: { color: colors.foreground, fontSize: 14 },
