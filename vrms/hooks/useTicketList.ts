@@ -17,11 +17,15 @@ import type { TicketPage, TicketView } from '../types';
 const ROUTES: Record<TicketList, { url: string; params: Record<string, string> }> = {
   mine: { url: '/vrms/repairs', params: { view: 'mine' } },
   history: { url: '/vrms/repairs/history', params: {} },
+  signoff: { url: '/vrms/repairs', params: { view: 'signoff' } },
+  done: { url: '/vrms/repairs', params: { view: 'done' } },
 };
 
 const FAILED: Record<TicketList, string> = {
   mine: 'Unable to load your tickets.',
   history: 'Unable to load your history.',
+  signoff: 'Unable to load the jobs to check.',
+  done: 'Unable to load your finished jobs.',
 };
 
 // VRMS spec 0035, AC-5, AC-6 and AC-14: My tickets and History, read from the cache and
@@ -71,7 +75,7 @@ export function useTicketList(userId: string, list: TicketList, search = '') {
       // The cached copy adds this phone's waiting changes (child 0001, AC-3)
       setTickets(await readList(userId, list));
       // Child 0001, AC-1: the details follow in the background, so every ticket opens offline
-      if (list === 'mine') void prefetchDetails(userId).catch(() => undefined);
+      if (list === 'mine' || (list === 'done' && page === 1)) void prefetchDetails(userId).catch(() => undefined);
     },
     [list, term, userId],
   );

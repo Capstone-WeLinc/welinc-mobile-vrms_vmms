@@ -3,8 +3,22 @@ import type { TicketDetail, TicketView } from '../types';
 // VRMS spec 0035, AC-6 and the data model: pure rules for the `vrms_tickets` cache, kept apart
 // from SQLite so they can be unit tested.
 
-/** 2: `sync_outbox` and `vrms_tickets.pending_count` (child 0001). */
-export const VRMS_SCHEMA_VERSION = 2;
+/**
+ * 2: `sync_outbox` and `vrms_tickets.pending_count` (child 0001).
+ * 3: `in_signoff`, `in_done`, `vrms_transfer_requests`, `vrms_knowledge_entries` (child 0002, AC-39).
+ */
+export const VRMS_SCHEMA_VERSION = 3;
+
+/** The cached lists; each has its own flag on `vrms_tickets`, independent of the others. */
+export type TicketList = 'mine' | 'history' | 'signoff' | 'done';
+export type ListFlag = 'in_mine' | 'in_history' | 'in_signoff' | 'in_done';
+export const LIST_FLAG: Record<TicketList, ListFlag> = {
+  mine: 'in_mine',
+  history: 'in_history',
+  signoff: 'in_signoff',
+  done: 'in_done',
+};
+const FLAGS: ListFlag[] = ['in_mine', 'in_history', 'in_signoff', 'in_done'];
 export const PAGE_SIZE = 20;
 
 export type CachedTicketRow = {
@@ -14,6 +28,9 @@ export type CachedTicketRow = {
   has_detail: number;
   in_mine: number;
   in_history: number;
+  /** Version 3 (child 0002): absent on rows read before the upgrade ran. */
+  in_signoff?: number;
+  in_done?: number;
   sort_key: number;
   updated_at: string;
   fetched_at: string;
@@ -33,7 +50,7 @@ export function sortKeyFor(page: number, index: number, pageSize: number = PAGE_
 export function mergeListItem(
   existing: CachedTicketRow | null,
   item: TicketView,
-  input: { ownerUserId: string; list: 'mine' | 'history'; sortKey: number; fetchedAt: string },
+  input: { ownerUserId: string; list: TicketList; sortKey: number; fetchedAt: string },
 ): CachedTicketRow {
   const keepDetail = Boolean(existing?.has_detail) && existing?.updated_at === item.updatedAt;
   return {
@@ -41,8 +58,8 @@ export function mergeListItem(
     owner_user_id: input.ownerUserId,
     json: keepDetail && existing ? existing.json : JSON.stringify(item),
     has_detail: keepDetail ? 1 : 0,
-    in_mine: input.list === 'mine' ? 1 : existing?.in_mine ?? 0,
-    in_history: input.list === 'history' ? 1 : existing?.in_history ?? 0,
+    ...flagsOf(existing),
+    [LIST_FLAG[input.list]]: 1,
     sort_key: input.sortKey,
     updated_at: item.updatedAt,
     fetched_at: input.fetchedAt,
@@ -60,12 +77,39 @@ export function mergeDetail(
     owner_user_id: input.ownerUserId,
     json: JSON.stringify(detail),
     has_detail: 1,
-    in_mine: existing?.in_mine ?? 0,
-    in_history: existing?.in_history ?? 0,
+    ...flagsOf(existing),
     sort_key: existing?.sort_key ?? Number.MAX_SAFE_INTEGER,
     updated_at: detail.updatedAt,
     fetched_at: input.fetchedAt,
   };
+}
+
+function flagsOf(existing: CachedTicketRow | null): Record<ListFlag, number> {
+  return {
+    in_mine: existing?.in_mine ?? 0,
+    in_history: existing?.in_history ?? 0,
+    in_signoff: existing?.in_signoff ?? 0,
+    in_done: existing?.in_done ?? 0,
+  };
+}
+
+/**
+ * Child 0002, AC-39: a cached ticket goes only when no list holds it and no queued change
+ * targets it (the outbox draws on top of the cached copy until it sends).
+ */
+export function canDropTicket(row: Partial<Record<ListFlag, number>>, queuedChanges: number): boolean {
+  return queuedChanges === 0 && FLAGS.every((flag) => !row[flag]);
+}
+
+/** The known fixes a cached ticket links (from its issues). */
+export function linkedEntryIds(tickets: Pick<TicketView, 'issues'>[]): Set<string> {
+  const ids = new Set<string>();
+  for (const ticket of tickets) {
+    for (const issue of ticket.issues ?? []) {
+      if (issue.knowledgeEntry?.id) ids.add(issue.knowledgeEntry.id);
+    }
+  }
+  return ids;
 }
 
 /** "Updated just now", "Updated 5 min ago", "Updated 2 h ago", "Updated 3 d ago". */
