@@ -1,0 +1,37 @@
+# VRMS spec 0035, AC-24: every merge to development reaches the installed test APKs as an
+# over the air update on the "preview" channel. Only JavaScript and assets travel this way:
+# an update reaches only builds with the same runtime version (app.json's version), so a
+# change that adds a native package must bump that version and ship a new APK instead.
+name: eas-update
+
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+
+concurrency:
+  group: eas-update-preview
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: npm ci
+      # The "preview" EAS environment gives the update staging's address (EXPO_PUBLIC_API_BASE_URL)
+      - run: >-
+          eas update --channel preview --environment preview --non-interactive
+          --message "development ${GITHUB_SHA::7}"

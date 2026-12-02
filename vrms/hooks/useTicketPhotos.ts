@@ -1,0 +1,172 @@
+import { SaveFormat, ImageManipulator } from 'expo-image-manipulator';
+import * as ImagePicker from 'expo-image-picker';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Linking } from 'react-native';
+
+import { vrmsApi, vrmsErrorMessage } from '../api/client';
+import { PHOTO_QUALITY, photoGroupFor, photoResize, photoTakenAt, type PhotoGroup } from '../logic/photos';
+import { enqueue } from '../repositories/outbox';
+import { onUploadProgress, outboxChanged, syncNow } from '../sync/engine';
+import type { OutboxRow, PhotoPayload } from '../sync/replayRules';
+
+// VRMS spec 0035, AC-12 to AC-13a, and child 0001, AC-2 and AC-8: the ticket's photos and
+// adding one. A new photo goes into the outbox with its resized file, its group and its time
+// before anything is sent, so a dead spot or a killed app loses nothing.
+
+export type TicketPhoto = {
+  id: string;
+  kind: string;
+  url: string;
+  thumbnailUrl: string | null;
+  createdAt: string;
+};
+
+type AttachmentList = {
+  items: TicketPhoto[];
+  can: { addFiles: boolean };
+};
+
+export type PendingPhoto = {
+  key: string;
+  /** The queued file: every try sends these same bytes, so a resend counts as a duplicate. */
+  uri: string;
+  group: PhotoGroup;
+  /** 0 to 1 while it uploads; 0 while it waits. */
+  progress: number;
+  /** The reason it was Not applied, or null while it waits or sends. */
+  error: string | null;
+  row: OutboxRow;
+};
+
+/** The ticket's queued photos (waiting and Not applied), from the outbox rows `useTicket` reads. */
+export function pendingPhotos(rows: OutboxRow[], progress: Record<string, number>): PendingPhoto[] {
+  return rows
+    .filter((row) => row.kind === 'ticket.photo' && row.file_path)
+    .map((row) => ({
+      key: row.id,
+      uri: row.file_path as string,
+      group: (JSON.parse(row.payload) as PhotoPayload).group,
+      progress: progress[row.file_path as string] ?? 0,
+      error: row.state === 'not_applied' ? row.last_error : null,
+      row,
+    }));
+}
+
+export type PhotoSource = 'camera' | 'gallery';
+
+const BEFORE_KINDS = ['VEHICLE_PHOTO'];
+const AFTER_KINDS = ['PROOF'];
+
+function explainPermission(source: PhotoSource): void {
+  const what = source === 'camera' ? 'the camera' : 'your photos';
+  Alert.alert(
+    `Allow ${what}`,
+    `Photos of the truck are proof of the repair. Allow ${what} for this app in your phone's settings.`,
+    [
+      { text: 'Not now', style: 'cancel' },
+      { text: 'Open settings', onPress: () => void Linking.openSettings() },
+    ],
+  );
+}
+
+async function allowed(source: PhotoSource): Promise<boolean> {
+  const answer =
+    source === 'camera'
+      ? await ImagePicker.requestCameraPermissionsAsync()
+      : await ImagePicker.requestMediaLibraryPermissionsAsync();
+  return answer.granted;
+}
+
+/** AC-12: the long side down to 2048 px, JPEG 0.8. Small photos are still re-encoded once. */
+async function prepare(asset: ImagePicker.ImagePickerAsset): Promise<string> {
+  const context = ImageManipulator.manipulate(asset.uri);
+  const size = photoResize(asset.width, asset.height);
+  if (size) context.resize(size);
+  const image = await context.renderAsync();
+  const saved = await image.saveAsync({ compress: PHOTO_QUALITY, format: SaveFormat.JPEG });
+  return saved.uri;
+}
+
+export function useTicketPhotos(
+  userId: string,
+  ticketId: string,
+  workStartedAt: string | null,
+  enabled: boolean,
+  online: boolean,
+) {
+  const [photos, setPhotos] = useState<TicketPhoto[]>([]);
+  const [canAdd, setCanAdd] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<Record<string, number>>({});
+  const [loaded, setLoaded] = useState(false);
+
+  const reload = useCallback(async () => {
+    if (!enabled || !online) return;
+    try {
+      const { data } = await vrmsApi.get<AttachmentList>(`/vrms/repairs/${ticketId}/attachments`);
+      setPhotos(data.items.filter((item) => [...BEFORE_KINDS, ...AFTER_KINDS].includes(item.kind)));
+      setCanAdd(data.can.addFiles);
+      setLoadError(null);
+      setLoaded(true);
+    } catch (error) {
+      setLoadError(vrmsErrorMessage(error, "Photos couldn't load."));
+    }
+  }, [ticketId, enabled, online]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void reload();
+  }, [reload]);
+
+  // Upload progress on the thumbnail (AC-13); a finished upload refreshes the server's list
+  useEffect(
+    () =>
+      onUploadProgress((file, value) => {
+        setProgress((current) => ({ ...current, [file]: value }));
+        if (value >= 1) setTimeout(() => void reload(), 300);
+      }),
+    [reload],
+  );
+
+  const add = useCallback(
+    async (source: PhotoSource) => {
+      try {
+        if (!(await allowed(source))) {
+          explainPermission(source);
+          return;
+        }
+        const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], exif: true, quality: 1 };
+        const result =
+          source === 'camera'
+            ? await ImagePicker.launchCameraAsync(options)
+            : await ImagePicker.launchImageLibraryAsync(options);
+        const returnedAt = new Date();
+        const asset = result.canceled ? undefined : result.assets[0];
+        if (!asset) return;
+        // The group and time are fixed now, before the row is written (spec 0035, child 0001 AC-8)
+        const payload: PhotoPayload = {
+          group: photoGroupFor(workStartedAt),
+          takenAt: photoTakenAt(source === 'gallery' ? asset.exif : null, returnedAt),
+        };
+        const file = await prepare(asset);
+        await enqueue({ owner: userId, kind: 'ticket.photo', ticketId, payload, sourceFile: file });
+        outboxChanged();
+        if (online) await syncNow(userId).catch(() => undefined);
+      } catch (error) {
+        Alert.alert("Couldn't add the photo", error instanceof Error ? error.message : 'Try again.');
+      }
+    },
+    [online, ticketId, userId, workStartedAt],
+  );
+
+  return {
+    before: photos.filter((p) => BEFORE_KINDS.includes(p.kind)),
+    after: photos.filter((p) => AFTER_KINDS.includes(p.kind)),
+    progress,
+    /** Offline before the first load the add right is unknown: the ticket's own rules decide. */
+    canAdd: loaded ? canAdd : true,
+    loadError,
+    reload,
+    add,
+  };
+}

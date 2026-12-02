@@ -129,7 +129,8 @@ test("clears saved credentials and does not retry when refresh token is rejected
 
   expect(mockSecureStore.getItemAsync).toHaveBeenCalledWith("vmms_refresh_token");
   expect(mockAxiosPost).toHaveBeenCalledTimes(1);
-  expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledTimes(3);
+  // VRMS spec 0035: an ended session also clears the VRMS token, the audiences and the roles
+  expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledTimes(6);
   expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledWith("vmms_access_token");
   expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledWith("vmms_refresh_token");
   expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledWith("vmms_authenticated_user");
@@ -156,7 +157,8 @@ test("clears credentials without calling the refresh endpoint when no refresh to
   })).rejects.toThrow("Your session has expired. Please sign in again.");
 
   expect(mockAxiosPost).not.toHaveBeenCalled();
-  expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledTimes(3);
+  // VRMS spec 0035: an ended session also clears the VRMS token, the audiences and the roles
+  expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledTimes(6);
   expect(mockApi.request).not.toHaveBeenCalled();
 });
 
@@ -180,7 +182,8 @@ test("clears credentials and skips retry when the backend returns malformed refr
   })).rejects.toThrow("The sign in service returned an invalid refreshed session.");
 
   expect(mockAxiosPost).toHaveBeenCalledTimes(1);
-  expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledTimes(3);
+  // VRMS spec 0035: an ended session also clears the VRMS token, the audiences and the roles
+  expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledTimes(6);
   expect(mockApi.request).not.toHaveBeenCalled();
 });
 
@@ -211,7 +214,8 @@ test("does not loop when the retried request also returns 401", async () => {
   expect(requestConfig.headers.Authorization).toBe("Bearer refreshed-access-token");
   expect(mockAxiosPost).toHaveBeenCalledTimes(1);
   expect(mockApi.request).toHaveBeenCalledTimes(1);
-  expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledTimes(3);
+  // VRMS spec 0035: an ended session also clears the VRMS token, the audiences and the roles
+  expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledTimes(6);
 });
 
 test("does not refresh credentials for a non-401 response", async () => {

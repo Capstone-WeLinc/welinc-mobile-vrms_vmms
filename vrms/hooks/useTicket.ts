@@ -1,0 +1,198 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+import { isOfflineError, vrmsApi, vrmsErrorMessage } from '../api/client';
+import {
+  dismiss as dismissRow,
+  enqueue,
+  notAppliedRows,
+  retryNotApplied,
+  waitingRowsFor,
+} from '../repositories/outbox';
+import { readTicket, saveDetail } from '../repositories/ticketCache';
+import { onOutboxChange, outboxChanged, syncNow } from '../sync/engine';
+import { applyWaiting, waitingMove } from '../sync/overlay';
+import type { OutboxRow } from '../sync/replayRules';
+import type { TicketDetail, TicketView } from '../types';
+
+// VRMS spec 0035, AC-6 to AC-8 and AC-11, and child 0001: one ticket, cache first, then the
+// server's detail. Every write goes into the outbox first (online too, so there is one path),
+// is drawn on top of the cached copy at once, and is sent by the sync engine.
+
+export type MoveResult = { ok: true; waiting: boolean } | { ok: false; message: string };
+
+const NOT_APPLIED = 'Not applied: ';
+
+export function useTicket(userId: string, ticketId: string, online = true) {
+  const [server, setServer] = useState<TicketView | TicketDetail | null>(null);
+  const [hasDetail, setHasDetail] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [offline, setOffline] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
+  const [waiting, setWaiting] = useState<OutboxRow[]>([]);
+  const [refused, setRefused] = useState<OutboxRow[]>([]);
+
+  const show = useCallback(
+    async (detail: TicketDetail) => {
+      setServer(detail);
+      setHasDetail(true);
+      setOffline(false);
+      setError(null);
+      await saveDetail(userId, detail).catch(() => undefined);
+    },
+    [userId],
+  );
+
+  const readQueue = useCallback(async () => {
+    const [w, r] = await Promise.all([waitingRowsFor(userId, ticketId), notAppliedRows(userId, ticketId)]);
+    setWaiting(w);
+    setRefused(r);
+    // A change the engine sent updated the cache: show the server's copy from there
+    const cached = await readTicket(userId, ticketId);
+    if (cached) {
+      setServer(cached.ticket);
+      setHasDetail(cached.hasDetail);
+    }
+  }, [ticketId, userId]);
+
+  const reload = useCallback(async () => {
+    try {
+      const { data } = await vrmsApi.get<TicketDetail>(`/vrms/repairs/${ticketId}`);
+      await show(data);
+    } catch (failure) {
+      if (isOfflineError(failure)) setOffline(true);
+      else setError(vrmsErrorMessage(failure, 'Unable to load this ticket.'));
+    } finally {
+      setLoading(false);
+    }
+  }, [show, ticketId]);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const cached = await readTicket(userId, ticketId).catch(() => null);
+      if (!active) return;
+      if (cached) {
+        setServer(cached.ticket);
+        setHasDetail(cached.hasDetail);
+        setLoading(false);
+      }
+      await readQueue().catch(() => undefined);
+      if (active) void reload();
+    })();
+    const stop = onOutboxChange(() => {
+      if (active) void readQueue().catch(() => undefined);
+    });
+    return () => {
+      active = false;
+      stop();
+    };
+  }, [readQueue, reload, ticketId, userId]);
+
+  const ticket = useMemo(() => (server ? applyWaiting(server, waiting) : null), [server, waiting]);
+
+  const send = useCallback(async () => {
+    if (online) await syncNow(userId).catch(() => undefined);
+  }, [online, userId]);
+
+  /**
+   * AC-8 and child 0001, AC-2 and AC-6: a status move is queued with the status the person saw,
+   * then sent at once when online. A refusal the server gave right now comes back to the caller.
+   */
+  const move = useCallback(
+    async (body: Record<string, unknown>): Promise<MoveResult> => {
+      if (!ticket) return { ok: false, message: 'This ticket is not loaded yet.' };
+      setMoving(true);
+      setNotice(null);
+      try {
+        const { lastUpdatedAt: _ignored, ...payload } = body;
+        const row = await enqueue({
+          owner: userId,
+          kind: 'ticket.status',
+          ticketId,
+          payload,
+          baseStatus: ticket.status,
+        });
+        outboxChanged();
+        await send();
+        const refusedNow = (await notAppliedRows(userId, ticketId)).find((r) => r.id === row.id);
+        if (refusedNow) {
+          // Refused while the person waits: said where they acted, not left in the Not applied list
+          await dismissRow(refusedNow);
+          outboxChanged();
+          const message = (refusedNow.last_error ?? '').replace(NOT_APPLIED, '');
+          return { ok: false, message: message || 'The ticket could not be updated.' };
+        }
+        const stillWaiting = (await waitingRowsFor(userId, ticketId)).some((r) => r.id === row.id);
+        return { ok: true, waiting: stillWaiting };
+      } catch (failure) {
+        const message = failure instanceof Error ? failure.message : 'The change could not be saved.';
+        setNotice(message);
+        return { ok: false, message };
+      } finally {
+        setMoving(false);
+        await readQueue().catch(() => undefined);
+      }
+    },
+    [readQueue, send, ticket, ticketId, userId],
+  );
+
+  /** AC-10 and child 0001, AC-7: a tick is queued, shown at once, and sent as last write wins. */
+  const toggleStep = useCallback(
+    async (issueId: string, stepId: string, checked: boolean) => {
+      setNotice(null);
+      try {
+        await enqueue({ owner: userId, kind: 'ticket.step', ticketId, payload: { issueId, stepId, checked } });
+        outboxChanged();
+        await readQueue();
+        await send();
+      } catch {
+        setNotice('That step could not be saved.');
+      }
+    },
+    [readQueue, send, ticketId, userId],
+  );
+
+  /** Child 0001, AC-10: Dismiss (or Remove a photo). A dismissed move restores the server's copy. */
+  const dismiss = useCallback(
+    async (row: OutboxRow) => {
+      await dismissRow(row);
+      outboxChanged();
+      if (row.kind === 'ticket.status' && online) await reload();
+    },
+    [online, reload],
+  );
+
+  /** Child 0001, AC-10: Retry a Not applied photo with the same file. */
+  const retry = useCallback(
+    async (row: OutboxRow) => {
+      await retryNotApplied(row.id);
+      outboxChanged();
+      await send();
+    },
+    [send],
+  );
+
+  return {
+    ticket,
+    hasDetail,
+    loading,
+    offline,
+    error,
+    notice,
+    moving,
+    /** Child 0001, AC-3: this ticket's waiting changes. */
+    waiting,
+    /** A queued move: the next move waits until it is sent. */
+    waitingMoveTo: waitingMove(waiting),
+    /** Child 0001, AC-10: the changes the server refused, with their reason. */
+    refused,
+    reload,
+    move,
+    toggleStep,
+    dismiss,
+    retry,
+    setNotice,
+  };
+}

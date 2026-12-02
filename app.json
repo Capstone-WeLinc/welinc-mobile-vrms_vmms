@@ -2,6 +2,7 @@
   "expo": {
     "name": "welinc-mobile-vrms_vmms",
     "slug": "welinc-mobile-vrms_vmms",
+    "owner": "welinc",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -17,7 +18,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.welincmobilevrms_vmms"
+      "package": "app.welinc.mobile"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -32,7 +33,19 @@
         }
       ],
       "expo-sqlite",
-      "expo-status-bar"
-    ]
+      "expo-status-bar",
+      "expo-notifications"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "fafef85d-2c75-4e30-907d-31f6a616be9f"
+      }
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/fafef85d-2c75-4e30-907d-31f6a616be9f"
+    }
   }
 }

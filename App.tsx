@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import {
   Animated,
+  AppState,
   ActivityIndicator,
   Alert,
   Dimensions,
@@ -53,6 +54,37 @@ import {
 import { useSearchHistory } from "./services/useSearchHistory";
 import { isValidPhoneNumber, normalizePhoneNumber } from "./services/phoneNumber";
 import { SyncService } from "./services/SyncService";
+import { setVrmsAuthHandlers } from "./vrms/api/client";
+import { RepairsTabIcon } from "./vrms/components/RepairsTabIcon";
+import {
+  headerTitle,
+  homeScreen,
+  roleLine,
+  visibleScreens,
+  type ScreenKey,
+} from "./vrms/logic/audiences";
+import {
+  readAudienceState,
+  subscribeAudiences,
+  type AudienceState,
+} from "./services/mobileAudiences";
+import { clearVrmsData } from "./vrms/repositories/ticketCache";
+import { clearOutbox, waitingCount } from "./vrms/repositories/outbox";
+import { useOutboxSync } from "./vrms/sync/useOutboxSync";
+import { RepairsScreen } from "./vrms/screens/RepairsScreen";
+import { useVrmsInbox } from "./vrms/hooks/useVrmsInbox";
+import { mergeInbox, vrmsTicketTarget, type VrmsInboxItem } from "./vrms/logic/inboxMerge";
+import { NotificationSettingsCard } from "./vrms/screens/NotificationSettingsCard";
+import {
+  configurePushPresentation,
+  registerIfNewlyAllowed,
+  registerPushDevice,
+  unregisterPushDevice,
+} from "./vrms/push/pushDevice";
+import { usePushRouting } from "./vrms/push/usePushRouting";
+
+// VRMS spec 0035, AC-21: pushes that arrive while the app is open still show
+configurePushPresentation();
 
 const authService = new AuthService(API_BASE_URL);
 const welinc = require("./assets/welinc_logo.jpg");
@@ -236,7 +268,14 @@ export default function App() {
   >("loading");
   const [startupError, setStartupError] = useState<string | null>(null);
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
-  const inbox = useNotifications(user?.id);
+  // VRMS spec 0035, AC-2 and AC-3: the systems this person may use here, and their roles
+  const [audienceState, setAudienceState] = useState<AudienceState | null>(null);
+  const holdsVmms = Boolean(audienceState?.audiences.includes("VMMS"));
+  const holdsVrms = Boolean(audienceState?.audiences.includes("VRMS"));
+  // AC-3: VMMS's inbox (a VMMS call) only loads for a VMMS person
+  const inbox = useNotifications(holdsVmms ? user?.id : undefined);
+  // VRMS spec 0035, AC-15: VRMS's inbox beside it, for a VRMS person
+  const vrmsInbox = useVrmsInbox(holdsVrms ? user?.id : undefined);
   const globalSearchHistory = useSearchHistory(user?.id, "global");
   const [notificationOrderId, setNotificationOrderId] = useState<string | null>(null);
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
@@ -269,9 +308,7 @@ export default function App() {
   >([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [activeScreen, setActiveScreen] = useState<
-    "dashboard" | "work-orders" | "notifications" | "profile"
-  >("dashboard");
+  const [activeScreen, setActiveScreen] = useState<ScreenKey>("dashboard");
   const [navigationReloadKey, setNavigationReloadKey] = useState(0);
   const [dashboardWorkOrderFilter, setDashboardWorkOrderFilter] =
     useState<DashboardWorkOrderFilter | null>(null);
@@ -361,15 +398,24 @@ export default function App() {
     };
   }, []);
 
-  const logout = async () => {
+  /**
+   * VRMS spec 0035 child 0001, AC-11: a sign out the person chose deletes the VRMS queue (they
+   * were warned); one forced by the session ending keeps it for when they sign in again.
+   */
+  const logout = async (forced = false) => {
     syncService.stopAutoSync();
     try {
+      // VRMS spec 0035, AC-18: drop this phone from VRMS push first; bounded, never blocks sign out
+      await unregisterPushDevice();
       await authService.recordLogout();
       await authService.clearSession();
       // Prevent one account from seeing another account's cached data.
       await clearDatabase();
+      await clearVrmsData();
+      if (!forced) await clearOutbox().catch(() => undefined);
     } finally {
       setUser(null);
+      setAudienceState(null);
       setActiveScreen("dashboard");
       setIsSearchOpen(false);
       setSearchQuery("");
@@ -379,8 +425,88 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    setVrmsAuthHandlers({
+      // AC-4: the lost system is dropped from the stored audiences, which the listener below shows
+      onVrmsAccessLost: () => undefined,
+      onSessionEnded: () => void logout(true),
+    });
+  });
+
+  // AC-2 and AC-4: load the stored audiences for the signed in person and follow every change;
+  // when a refused refresh leaves no system, the app signs out.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    void readAudienceState().then((state) => {
+      if (active) setAudienceState(state);
+    });
+    const unsubscribe = subscribeAudiences((state, lost) => {
+      if (!active) return;
+      setAudienceState(state);
+      if (lost && state.audiences.length === 0) {
+        Alert.alert("Signed out", "Your account no longer uses this app.");
+        void logout(true);
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+    // logout is recreated each render; the subscription only follows the person
+  }, [userId]);
+
+  // VRMS spec 0035 child 0001, AC-4: the offline queue sends itself
+  useOutboxSync(userId, holdsVrms);
+
+  // VRMS spec 0035, AC-18: register this phone for VRMS push at every app start and sign in
+  useEffect(() => {
+    if (!userId || !holdsVrms) return;
+    void registerPushDevice();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void registerIfNewlyAllowed();
+    });
+    return () => sub.remove();
+  }, [userId, holdsVrms]);
+
+  // AC-21: a tap on a VRMS push opens its ticket; one that arrives while open refreshes the list
+  const [pushTicket, setPushTicket] = useState<{ id: string; n: number } | null>(null);
+  const [repairsRefresh, setRepairsRefresh] = useState(0);
+  usePushRouting(Boolean(userId) && holdsVrms, {
+    onOpenTicket: (id) => {
+      setPushTicket((current) => ({ id, n: (current?.n ?? 0) + 1 }));
+      setActiveScreen("repairs");
+    },
+    onVrmsPush: () => {
+      setRepairsRefresh((n) => n + 1);
+      void vrmsInbox.refresh();
+    },
+  });
+  // A ticket opened from a push opens once: leaving the tab forgets it
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (activeScreen !== "repairs") setPushTicket(null);
+  }, [activeScreen]);
+
+  // AC-2: a hidden tab is never the open one; the app opens on its home tab
+  const audiencesKey = audienceState?.audiences.join(",");
+  useEffect(() => {
+    if (!audienceState) return;
+    const shown = visibleScreens(audienceState.audiences);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setActiveScreen((screen) => (shown.includes(screen) ? screen : homeScreen(audienceState.audiences)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audiencesKey]);
+
+  // Child 0001, AC-11: changes still waiting to send are named before the second tap
+  const [unsentCount, setUnsentCount] = useState(0);
   const confirmLogout = () => {
+    setUnsentCount(0);
     setConfirmation("logout");
+    if (userId && holdsVrms) {
+      void waitingCount(userId).then(setUnsentCount).catch(() => undefined);
+    }
   };
 
   const closeConfirmation = () => {
@@ -483,15 +609,16 @@ export default function App() {
     }
   };
 
-  const navigateTo = (
-    screen: "dashboard" | "work-orders" | "notifications" | "profile",
-  ) => {
+  const navigateTo = (screen: ScreenKey) => {
     setNotificationOrderId(null);
     setSelectedWorkOrderId(null);
     setDashboardWorkOrderFilter(null);
     setActiveScreen(screen);
     setNavigationReloadKey((key) => key + 1);
-    if (screen === "notifications") void inbox.refresh();
+    if (screen === "notifications") {
+      if (holdsVmms) void inbox.refresh();
+      if (holdsVrms) void vrmsInbox.refresh();
+    }
     if (screen === "profile") void refreshProfile();
   };
 
@@ -508,6 +635,28 @@ export default function App() {
     setSearchQuery("");
     setSearchLoading(false);
     setSearchError(null);
+  };
+
+  // AC-16: a VRMS item is marked read; a ticket item opens that ticket in the Repairs tab
+  const openVrmsNotification = (item: VrmsInboxItem) => {
+    void vrmsInbox.markRead(item);
+    const ticketId = vrmsTicketTarget(item);
+    if (ticketId) {
+      setPushTicket((current) => ({ id: ticketId, n: (current?.n ?? 0) + 1 }));
+      setActiveScreen("repairs");
+    }
+  };
+
+  // AC-15: the next page comes from the system whose older items the list is waiting for
+  const loadMoreNotifications = async () => {
+    const { loadFrom } = mergeInbox(
+      { system: "VMMS", items: inbox.notifications, hasMore: inbox.hasMore },
+      { system: "VRMS", items: vrmsInbox.items, hasMore: vrmsInbox.hasMore },
+    );
+    await Promise.all([
+      loadFrom.includes("VMMS") ? inbox.loadMore() : undefined,
+      loadFrom.includes("VRMS") ? vrmsInbox.loadMore() : undefined,
+    ]);
   };
 
   const openNotification = (notification: MaintenanceNotification) => {
@@ -611,18 +760,31 @@ export default function App() {
       );
     }
 
+    if (!audienceState) {
+      return (
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" />
+        </View>
+      );
+    }
+
+    // AC-3: never render a hidden system's screen, not even for the frame before the effect moves off it
+    const shownScreen = visibleScreens(audienceState.audiences).includes(activeScreen)
+      ? activeScreen
+      : homeScreen(audienceState.audiences);
     const vmmsRole = user.roles.find((item) => item.system === "VMMS")?.role;
     const accessRole = vmmsRole === "CHIEF_MECHANIC" ? "chiefMechanic" : "mechanic";
+    const headerRole = roleLine(shownScreen, audienceState.audiences, audienceState.roles);
+    const profileRole = roleLine("profile", audienceState.audiences, audienceState.roles);
 
-    const tabItems: {
-      key: "dashboard" | "work-orders" | "notifications" | "profile";
-      Icon: (props: { active: boolean }) => ReactElement;
-    }[] = [
-      { key: "dashboard", Icon: DashboardTabIcon },
-      { key: "work-orders", Icon: WorkOrderTabIcon },
-      { key: "notifications", Icon: ({ active }: { active: boolean }) => <NotificationTabIcon active={active} count={inbox.unreadCount} /> },
-      { key: "profile", Icon: ProfileTabIcon },
-    ];
+    const tabIcons: Record<ScreenKey, (props: { active: boolean }) => ReactElement> = {
+      dashboard: DashboardTabIcon,
+      "work-orders": WorkOrderTabIcon,
+      repairs: RepairsTabIcon,
+      notifications: ({ active }: { active: boolean }) => <NotificationTabIcon active={active} count={inbox.unreadCount + vrmsInbox.unreadCount} />,
+      profile: ProfileTabIcon,
+    };
+    const tabItems = visibleScreens(audienceState.audiences).map((key) => ({ key, Icon: tabIcons[key] }));
 
     return (
       <View style={styles.shell}>
@@ -630,24 +792,25 @@ export default function App() {
           <View style={styles.headerTitleBlock}>
             <Image source={welinc} style={styles.logo} resizeMode="contain" />
             <View style={styles.headerTextBlock}>
-              <Text style={styles.title}>VMMS</Text>
+              <Text style={styles.title}>{headerTitle(shownScreen)}</Text>
               <Text style={styles.userName}>{user.name}</Text>
-              <Text style={styles.userRole}>
-                {accessRole === "chiefMechanic" ? "Chief Mechanic" : "Mechanic"}
-              </Text>
+              {headerRole ? <Text style={styles.userRole}>{headerRole}</Text> : null}
             </View>
           </View>
 
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={openGlobalSearch}
-            style={styles.searchButton}
-          >
-            <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-              <Circle cx="11" cy="11" r="5.5" stroke="#D4A93F" strokeWidth={2} />
-              <Path d="M16 16L21 21" stroke="#D4A93F" strokeWidth={2} strokeLinecap="round" />
-            </Svg>
-          </TouchableOpacity>
+          {/* AC-3: the search covers VMMS's work orders and inbox, so it starts only for VMMS */}
+          {holdsVmms ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={openGlobalSearch}
+              style={styles.searchButton}
+            >
+              <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
+                <Circle cx="11" cy="11" r="5.5" stroke="#D4A93F" strokeWidth={2} />
+                <Path d="M16 16L21 21" stroke="#D4A93F" strokeWidth={2} strokeLinecap="round" />
+              </Svg>
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         {isSearchOpen ? (
@@ -798,7 +961,11 @@ export default function App() {
         <ConfirmationDialog
           visible={confirmation !== null}
           title="Confirm sign out"
-          message="Are you sure you want to sign out of your account?"
+          message={
+            unsentCount > 0
+              ? `${unsentCount === 1 ? "1 change hasn't" : `${unsentCount} changes haven't`} been sent. Signing out deletes ${unsentCount === 1 ? "it" : "them"}.`
+              : "Are you sure you want to sign out of your account?"
+          }
           confirmLabel="Sign out"
           variant="danger"
           onConfirm={() => {
@@ -810,7 +977,7 @@ export default function App() {
 
         <View style={styles.tabBar}>
           {tabItems.map((item) => {
-            const isActive = activeScreen === item.key;
+            const isActive = shownScreen === item.key;
             const Icon = item.Icon;
 
             return (
@@ -832,16 +999,16 @@ export default function App() {
         </View>
         <NavbarRefreshLine visible={isPageRefreshing} />
 
-        {activeScreen === "dashboard" ? (
+        {shownScreen === "dashboard" ? (
           <DashboardScreen
             key={navigationReloadKey}
             user={user}
             syncService={syncService}
-            onLogout={logout}
+            onLogout={() => logout()}
             onLoadingChange={setIsPageRefreshing}
             onOpenWorkOrders={openDashboardWorkOrders}
           />
-        ) : activeScreen === "work-orders" ? (
+        ) : shownScreen === "work-orders" ? (
           <WorkOrderScreen
             key={navigationReloadKey}
             accessRole={accessRole}
@@ -853,22 +1020,51 @@ export default function App() {
             syncService={syncService}
             onLoadingChange={setIsPageRefreshing}
           />
-        ) : activeScreen === "notifications" ? (
+        ) : shownScreen === "repairs" ? (
+          <RepairsScreen
+            key={`${navigationReloadKey}-${pushTicket?.n ?? 0}`}
+            userId={user.id}
+            initialTicketId={pushTicket?.id ?? null}
+            refreshSignal={repairsRefresh}
+            onLoadingChange={setIsPageRefreshing}
+          />
+        ) : shownScreen === "notifications" ? (
           <NotificationsScreen
             key={navigationReloadKey}
             notifications={inbox.notifications}
-            loading={inbox.loading}
+            loading={inbox.loading || vrmsInbox.loading}
             error={inbox.error}
-            onRefresh={() => inbox.refresh()}
+            onRefresh={async () => {
+              await Promise.all([
+                holdsVmms ? inbox.refresh() : undefined,
+                holdsVrms ? vrmsInbox.refresh() : undefined,
+              ]);
+            }}
             onLoadingChange={setIsPageRefreshing}
             accessRole={accessRole}
             onOpen={openNotification}
-            unreadCount={inbox.unreadCount}
-            totalCount={inbox.totalCount}
+            unreadCount={inbox.unreadCount + vrmsInbox.unreadCount}
+            totalCount={inbox.totalCount + vrmsInbox.totalCount}
             hasMore={inbox.hasMore}
             loadingMore={inbox.loadingMore}
-            onLoadMore={inbox.loadMore}
-            onMarkAllRead={inbox.markAllRead}
+            onLoadMore={loadMoreNotifications}
+            onMarkAllRead={async () => {
+              await Promise.all([
+                holdsVmms ? inbox.markAllRead() : undefined,
+                holdsVrms ? vrmsInbox.markAllRead() : undefined,
+              ]);
+            }}
+            showVmms={holdsVmms}
+            vrms={
+              holdsVrms
+                ? {
+                    items: vrmsInbox.items,
+                    hasMore: vrmsInbox.hasMore,
+                    error: vrmsInbox.error,
+                    onOpen: openVrmsNotification,
+                  }
+                : undefined
+            }
           />
         ) : (
           <ScrollView
@@ -901,9 +1097,7 @@ export default function App() {
 
                 <View style={styles.profileIdentity}>
                   <Text style={styles.profileName}>{user.name}</Text>
-                  <Text style={styles.profileRole}>
-                    {accessRole === "chiefMechanic" ? "Chief Mechanic" : "Mechanic"}
-                  </Text>
+                  {profileRole ? <Text style={styles.profileRole}>{profileRole}</Text> : null}
                 </View>
               </View>
 
@@ -1113,6 +1307,8 @@ export default function App() {
                 </View>
               ) : null}
             </View>
+
+            {holdsVrms ? <NotificationSettingsCard /> : null}
 
             <TouchableOpacity
               style={styles.logoutButton}

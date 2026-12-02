@@ -68,3 +68,45 @@ In the Expo CLI terminal, press `Shift+M` and choose
 **expo-drizzle-studio-plugin**. Drizzle Studio opens in the browser and connects
 to the on-device `vmms_mobile.db` database. Keep the app open on the device while
 using the inspector.
+
+## The app's one offline rule (VMMS and VRMS)
+
+**The server's state wins; the person's intent replays only if it still makes sense.**
+Each queued change records what the person saw when they made it. When it is sent,
+the phone checks that it still applies:
+
+- A change that adds something (a photo) always applies. A byte identical resend
+  is answered as a duplicate, which counts as done.
+- A change that sets a value to the same target (a step ticked) applies as last
+  write wins.
+- A change that moves a status applies only from the status the person saw. If the
+  ticket is already at the target, it counts as done. Anything else becomes
+  **Not applied** with the reason, and so does every later queued move of that
+  ticket.
+
+VMMS's offline save (a pending flag in each schedule's progress, last write wins on
+one field) already follows this rule for a single field and keeps working as is.
+`sync_outbox` is generic (its `system` column) so VMMS can move onto it later.
+
+## VRMS tables (Repairs tab, VRMS spec 0035 and its child 0001)
+
+VRMS creates its own tables in `vmms_mobile.db` with `CREATE TABLE IF NOT EXISTS`
+(`vrms/repositories/ticketCache.ts`) and versions them with the
+`vrms_schema_version` row in `sync_metadata`, never with `PRAGMA user_version`.
+
+| Table | What it holds |
+|---|---|
+| `vrms_tickets` | The signed in person's My tickets and History, list copy or full detail, plus `pending_count` (their waiting changes). |
+| `sync_outbox` | One row per change made on the phone: `kind` (`ticket.status`, `ticket.step`, `ticket.photo`), the request body, the status the person saw (`base_status`, moves only), the queued photo file, `state` (`waiting`, `sending`, `not_applied`), `attempts`, `next_try_at`, `last_error`. |
+
+- Every write goes into `sync_outbox` first, online too, and is drawn on top of the
+  cached ticket until it is sent (`vrms/sync/overlay.ts`). A row is deleted only once
+  the server took it, or the person dismissed or removed it.
+- Changes of one ticket are sent in order; tickets are independent
+  (`vrms/sync/replay.ts`). No answer, a timeout or a 5xx waits 5 s, 30 s, 2 min, then
+  every 10 min, starting over when the network comes back.
+- Queued photos live in `documentDirectory/vrms-outbox/<id>.jpg` and are deleted
+  when sent, removed or the queue is cleared.
+- Rows belong to one person. A sign out the person chose deletes them (after a
+  warning); one forced by the session ending keeps them; another person signing in
+  on the phone gets an empty queue.
