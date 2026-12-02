@@ -3,7 +3,17 @@ import { statusLabel } from '../logic/moves';
 // VRMS spec 0035 child 0001: the one rule. The server's state wins; the person's intent replays
 // only if it still makes sense. Pure, so every case is unit tested.
 
-export type OutboxKind = 'ticket.status' | 'ticket.step' | 'ticket.photo';
+export type OutboxKind =
+  | 'ticket.status'
+  | 'ticket.step'
+  | 'ticket.photo'
+  // Child 0002, AC-38
+  | 'ticket.checklist'
+  | 'photo.move'
+  | 'photo.remove'
+  | 'transfer.request'
+  | 'transfer.withdraw'
+  | 'knowledge.suggestion';
 export type OutboxState = 'waiting' | 'sending' | 'not_applied';
 
 export type OutboxRow = {
@@ -27,6 +37,56 @@ export type OutboxRow = {
 export type MovePayload = { status: string } & Record<string, unknown>;
 export type StepPayload = { issueId: string; stepId: string; checked: boolean };
 export type PhotoPayload = { group: 'BEFORE' | 'AFTER'; takenAt: string };
+
+// Child 0002, AC-38: the six new kinds. `target_id` is always the ticket, so one ticket's
+// changes go in the order they were made (a checklist save after the ticks queued before it).
+
+/** The whole list as edited, with the version the editor opened (AC-22). */
+export type ChecklistPayload = {
+  issueId: string;
+  checklistVersion: number;
+  steps: { id?: string; text: string }[];
+};
+/** `kind` is the server's attachment kind: `VEHICLE_PHOTO` for Before, `PROOF` for After (AC-15). */
+export type PhotoMovePayload = { attachmentId: string; kind: 'VEHICLE_PHOTO' | 'PROOF' };
+export type PhotoRemovePayload = { attachmentId: string };
+export type TransferRequestPayload = { reasonId: string; note?: string; suggestedMechanicId?: string };
+export type TransferWithdrawPayload = { requestId: string };
+export type SuggestionPayload = {
+  kind: 'CHANGE' | 'NEW_ENTRY';
+  entryId?: string;
+  repairIssueId: string;
+  body: string;
+};
+
+export const STALE_STEPS_REASON = 'Someone changed these steps';
+
+/** AC-38: a server code that means the world moved on, in the phone's words. */
+const CODE_REASONS: Record<string, string> = {
+  STALE_CHECKLIST: STALE_STEPS_REASON,
+  TRANSFER_DECIDED: 'The chief already decided',
+  TICKET_FINISHED: 'This ticket is finished',
+};
+/** Codes whose own server message is the clearest reason. */
+const MESSAGE_CODES = new Set(['BEFORE_PHOTO_PROTECTED', 'NOT_YOUR_FILE', 'TRANSFER_PENDING', 'TRANSFER_NOT_ALLOWED']);
+
+const NEW_KINDS = new Set<OutboxKind>([
+  'ticket.checklist',
+  'photo.move',
+  'photo.remove',
+  'transfer.request',
+  'transfer.withdraw',
+  'knowledge.suggestion',
+]);
+
+/** AC-22 and AC-38: a queued checklist save sends only on the version it was edited from. */
+export function checklistDecision(
+  queuedVersion: number,
+  issue: { checklistVersion?: number } | undefined,
+): { action: 'send' } | { action: 'not_applied'; reason: string } {
+  if (!issue || issue.checklistVersion !== queuedVersion) return { action: 'not_applied', reason: STALE_STEPS_REASON };
+  return { action: 'send' };
+}
 
 /** AC-9: 5 s, 30 s, 2 min, then every 10 min, by how many tries already failed. */
 const STEPS_MS = [5_000, 30_000, 120_000];
@@ -60,12 +120,16 @@ export const NO_LONGER_ON_TICKET = "You're no longer on this ticket";
 export const LATER_MOVE_REASON = 'Not applied: an earlier change to this ticket was not applied';
 
 /** How a failed send ends (AC-6 to AC-9). */
-export type FailureOutcome = { outcome: 'retry'; error: string } | { outcome: 'not_applied'; reason: string };
+export type FailureOutcome =
+  | { outcome: 'retry'; error: string }
+  | { outcome: 'not_applied'; reason: string }
+  | { outcome: 'done' };
 
 export function failureOutcome(
   kind: OutboxKind,
   status: number | undefined,
   serverMessage: string | null,
+  code: string | null = null,
 ): FailureOutcome {
   // AC-9: no answer, a timeout or a server error waits and tries again
   if (status === undefined || status >= 500 || status === 408 || status === 429) {
@@ -73,12 +137,51 @@ export function failureOutcome(
   }
   // A 401 the client's one refresh could not fix: the session is over, the queue waits for it
   if (status === 401) return { outcome: 'retry', error: 'Signed out' };
+  if (NEW_KINDS.has(kind)) return newKindFailure(kind, status, serverMessage, code);
   if (status === 403) return { outcome: 'not_applied', reason: NO_LONGER_ON_TICKET };
   if (status === 404) return { outcome: 'not_applied', reason: 'Not applied: the ticket is gone' };
   if (kind === 'ticket.step') {
     return { outcome: 'not_applied', reason: serverMessage ?? 'Not applied: the ticket is not In progress any more' };
   }
   return { outcome: 'not_applied', reason: serverMessage ? `Not applied: ${serverMessage}` : 'Not applied' };
+}
+
+/** Child 0002, AC-38: any other 4xx on the new kinds ends Not applied with the clearest reason. */
+function newKindFailure(kind: OutboxKind, status: number, serverMessage: string | null, code: string | null): FailureOutcome {
+  // A photo already removed is what the person wanted
+  if (kind === 'photo.remove' && status === 404) return { outcome: 'done' };
+  if (code && CODE_REASONS[code]) return { outcome: 'not_applied', reason: CODE_REASONS[code] };
+  if (code && MESSAGE_CODES.has(code) && serverMessage) return { outcome: 'not_applied', reason: serverMessage };
+  if (status === 403 && kind !== 'knowledge.suggestion') return { outcome: 'not_applied', reason: NO_LONGER_ON_TICKET };
+  return { outcome: 'not_applied', reason: serverMessage ?? 'Not applied' };
+}
+
+/**
+ * AC-38, dependencies inside one ticket: a move or remove of a photo that is still queued (no
+ * server id yet) edits that queued row's group or deletes the row instead of queuing a new row.
+ */
+export type PhotoChangePlan =
+  | { action: 'queue' }
+  | { action: 'edit_queued'; rowId: string; group: 'BEFORE' | 'AFTER' }
+  | { action: 'delete_queued'; rowId: string };
+
+export function photoChangePlan(
+  target: { attachmentId: string } | { queuedRowId: string },
+  change: { remove: true } | { group: 'BEFORE' | 'AFTER' },
+): PhotoChangePlan {
+  if ('attachmentId' in target) return { action: 'queue' };
+  if ('remove' in change) return { action: 'delete_queued', rowId: target.queuedRowId };
+  return { action: 'edit_queued', rowId: target.queuedRowId, group: change.group };
+}
+
+/** AC-15: the server's attachment kind for a photo group. */
+export function attachmentKindFor(group: 'BEFORE' | 'AFTER'): PhotoMovePayload['kind'] {
+  return group === 'BEFORE' ? 'VEHICLE_PHOTO' : 'PROOF';
+}
+
+/** AC-21 and AC-38: a queued row can be cancelled (deleted) until it starts sending. */
+export function canCancel(row: Pick<OutboxRow, 'state'>): boolean {
+  return row.state !== 'sending';
 }
 
 /** AC-2: a photo already waiting in the queue counts toward a move's photo rule. */

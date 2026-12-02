@@ -3,6 +3,7 @@ import { isAxiosError } from 'axios';
 import type { TicketDetail } from '../types';
 import {
   LATER_MOVE_REASON,
+  checklistDecision,
   failureOutcome,
   moveDecision,
   nextTryAt,
@@ -10,6 +11,12 @@ import {
   type OutboxRow,
   type PhotoPayload,
   type StepPayload,
+  type ChecklistPayload,
+  type PhotoMovePayload,
+  type PhotoRemovePayload,
+  type SuggestionPayload,
+  type TransferRequestPayload,
+  type TransferWithdrawPayload,
 } from './replayRules';
 
 // VRMS spec 0035 child 0001, Replay: one pass over the queue. Tickets are independent (AC-5);
@@ -35,20 +42,37 @@ export interface ReplayApi {
   tick(ticketId: string, step: StepPayload): Promise<void>;
   /** Resolves on a stored or duplicate answer. */
   uploadPhoto(ticketId: string, filePath: string, photo: PhotoPayload): Promise<void>;
+  // Child 0002, AC-38
+  /** `PUT /vrms/repairs/:id/issues/:issueId/steps`; answers the ticket detail. */
+  saveChecklist(ticketId: string, body: ChecklistPayload): Promise<TicketDetail>;
+  /** `PATCH /vrms/repairs/:id/attachments/:attachmentId`. */
+  movePhoto(ticketId: string, body: PhotoMovePayload): Promise<void>;
+  /** `DELETE /vrms/repairs/:id/attachments/:attachmentId`. */
+  removePhoto(ticketId: string, body: PhotoRemovePayload): Promise<void>;
+  /** `POST /vrms/repairs/:id/transfer-requests`. */
+  requestTransfer(ticketId: string, body: TransferRequestPayload): Promise<void>;
+  /** `POST /vrms/transfer-requests/:id/withdraw`. */
+  withdrawTransfer(body: TransferWithdrawPayload): Promise<void>;
+  /** `POST /vrms/knowledge/suggestions`. */
+  suggest(body: SuggestionPayload): Promise<void>;
 }
 
 export type PassResult = { sent: number; notApplied: number; waiting: number };
 
-type Failure = { status: number | undefined; message: string | null };
+type Failure = { status: number | undefined; message: string | null; code: string | null };
 
 function failureOf(error: unknown): Failure {
   if (isAxiosError(error)) {
-    const data = error.response?.data as { message?: unknown } | undefined;
+    const data = error.response?.data as { message?: unknown; code?: unknown } | undefined;
     const message = typeof data?.message === 'string' ? data.message : Array.isArray(data?.message) ? String(data.message[0]) : null;
-    return { status: error.response?.status, message };
+    return { status: error.response?.status, message, code: typeof data?.code === 'string' ? data.code : null };
   }
-  const status = (error as { status?: unknown } | null)?.status;
-  return { status: typeof status === 'number' ? status : undefined, message: null };
+  const fake = error as { status?: unknown; message?: unknown; code?: unknown } | null;
+  return {
+    status: typeof fake?.status === 'number' ? fake.status : undefined,
+    message: null,
+    code: typeof fake?.code === 'string' ? fake.code : null,
+  };
 }
 
 export async function replayPass(
@@ -94,7 +118,12 @@ async function replayTicket(
       result.sent += 1;
     } catch (error) {
       const failure = failureOf(error);
-      const ending = failureOutcome(row.kind, failure.status, failure.message);
+      const ending = failureOutcome(row.kind, failure.status, failure.message, failure.code);
+      if (ending.outcome === 'done') {
+        await store.remove(row);
+        result.sent += 1;
+        continue;
+      }
       if (ending.outcome === 'retry') {
         const attempts = row.attempts + 1;
         await store.retryLater(row.id, attempts, nextTryAt(attempts, now), ending.error);
@@ -137,6 +166,44 @@ async function sendRow(
   if (row.kind === 'ticket.step') {
     // AC-7: last write wins
     await api.tick(row.target_id, JSON.parse(row.payload) as StepPayload);
+    return 'done';
+  }
+  if (row.kind === 'ticket.checklist') {
+    const payload = JSON.parse(row.payload) as ChecklistPayload;
+    // Child 0002, AC-38: checked against a fresh checklistVersion read just before it sends
+    const current = await api.readTicket(row.target_id);
+    const decision = checklistDecision(
+      payload.checklistVersion,
+      current.issues.find((issue) => issue.id === payload.issueId),
+    );
+    if (decision.action === 'not_applied') {
+      await store.saveDetail(owner, current);
+      await store.notApplied(row.id, decision.reason);
+      return 'not_applied';
+    }
+    await store.saveDetail(owner, await api.saveChecklist(row.target_id, payload));
+    return 'done';
+  }
+  if (row.kind === 'photo.move') {
+    await api.movePhoto(row.target_id, JSON.parse(row.payload) as PhotoMovePayload);
+    return 'done';
+  }
+  if (row.kind === 'photo.remove') {
+    await api.removePhoto(row.target_id, JSON.parse(row.payload) as PhotoRemovePayload);
+    return 'done';
+  }
+  if (row.kind === 'transfer.request' || row.kind === 'transfer.withdraw') {
+    if (row.kind === 'transfer.request') {
+      await api.requestTransfer(row.target_id, JSON.parse(row.payload) as TransferRequestPayload);
+    } else {
+      await api.withdrawTransfer(JSON.parse(row.payload) as TransferWithdrawPayload);
+    }
+    // The ticket's Transfer asked card reads the detail's transferRequest (AC-21)
+    await store.saveDetail(owner, await api.readTicket(row.target_id));
+    return 'done';
+  }
+  if (row.kind === 'knowledge.suggestion') {
+    await api.suggest(JSON.parse(row.payload) as SuggestionPayload);
     return 'done';
   }
   // AC-8: the same file and the group and time fixed when it was taken

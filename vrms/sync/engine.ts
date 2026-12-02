@@ -62,6 +62,29 @@ export const liveApi: ReplayApi = {
       },
     });
   },
+  // Child 0002, AC-38
+  async saveChecklist(ticketId, { issueId, checklistVersion, steps }) {
+    const { data } = await vrmsApi.put<TicketDetail>(`/vrms/repairs/${ticketId}/issues/${issueId}/steps`, {
+      checklistVersion,
+      steps,
+    });
+    return data;
+  },
+  async movePhoto(ticketId, { attachmentId, kind }) {
+    await vrmsApi.patch(`/vrms/repairs/${ticketId}/attachments/${attachmentId}`, { kind });
+  },
+  async removePhoto(ticketId, { attachmentId }) {
+    await vrmsApi.delete(`/vrms/repairs/${ticketId}/attachments/${attachmentId}`);
+  },
+  async requestTransfer(ticketId, body) {
+    await vrmsApi.post(`/vrms/repairs/${ticketId}/transfer-requests`, body);
+  },
+  async withdrawTransfer({ requestId }) {
+    await vrmsApi.post(`/vrms/transfer-requests/${requestId}/withdraw`);
+  },
+  async suggest(body) {
+    await vrmsApi.post('/vrms/knowledge/suggestions', body);
+  },
 };
 
 let running: Promise<PassResult> | null = null;

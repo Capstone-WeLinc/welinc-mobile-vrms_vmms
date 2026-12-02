@@ -3,7 +3,13 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type { TicketDetail } from '../types';
 import type { OutboxStore } from '../sync/replay';
-import type { OutboxKind, OutboxRow } from '../sync/replayRules';
+import {
+  canCancel,
+  photoChangePlan,
+  type OutboxKind,
+  type OutboxRow,
+  type PhotoPayload,
+} from '../sync/replayRules';
 import { saveDetail, vrmsDb } from './ticketCache';
 
 // VRMS spec 0035 child 0001: the `sync_outbox` table and its photo files. A row is written
@@ -295,4 +301,44 @@ export async function clearOutbox(keepOwner?: string): Promise<void> {
   if (keepOwner) await database.runAsync('DELETE FROM sync_outbox WHERE owner_user_id <> ?', keepOwner);
   else await database.runAsync('DELETE FROM sync_outbox');
   for (const row of rows) deleteFile(row.file_path);
+}
+
+/**
+ * Child 0002, AC-38: a move or remove of a photo still in the queue changes that queued row
+ * (its group, or the row and its file go) instead of queuing a new change. Answers false when
+ * the photo is sending right now, so the screen can say to try again in a moment.
+ */
+export async function changeQueuedPhoto(
+  rowId: string,
+  change: { remove: true } | { group: 'BEFORE' | 'AFTER' },
+): Promise<boolean> {
+  const database = await vrmsDb();
+  const row = await database.getFirstAsync<OutboxRow>('SELECT * FROM sync_outbox WHERE id = ?', rowId);
+  if (!row) return true;
+  if (!canCancel(row)) return false;
+  const plan = photoChangePlan({ queuedRowId: rowId }, change);
+  if (plan.action === 'delete_queued') {
+    await outboxStore.remove(row);
+    return true;
+  }
+  if (plan.action === 'edit_queued') {
+    const payload = JSON.parse(row.payload) as PhotoPayload;
+    await database.runAsync(
+      'UPDATE sync_outbox SET payload = ?, updated_at = ? WHERE id = ?',
+      JSON.stringify({ ...payload, group: plan.group }),
+      new Date().toISOString(),
+      rowId,
+    );
+  }
+  return true;
+}
+
+/** AC-21: Cancel request on a queued transfer (any queued row) before it starts sending. */
+export async function cancelQueued(rowId: string): Promise<boolean> {
+  const database = await vrmsDb();
+  const row = await database.getFirstAsync<OutboxRow>('SELECT * FROM sync_outbox WHERE id = ?', rowId);
+  if (!row) return true;
+  if (!canCancel(row)) return false;
+  await outboxStore.remove(row);
+  return true;
 }

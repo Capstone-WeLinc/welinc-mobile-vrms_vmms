@@ -88,6 +88,13 @@ function fakeApi(over: Partial<ReplayApi> = {}): ReplayApi & { calls: string[] }
     uploadPhoto: async (_id, file) => {
       calls.push(`photo ${file}`);
     },
+    // Child 0002's kinds, tested in outboxKinds.integration.test.ts
+    saveChecklist: async () => detail("IN_PROGRESS"),
+    movePhoto: async () => undefined,
+    removePhoto: async () => undefined,
+    requestTransfer: async () => undefined,
+    withdrawTransfer: async () => undefined,
+    suggest: async () => undefined,
     ...over,
   };
 }
