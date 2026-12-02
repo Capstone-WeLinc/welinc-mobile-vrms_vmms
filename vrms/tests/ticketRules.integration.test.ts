@@ -1,0 +1,277 @@
+// VRMS spec 0035 child 0002: the ticket's header, steps, menu and Suggest card (AC-13 to AC-18,
+// AC-23, AC-24), and the field rules and bodies of the send, edit, transfer, return and close
+// sheets (AC-19, AC-21, AC-22, AC-27, AC-28).
+import {
+  changeCount,
+  checklistPayload,
+  closeBody,
+  closeErrors,
+  closeShape,
+  distanceLine,
+  draftFrom,
+  remarksError,
+  returnBody,
+  sendBody,
+  sendIssueError,
+  stepError,
+  stepHours,
+  tickedLost,
+  transferBody,
+  type CloseForm,
+} from "../logic/forms";
+import {
+  blockedText,
+  changedStepsLine,
+  headerLine,
+  menuItems,
+  showsAi,
+  showsTruckHistory,
+  stepsMode,
+  suggestReason,
+  suggestionDraft,
+  trackerFor,
+  truckHistoryFacts,
+} from "../logic/ticketRules";
+import type { TicketDetail, TicketStep, VrmsPermissions } from "../types";
+
+const perms = (keys: string[]): VrmsPermissions => ({ keys, version: 1, modules: {}, inRoster: true });
+const can = (over: Record<string, boolean> = {}) => ({ work: true, verify: false, editCosts: false, assign: false, editChecklist: true, ...over });
+const step = (id: string, over: Partial<TicketStep> = {}): TicketStep => ({ id, position: Number(id.slice(1)), text: `Step ${id}`, checkedAt: "x", origin: "TEMPLATE", editedAt: null, ...over });
+
+describe("header and tracker (AC-13)", () => {
+  it("puts path statuses on the tracker and others on a label", () => {
+    expect(trackerFor("ASSIGNED")).toEqual({ kind: "path", current: 0 });
+    expect(trackerFor("FOR_VERIFICATION")).toEqual({ kind: "path", current: 2 });
+    expect(trackerFor("ON_HOLD")).toEqual({ kind: "label", label: "On hold" });
+    expect(trackerFor("PENDING_APPROVAL")).toEqual({ kind: "label", label: "Pending approval" });
+  });
+
+  it("reads one line under the plate", () => {
+    expect(headerLine("IN_PROGRESS", "2 days late")).toBe("In progress · 2 days late");
+    expect(headerLine("ASSIGNED", null)).toBe("Assigned");
+  });
+
+  it("maps blocked moves to the phone's text (AC-18)", () => {
+    expect(blockedText("beforePhoto")).toBe("Add a Before photo to start");
+    expect(blockedText("afterPhoto")).toBe("Add an After photo to send this");
+    expect(blockedText(null)).toBeNull();
+  });
+});
+
+describe("steps (AC-14)", () => {
+  it("tick only In progress with can.work; Assigned dims; else read only", () => {
+    expect(stepsMode({ status: "IN_PROGRESS", can: can() })).toBe("tick");
+    expect(stepsMode({ status: "ASSIGNED", can: can() })).toBe("dimmed");
+    expect(stepsMode({ status: "ASSIGNED", can: can({ work: false }) })).toBe("readOnly");
+    expect(stepsMode({ status: "ON_HOLD", can: can() })).toBe("readOnly");
+    expect(stepsMode({ status: "IN_PROGRESS" })).toBe("readOnly");
+  });
+});
+
+describe("the … menu (AC-13)", () => {
+  const ticket = (over: Partial<TicketDetail> = {}) => ({ status: "IN_PROGRESS", can: can(), canRequestTransfer: true, ...over }) as TicketDetail;
+
+  it("holds transfer, edit steps, suggest and history when each applies", () => {
+    expect(menuItems(ticket(), 1, perms(["knowledge.suggest"]))).toEqual(["transfer", "editSteps", "suggest", "history"]);
+    expect(menuItems(ticket({ canRequestTransfer: false, status: "FOR_VERIFICATION" }), 1, perms([]))).toEqual(["history"]);
+    expect(menuItems(ticket(), 0, perms(["knowledge.suggest"]))).toEqual(["transfer", "editSteps", "history"]);
+  });
+
+  it("shows the AI only with ai.use and never on the review (AC-17)", () => {
+    expect(showsAi(perms(["ai.use"]), false)).toBe(true);
+    expect(showsAi(perms(["ai.use"]), true)).toBe(false);
+    expect(showsAi(perms([]), false)).toBe(false);
+  });
+
+  it("shows This truck only on an open ticket you're on (AC-16)", () => {
+    expect(showsTruckHistory({ status: "IN_PROGRESS", mechanics: [{ id: "me", name: "Juan" }] }, "me")).toBe(true);
+    expect(showsTruckHistory({ status: "CLOSED", mechanics: [{ id: "me", name: "Juan" }] }, "me")).toBe(false);
+    expect(showsTruckHistory({ status: "IN_PROGRESS", mechanics: [] }, "me")).toBe(false);
+  });
+
+  it("tags the same area and counts each shared category", () => {
+    const facts = truckHistoryFacts({ issues: [{ categoryName: "Brakes" }] } as never, [
+      { issues: [{ categoryName: "Brakes" }, { categoryName: "Brakes" }] },
+      { issues: [{ categoryName: "Electrical" }] },
+      { issues: [{ categoryName: "Brakes" }] },
+    ]);
+    expect(facts.lines).toEqual(["Brakes came up 2 times before"]);
+    expect(facts.sameArea({ issues: [{ categoryName: "Electrical" }] })).toBe(false);
+  });
+});
+
+describe("Suggest a known fix (AC-23)", () => {
+  const input = { permissions: perms(["knowledge.suggest"]), review: false, local: {} };
+  const linked = (steps: TicketStep[], hint = { recurringCount: 0, recurring: false, suggestionOpen: false }) => ({
+    id: "i1",
+    description: "Brakes grind",
+    steps,
+    knowledgeEntry: { id: "k1" },
+    knowledgeHint: hint,
+  });
+
+  it("reason 1: a linked issue with an added or reworded ticked step, once all are ticked", () => {
+    const reason = suggestReason(linked([step("s1"), step("s2", { origin: "ADDED", text: "Torque bolts" }), step("s3", { editedAt: "y", text: "Bleed lines" })]), input);
+    expect(reason).toEqual({ kind: "CHANGE", entryId: "k1", added: ["Torque bolts"], reworded: ["Bleed lines"] });
+  });
+
+  it("not before the last step is ticked, nor for the fix's own steps", () => {
+    expect(suggestReason(linked([step("s1", { origin: "ADDED", checkedAt: null })]), input)).toBeNull();
+    expect(suggestReason(linked([step("s1"), step("s2")]), input)).toBeNull();
+  });
+
+  it("reason 2: an unlinked recurring issue", () => {
+    const issue = { ...linked([step("s1")], { recurringCount: 4, recurring: true, suggestionOpen: false }), knowledgeEntry: null };
+    expect(suggestReason(issue, input)).toEqual({ kind: "NEW_ENTRY" });
+    expect(suggestReason({ ...issue, knowledgeHint: undefined }, input)).toBeNull();
+  });
+
+  it("never on the review, with one open, after Not now, or without the key", () => {
+    const issue = linked([step("s1", { origin: "ADDED" })]);
+    expect(suggestReason(issue, { ...input, review: true })).toBeNull();
+    expect(suggestReason(linked([step("s1", { origin: "ADDED" })], { recurringCount: 0, recurring: false, suggestionOpen: true }), input)).toBeNull();
+    expect(suggestReason(issue, { ...input, local: { i1: { state: "dismissed", at: "x" } } })).toBeNull();
+    expect(suggestReason(issue, { ...input, permissions: perms([]) })).toBeNull();
+  });
+
+  it("writes the text from the steps, with the chief's remark", () => {
+    const draft = suggestionDraft({ description: "Brakes grind", steps: [] }, { kind: "CHANGE", entryId: "k1", added: ["Torque bolts"], reworded: [] }, "Drum still scoring");
+    expect(draft).toBe("Steps I added:\n- Torque bolts\nThe chief's remark: Drum still scoring");
+    expect(suggestionDraft({ description: "Wiper dead", steps: [step("s2"), step("s1")] }, { kind: "NEW_ENTRY" }, null)).toBe(
+      "Issue: Wiper dead\nSteps that fixed it:\n- Step s1\n- Step s2",
+    );
+  });
+
+  it("says how the steps differ from the fix (AC-24)", () => {
+    expect(changedStepsLine({ steps: [step("s1", { origin: "ADDED" }), step("s2", { editedAt: "y" })] })).toBe("You reworded 1 and added 1");
+    expect(changedStepsLine({ steps: [step("s1")] })).toBeNull();
+  });
+});
+
+describe("send for verification (AC-19)", () => {
+  it("steps hours in quarters between 0.25 and 200", () => {
+    expect(stepHours(null, 1)).toBe(0.25);
+    expect(stepHours(0.25, -1)).toBeNull();
+    expect(stepHours(1.5, 1)).toBe(1.75);
+    expect(stepHours(200, 1)).toBe(200);
+  });
+
+  it("needs 5 to 500 characters unless the known fix was followed", () => {
+    expect(sendIssueError({ knowledgeEntry: { id: "k1" } }, { followedKnownFix: true, whatFixedIt: "", hours: null })).toBeNull();
+    expect(sendIssueError({ knowledgeEntry: null }, { followedKnownFix: true, whatFixedIt: "", hours: null })).toBe("Write at least 5 characters");
+    expect(sendIssueError({ knowledgeEntry: null }, { followedKnownFix: false, whatFixedIt: "x".repeat(501), hours: null })).toBe("Keep it to 500 characters");
+  });
+
+  it("sends each issue's resolution", () => {
+    const body = sendBody([{ id: "i1", knowledgeEntry: { id: "k1" } }, { id: "i2", knowledgeEntry: null }], {
+      i1: { followedKnownFix: true, whatFixedIt: "", hours: 1.5 },
+      i2: { followedKnownFix: true, whatFixedIt: " New fuse ", hours: null },
+    });
+    expect(body).toEqual({
+      status: "FOR_VERIFICATION",
+      resolutions: [
+        { issueId: "i1", hoursSpent: 1.5, followedKnownFix: true },
+        { issueId: "i2", resolutionNote: "New fuse" },
+      ],
+    });
+  });
+});
+
+describe("edit steps (AC-22)", () => {
+  const original = [step("s1"), step("s2", { checkedAt: null }), step("s3")];
+
+  it("counts added, removed, reworded and moved steps", () => {
+    const draft = draftFrom(original);
+    expect(changeCount(original, draft)).toBe(0);
+    expect(changeCount(original, [...draft, { key: "n1", text: "New step" }])).toBe(1);
+    expect(changeCount(original, draft.slice(1))).toBe(1);
+    expect(changeCount(original, [draft[0], { ...draft[1], text: "Reworded" }, draft[2]])).toBe(1);
+    expect(changeCount(original, [draft[1], draft[0], draft[2]])).toBe(2);
+  });
+
+  it("warns how many ticked steps lose their tick", () => {
+    const draft = draftFrom(original);
+    expect(tickedLost(original, [{ ...draft[0], text: "Reworded" }, draft[1]])).toBe(2);
+    expect(tickedLost(original, [draft[0], { ...draft[1], text: "x y z" }, draft[2]])).toBe(0);
+  });
+
+  it("needs at least 3 characters a step and sends the whole list with the version", () => {
+    expect(stepError(" ab ")).toBe("At least 3 characters");
+    expect(stepError("abc")).toBeNull();
+    expect(checklistPayload({ id: "i1", checklistVersion: 4 }, [{ key: "s1", id: "s1", text: " A " }, { key: "n", text: "New" }])).toEqual({
+      issueId: "i1",
+      checklistVersion: 4,
+      steps: [{ id: "s1", text: "A" }, { text: "New" }],
+    });
+  });
+});
+
+describe("transfer, return and reject (AC-21, AC-27, AC-29)", () => {
+  it("leaves out an empty note and no suggestion", () => {
+    expect(transferBody({ reasonId: "r1", note: "  ", suggestedMechanicId: null })).toEqual({ reasonId: "r1" });
+    expect(transferBody({ reasonId: "r1", note: "Back pain", suggestedMechanicId: "m2" })).toEqual({ reasonId: "r1", note: "Back pain", suggestedMechanicId: "m2" });
+  });
+
+  it("needs 5 to 500 characters for remarks and reasons", () => {
+    expect(remarksError("abcd")).toBe("Write at least 5 characters");
+    expect(remarksError("Drum still scoring")).toBeNull();
+    expect(returnBody(" Drum still scoring ", "u1")).toEqual({ status: "IN_PROGRESS", remarks: "Drum still scoring", lastUpdatedAt: "u1" });
+  });
+});
+
+describe("verify and close (AC-28)", () => {
+  const form = (over: Partial<CloseForm> = {}): CloseForm => ({
+    outcome: "REPAIRED",
+    beyondRepairReason: "",
+    estimatedRepairCost: "",
+    closingOdometer: "120038",
+    partsCost: "",
+    laborCost: "",
+    ...over,
+  });
+  const ticket = (needs: string | null, editCosts: boolean, truckInVmms = true) =>
+    ({ truckInVmms, moves: [{ to: "CLOSED", needs }], can: can({ editCosts }) }) as unknown as TicketDetail;
+
+  it("shapes the sheet from truckInVmms, needs and can.editCosts", () => {
+    expect(closeShape(ticket(null, false))).toEqual({ showsOutcome: true, costs: "none" });
+    expect(closeShape(ticket("costs", true, false))).toEqual({ showsOutcome: false, costs: "edit" });
+    expect(closeShape(ticket("costs", false))).toEqual({ showsOutcome: true, costs: "blocked" });
+  });
+
+  it("requires the closing odometer from the opening reading up", () => {
+    const shape = closeShape(ticket(null, false));
+    expect(closeErrors(form({ closingOdometer: "" }), shape, 120000).closingOdometer).toBe("Enter the reading in whole km");
+    expect(closeErrors(form({ closingOdometer: "119999" }), shape, 120000).closingOdometer).toBe("It came in at 120,000 km");
+    expect(closeErrors(form({ closingOdometer: "10000000" }), shape, 120000).closingOdometer).toBe("That reading is too large");
+    expect(closeErrors(form(), shape, 120000)).toEqual({});
+    expect(distanceLine("120038", 120000)).toBe("+38 km since it came in");
+    expect(distanceLine("1", 120000)).toBeNull();
+  });
+
+  it("checks the beyond repair reason, the estimate and the costs", () => {
+    const shape = { showsOutcome: true, costs: "edit" as const };
+    const errors = closeErrors(form({ outcome: "BEYOND_REPAIR", beyondRepairReason: "no", estimatedRepairCost: "1.234", partsCost: "", laborCost: "-1" }), shape, 120000);
+    expect(errors).toEqual({
+      beyondRepairReason: "Write at least 5 characters",
+      estimatedRepairCost: "Pesos with up to 2 decimals",
+      partsCost: "Enter an amount",
+      laborCost: "Pesos with up to 2 decimals",
+    });
+  });
+
+  it("sends only the fields that apply", () => {
+    expect(closeBody(form(), { showsOutcome: false, costs: "none" }, "u1")).toEqual({ status: "CLOSED", lastUpdatedAt: "u1", closingOdometer: 120038 });
+    expect(
+      closeBody(form({ outcome: "BEYOND_REPAIR", beyondRepairReason: " Frame cracked ", estimatedRepairCost: "250000", partsCost: "1,200.50", laborCost: "800" }), { showsOutcome: true, costs: "edit" }, "u1"),
+    ).toEqual({
+      status: "CLOSED",
+      lastUpdatedAt: "u1",
+      closingOdometer: 120038,
+      partsCost: 1200.5,
+      laborCost: 800,
+      closeOutcome: "BEYOND_REPAIR",
+      beyondRepairReason: "Frame cracked",
+      estimatedRepairCost: 250000,
+    });
+  });
+});

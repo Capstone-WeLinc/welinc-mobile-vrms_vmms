@@ -1,0 +1,209 @@
+import type { TicketDetail, TicketIssue, TicketStep } from '../types';
+
+// VRMS spec 0035 child 0002: the phone's field rules and the bodies it sends, for the send flow
+// (S2), Edit steps (E2), Ask for a transfer (X1), Return, Verify and close (V1) and Reject.
+// The server checks again; these give the inline errors before a round trip.
+
+const between = (text: string, min: number, max: number) => {
+  const length = text.trim().length;
+  return length >= min && length <= max;
+};
+
+// --- Send for verification (AC-19) ---
+
+export type SendIssueForm = { followedKnownFix: boolean; whatFixedIt: string; hours: number | null };
+
+export const HOURS_MIN = 0.25;
+export const HOURS_MAX = 200;
+export const HOURS_STEP = 0.25;
+
+/** A quarter hour stepper: up from empty starts at 0.25, down from 0.25 empties it. */
+export function stepHours(current: number | null, direction: 1 | -1): number | null {
+  if (current === null) return direction === 1 ? HOURS_MIN : null;
+  const next = Math.round((current + direction * HOURS_STEP) * 4) / 4;
+  if (next < HOURS_MIN) return null;
+  return Math.min(next, HOURS_MAX);
+}
+
+/** "What fixed it" is 5 to 500, required unless the known fix was followed (linked issues only). */
+export function sendIssueError(issue: Pick<TicketIssue, 'knowledgeEntry'>, form: SendIssueForm): string | null {
+  const followed = Boolean(issue.knowledgeEntry) && form.followedKnownFix;
+  const text = form.whatFixedIt.trim();
+  if (!text && followed) return null;
+  if (text.length < 5) return 'Write at least 5 characters';
+  if (text.length > 500) return 'Keep it to 500 characters';
+  return null;
+}
+
+/** The status move's body: each issue's resolution, as the web's send sends it (spec 0014 M4). */
+export function sendBody(issues: Pick<TicketIssue, 'id' | 'knowledgeEntry'>[], forms: Record<string, SendIssueForm>) {
+  return {
+    status: 'FOR_VERIFICATION',
+    resolutions: issues.map((issue) => {
+      const form = forms[issue.id];
+      const followed = Boolean(issue.knowledgeEntry) && Boolean(form?.followedKnownFix);
+      return {
+        issueId: issue.id,
+        ...(form?.whatFixedIt.trim() ? { resolutionNote: form.whatFixedIt.trim() } : {}),
+        ...(form?.hours != null ? { hoursSpent: form.hours } : {}),
+        ...(issue.knowledgeEntry ? { followedKnownFix: followed } : {}),
+      };
+    }),
+  };
+}
+
+// --- Edit steps (AC-22) ---
+
+export const STEPS_MAX = 20;
+export const STEP_MIN = 3;
+export const STEP_MAX = 300;
+
+export type DraftStep = { key: string; id?: string; text: string };
+
+export function draftFrom(steps: TicketStep[]): DraftStep[] {
+  return [...steps].sort((a, b) => a.position - b.position).map((step) => ({ key: step.id, id: step.id, text: step.text }));
+}
+
+export function stepError(text: string): string | null {
+  const length = text.trim().replace(/\s+/g, ' ').length;
+  if (length < STEP_MIN) return 'At least 3 characters';
+  if (length > STEP_MAX) return 'Keep it to 300 characters';
+  return null;
+}
+
+/** The count on the "Save N changes" bar: added, removed, reworded and moved steps. */
+export function changeCount(original: TicketStep[], draft: DraftStep[]): number {
+  const before = draftFrom(original);
+  const beforeById = new Map(before.map((step, index) => [step.id, { step, index }]));
+  const kept = draft.filter((step) => step.id && beforeById.has(step.id));
+  let count = draft.length - kept.length;
+  count += before.filter((step) => !draft.some((d) => d.id === step.id)).length;
+  const keptOrder = before.filter((step) => kept.some((k) => k.id === step.id)).map((step) => step.id);
+  kept.forEach((step, index) => {
+    const original = beforeById.get(step.id)!.step;
+    if (original.text.trim() !== step.text.trim()) count += 1;
+    else if (keptOrder[index] !== step.id) count += 1;
+  });
+  return count;
+}
+
+/** "Save these changes? 1 ticked step will lose its tick." when a ticked step is reworded or removed. */
+export function tickedLost(original: TicketStep[], draft: DraftStep[]): number {
+  return original.filter((step) => {
+    if (!step.checkedAt) return false;
+    const now = draft.find((d) => d.id === step.id);
+    return !now || now.text.trim() !== step.text.trim();
+  }).length;
+}
+
+export function checklistPayload(issue: Pick<TicketIssue, 'id' | 'checklistVersion'>, draft: DraftStep[]) {
+  return {
+    issueId: issue.id,
+    checklistVersion: issue.checklistVersion ?? 0,
+    steps: draft.map((step) => ({ ...(step.id ? { id: step.id } : {}), text: step.text.trim() })),
+  };
+}
+
+// --- Transfer, Return, Reject (AC-21, AC-27, AC-29) ---
+
+export const NOTE_MAX = 500;
+
+export function transferBody(input: { reasonId: string; note: string; suggestedMechanicId: string | null }) {
+  const note = input.note.trim();
+  return {
+    reasonId: input.reasonId,
+    ...(note ? { note } : {}),
+    ...(input.suggestedMechanicId ? { suggestedMechanicId: input.suggestedMechanicId } : {}),
+  };
+}
+
+/** Return remarks and a Reject reason: 5 to 500, required. */
+export function remarksError(text: string): string | null {
+  return between(text, 5, 500) ? null : text.trim().length < 5 ? 'Write at least 5 characters' : 'Keep it to 500 characters';
+}
+
+export function returnBody(remarks: string, updatedAt: string) {
+  return { status: 'IN_PROGRESS', remarks: remarks.trim(), lastUpdatedAt: updatedAt };
+}
+
+// --- Verify and close (AC-28) ---
+
+export const ODOMETER_MAX = 9_999_999;
+export const ESTIMATE_MAX = 99_999_999.99;
+
+export type CloseForm = {
+  outcome: 'REPAIRED' | 'BEYOND_REPAIR';
+  beyondRepairReason: string;
+  estimatedRepairCost: string;
+  closingOdometer: string;
+  partsCost: string;
+  laborCost: string;
+};
+
+export type CloseShape = { showsOutcome: boolean; costs: 'none' | 'edit' | 'blocked' };
+
+/** Which parts of the sheet show, from `truckInVmms`, the close move's `needs` and `can.editCosts`. */
+export function closeShape(ticket: Pick<TicketDetail, 'truckInVmms' | 'moves' | 'can'>): CloseShape {
+  const close = ticket.moves.find((move) => move.to === 'CLOSED');
+  const needsCosts = close?.needs === 'costs';
+  return {
+    showsOutcome: Boolean(ticket.truckInVmms),
+    costs: !needsCosts ? 'none' : ticket.can?.editCosts ? 'edit' : 'blocked',
+  };
+}
+
+const MONEY = /^\d+(\.\d{1,2})?$/;
+
+function moneyError(text: string, max: number, required: boolean): string | null {
+  const value = text.trim().replace(/,/g, '');
+  if (!value) return required ? 'Enter an amount' : null;
+  if (!MONEY.test(value)) return 'Pesos with up to 2 decimals';
+  if (Number(value) > max) return 'That amount is too large';
+  return null;
+}
+
+export type CloseErrors = Partial<Record<keyof CloseForm, string>>;
+
+/** The closing odometer is required on the phone: a whole number from the opening reading up. */
+export function closeErrors(form: CloseForm, shape: CloseShape, openingOdometer: number): CloseErrors {
+  const errors: CloseErrors = {};
+  const odometer = form.closingOdometer.trim().replace(/,/g, '');
+  if (!/^\d+$/.test(odometer)) errors.closingOdometer = 'Enter the reading in whole km';
+  else if (Number(odometer) < openingOdometer) errors.closingOdometer = `It came in at ${openingOdometer.toLocaleString('en-US')} km`;
+  else if (Number(odometer) > ODOMETER_MAX) errors.closingOdometer = 'That reading is too large';
+  if (shape.showsOutcome && form.outcome === 'BEYOND_REPAIR') {
+    const reason = remarksError(form.beyondRepairReason);
+    if (reason) errors.beyondRepairReason = reason;
+    const estimate = moneyError(form.estimatedRepairCost, ESTIMATE_MAX, false);
+    if (estimate) errors.estimatedRepairCost = estimate;
+  }
+  if (shape.costs === 'edit') {
+    const parts = moneyError(form.partsCost, ESTIMATE_MAX, true);
+    if (parts) errors.partsCost = parts;
+    const labour = moneyError(form.laborCost, ESTIMATE_MAX, true);
+    if (labour) errors.laborCost = labour;
+  }
+  return errors;
+}
+
+/** "+38 km since it came in", or null while the reading isn't a number at or above the opening. */
+export function distanceLine(closing: string, opening: number): string | null {
+  const value = closing.trim().replace(/,/g, '');
+  if (!/^\d+$/.test(value) || Number(value) < opening) return null;
+  return `+${(Number(value) - opening).toLocaleString('en-US')} km since it came in`;
+}
+
+const money = (text: string) => Number(text.trim().replace(/,/g, ''));
+
+export function closeBody(form: CloseForm, shape: CloseShape, updatedAt: string) {
+  const beyond = shape.showsOutcome && form.outcome === 'BEYOND_REPAIR';
+  return {
+    status: 'CLOSED',
+    lastUpdatedAt: updatedAt,
+    closingOdometer: Number(form.closingOdometer.trim().replace(/,/g, '')),
+    ...(shape.costs === 'edit' ? { partsCost: money(form.partsCost), laborCost: money(form.laborCost) } : {}),
+    ...(shape.showsOutcome ? { closeOutcome: form.outcome } : {}),
+    ...(beyond ? { beyondRepairReason: form.beyondRepairReason.trim() } : {}),
+    ...(beyond && form.estimatedRepairCost.trim() ? { estimatedRepairCost: money(form.estimatedRepairCost) } : {}),
+  };
+}
