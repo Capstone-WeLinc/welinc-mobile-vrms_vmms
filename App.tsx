@@ -1297,7 +1297,7 @@ export default function App() {
       // AC-10 and AC-13: full screen flows (the ticket, Send, Edit steps, …) hide both bars
       const focused = state.routes[state.index].state;
       const leaf = focused?.routes[focused.index ?? 0]?.name;
-      const fullScreen = (FULL_SCREEN_ROUTES as string[]).includes(leaf ?? "");
+      const fullScreen = (FULL_SCREEN_ROUTES as string[]).includes(leaf ?? "") || leaf === "WorkOrder";
       return (
         <ShellTabBar
           tabs={visibleScreens(audienceState.audiences)}
