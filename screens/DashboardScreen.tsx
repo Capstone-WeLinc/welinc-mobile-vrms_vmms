@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronRight } from "lucide-react-native";
-import { SystemTag } from "../components/SystemTag";
+import { LoadError } from "../components/LoadError";
+import { useWorkOrderPlates } from "../services/useWorkOrderPlates";
+import { TodaySection } from "./TodaySection";
 import NetInfo from "@react-native-community/netinfo";
 import {
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -17,12 +17,8 @@ import type { AuthenticatedUser } from "../services/AuthService";
 import { SyncService, type SyncResult } from "../services/SyncService";
 import {
   buildTodayRows,
-  chiefSummary,
   syncPill,
-  todayWhen,
   vmmsTodaySchedules,
-  type TodayBand,
-  type TodayRow,
   type VrmsTodaySource,
 } from "../services/todayList";
 import { DashboardMaintenance } from "./DashboardMaintenance";
@@ -74,7 +70,7 @@ export function DashboardScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- minute re-reads the clock
     [netOffline, syncState, lastSync, minute],
   );
-  const chiefLine = chiefSummary(repairs?.today.chief ?? null);
+  const plates = useWorkOrderPlates(true, schedules);
 
   const loadCache = useCallback(async () => {
     const cachedSchedules = await getMaintenanceSchedules();
@@ -151,148 +147,29 @@ export function DashboardScreen({
       }
     >
       <View style={styles.header}>
-        {/* AC-35: the Offline pill sits in the tab title row (every tab); here "Last synced" and a
-            failed sync while online */}
-        <View style={styles.syncLine}>
-          {pill.lastSynced ? <Text style={styles.timestamp}>{pill.lastSynced}</Text> : null}
-          {!netOffline && syncState === "error" ? <Text style={styles.timestamp}>· Sync failed</Text> : null}
-        </View>
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        <View style={styles.todaySection}>
-          <Text style={styles.sectionTitle}>Today</Text>
-          {repairs?.today.error ? (
-            <View style={styles.retryLine}>
-              <Text style={[styles.error, styles.flexOne]}>Repairs didn&apos;t load.</Text>
-              <Pressable accessibilityRole="button" onPress={repairs.today.retry} hitSlop={8}>
-                <Text style={styles.retryText}>Retry</Text>
-              </Pressable>
-            </View>
-          ) : null}
-          {chiefLine && repairs ? (
-            <View style={styles.todayList}>
-              <TodayItem title={chiefLine} line="Waiting for you in Repairs" onPress={repairs.onOpenToCheck} />
-            </View>
-          ) : null}
-          {/* Plain band headers and text; only lateness is red, no coloured dots */}
-          {([0, 1, 2] as TodayBand[]).map((band) => {
-            const rows = todayRows.filter((row) => row.band === band);
-            if (!rows.length) return null;
-            return (
-              <View key={band} style={styles.todayBand}>
-                <Text style={styles.bandHeader}>{BAND_TEXT[band]}</Text>
-                <View style={styles.todayList}>
-                  {rows.map((row) => (
-                    <TodayRowView key={row.key} row={row} onOpenTicket={repairs?.onOpenTicket} onOpenWorkOrder={onOpenWorkOrder} />
-                  ))}
-                </View>
-              </View>
-            );
-          })}
-          {!todayRows.length && !chiefLine ? (
-            <View style={styles.todayList}>
-              <Text style={styles.todayEmpty}>Nothing late or due today.</Text>
-            </View>
-          ) : null}
-        </View>
+        {/* AC-35: the Offline pill sits in the tab title row (every tab); here "Last synced" */}
+        {pill.lastSynced ? (
+          <Text style={styles.timestamp}>{netOffline ? `${pill.lastSynced}. Changes send when you're back.` : pill.lastSynced}</Text>
+        ) : null}
+        {error && !netOffline ? (
+          <View style={styles.syncError}>
+            <LoadError text="Maintenance didn't sync." onRetry={() => void synchronize()} />
+          </View>
+        ) : null}
+        <TodaySection rows={todayRows} plates={plates} repairs={repairs} onOpenWorkOrder={onOpenWorkOrder} />
         <DashboardMaintenance schedules={schedules} chief={accessRole === "chiefMechanic"} onOpenWorkOrders={onOpenWorkOrders} />
       </View>
     </ScrollView>
   );
 }
 
-const BAND_TEXT = ["Late", "Due today", "In progress"] as const;
-
-function TodayRowView({
-  row,
-  onOpenTicket,
-  onOpenWorkOrder,
-}: {
-  row: TodayRow;
-  onOpenTicket?: (ticketId: string) => void;
-  onOpenWorkOrder?: (scheduleId: string) => void;
-}) {
-  const when = todayWhen(row.band, row.at, new Date());
-  if (row.system === "VRMS") {
-    return (
-      <TodayItem
-        kind="Repair"
-        plate={row.item.plate}
-        title={row.item.issue}
-        line={row.item.sentBack ? `Sent back · ${when.text}` : when.text}
-        late={when.late}
-        onPress={() => onOpenTicket?.(row.item.ticketId)}
-      />
-    );
-  }
-  return (
-    <TodayItem
-      kind="Maintenance"
-      title={row.schedule.title}
-      line={when.text}
-      late={when.late}
-      onPress={() => onOpenWorkOrder?.(row.schedule.id)}
-    />
-  );
-}
-
-function TodayItem({
-  kind,
-  plate,
-  title,
-  line,
-  late,
-  onPress,
-}: {
-  kind?: "Repair" | "Maintenance";
-  plate?: string;
-  title: string;
-  line: string;
-  late?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${kind ?? ""} ${plate ?? ""} ${title}. ${line}`}
-      onPress={onPress}
-      style={({ pressed }) => [styles.todayItem, pressed && styles.todayPressed]}
-    >
-      <View style={styles.flexOne}>
-        <Text numberOfLines={1} style={styles.todayTitle}>
-          {plate ? <Text style={styles.todayPlate}>{plate}  </Text> : null}
-          {title}
-        </Text>
-        {kind ? (
-          <SystemTag system={kind === "Repair" ? "VRMS" : "VMMS"} extra={line} late={late} />
-        ) : (
-          <Text numberOfLines={1} style={styles.todayLine}>{line}</Text>
-        )}
-      </View>
-      <ChevronRight size={18} color="#94a3b8" />
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  flexOne: { flex: 1, minWidth: 0 },
-  syncLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 20 },
-  todaySection: { gap: 8 },
-  todayList: { backgroundColor: "#ffffff", borderRadius: 14, overflow: "hidden" },
-  todayItem: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 12, minHeight: 60, borderBottomWidth: 1, borderBottomColor: "#eef0f5" },
-  todayPressed: { backgroundColor: "#f8fafc" },
-  todayPlate: { fontWeight: "700", color: "#0f172a" },
-  todayBand: { gap: 6 },
-  bandHeader: { fontSize: 13, fontWeight: "700", color: "#475569", textTransform: "uppercase", letterSpacing: 0.4, paddingHorizontal: 4 },
-  todayTitle: { fontSize: 15, fontWeight: "600", color: "#0f172a" },
-  todayLate: { color: "#b42318", fontWeight: "600" },
-  todayLine: { fontSize: 13, color: "#64748b", marginTop: 2 },
-  todayEmpty: { padding: 16, color: "#64748b" },
-  retryLine: { flexDirection: "row", alignItems: "center", gap: 12 },
-  retryText: { color: "#1a1f6e", fontWeight: "700" },
+  // The errors carry their own 16 side margin
+  syncError: { marginHorizontal: -16 },
   content: {
-    padding: 18,
+    padding: 16,
     paddingBottom: 40,
-    backgroundColor: "#f1f5f9",
+    backgroundColor: "#f2f4f8",
     flexGrow: 1,
   },
   header: { gap: 16 },

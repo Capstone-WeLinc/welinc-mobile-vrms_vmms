@@ -62,7 +62,7 @@ export function ShellTabBar({ tabs, current, onPress, inboxBadge, above, hidden 
               style={styles.tab}
             >
               <View style={[styles.pill, on && styles.pillOn]}>
-                <Icon size={22} strokeWidth={on ? 2.2 : 1.8} color={on ? NAVY : MUTED} />
+                <Icon size={22} strokeWidth={on ? 2 : 1.8} color={on ? NAVY : MUTED} />
               </View>
               <Text numberOfLines={1} style={[styles.label, on && styles.labelOn]}>
                 {TAB_LABELS[key]}
@@ -90,10 +90,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   tab: { flex: 1, minWidth: 0, alignItems: "center", gap: 4, minHeight: 52 },
-  pill: { width: 64, height: 32, borderRadius: 999, alignItems: "center", justifyContent: "center" },
+  pill: { width: 56, height: 30, borderRadius: 999, alignItems: "center", justifyContent: "center" },
   pillOn: { backgroundColor: "#eef0f8" },
   label: { fontSize: 11, fontWeight: "500", color: MUTED, letterSpacing: -0.1 },
-  labelOn: { color: NAVY, fontWeight: "800" },
+  labelOn: { color: NAVY, fontWeight: "700" },
   badge: {
     position: "absolute",
     top: 0,
