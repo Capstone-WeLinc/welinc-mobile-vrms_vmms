@@ -21,6 +21,8 @@ export type TicketPhoto = {
   url: string;
   thumbnailUrl: string | null;
   createdAt: string;
+  /** Who took it (the viewer's caption). */
+  uploadedBy?: { id: string; name: string };
   /** Child 0002, AC-15: your own photo may move between Before and After, or go. */
   canMove?: boolean;
   canRemove?: boolean;
