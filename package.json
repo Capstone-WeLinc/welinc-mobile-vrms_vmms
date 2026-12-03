@@ -67,6 +67,9 @@
     "testMatch": [
       "**/*.component.test.tsx",
       "**/*.integration.test.ts"
+    ],
+    "setupFiles": [
+      "./jest.setup.js"
     ]
   }
 }

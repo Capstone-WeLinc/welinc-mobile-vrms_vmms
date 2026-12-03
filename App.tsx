@@ -1,5 +1,5 @@
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import {
   Animated,
@@ -20,6 +20,11 @@ import {
 } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
+import { Toaster } from "sonner-native";
+import { NavigationContainer, StackActions, createNavigationContainerRef } from "@react-navigation/native";
+import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 
 import {
   clearDatabase,
@@ -82,11 +87,19 @@ import {
   unregisterPushDevice,
 } from "./vrms/push/pushDevice";
 import { usePushRouting } from "./vrms/push/usePushRouting";
+import { RootTabs, ShellRenderProvider } from "./navigation/RootTabs";
+import type { MyTicketsParams, RootTabParams } from "./navigation/types";
 
 // VRMS spec 0035, AC-21: pushes that arrive while the app is open still show
 configurePushPresentation();
 
 const authService = new AuthService(API_BASE_URL);
+// VRMS spec 0035 child 0002, AC-2: push and inbox routing reach the navigator through this ref
+const navigationRef = createNavigationContainerRef<RootTabParams>();
+let ticketOpens = 0;
+/** A new nonce for each ticket opened from a push or the inbox, so the same ticket opens again. */
+const nextTicketOpen = () => ++ticketOpens;
+const NO_RELOADS: Record<ScreenKey, number> = { dashboard: 0, "work-orders": 0, repairs: 0, notifications: 0, profile: 0 };
 const welinc = require("./assets/welinc_logo.jpg");
 
 function NavbarRefreshLine({ visible }: { visible: boolean }) {
@@ -308,8 +321,26 @@ export default function App() {
   >([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [activeScreen, setActiveScreen] = useState<ScreenKey>("dashboard");
-  const [navigationReloadKey, setNavigationReloadKey] = useState(0);
+  // AC-2: switching tabs keeps each tab's screen; a tab reloads only when tapped again or when
+  // something opens a specific item in it (a work order from a notification, search or filter)
+  const [reloadKeys, setReloadKeys] = useState(NO_RELOADS);
+  const reloadTab = (key: ScreenKey) => setReloadKeys((keys) => ({ ...keys, [key]: keys[key] + 1 }));
+  const focusedTab = useRef<ScreenKey | null>(null);
+  // A tab's loading line shows only while that tab is open (every visited tab stays mounted).
+  // Stable per tab: VMMS's screens reload when this callback changes.
+  const [loadingFor] = useState(() => {
+    const make = (key: ScreenKey) => (loading: boolean) => {
+      if (focusedTab.current === key) setIsPageRefreshing(loading);
+    };
+    const handlers: Record<ScreenKey, (loading: boolean) => void> = {
+      dashboard: make("dashboard"),
+      "work-orders": make("work-orders"),
+      repairs: make("repairs"),
+      notifications: make("notifications"),
+      profile: make("profile"),
+    };
+    return (key: ScreenKey) => handlers[key];
+  });
   const [dashboardWorkOrderFilter, setDashboardWorkOrderFilter] =
     useState<DashboardWorkOrderFilter | null>(null);
   const hasPasswordInput = Object.values(passwordForm).some((value) => value.length > 0);
@@ -416,7 +447,8 @@ export default function App() {
     } finally {
       setUser(null);
       setAudienceState(null);
-      setActiveScreen("dashboard");
+      setReloadKeys(NO_RELOADS);
+      pendingTicket.current = null;
       setIsSearchOpen(false);
       setSearchQuery("");
       setSearchWorkOrderItems([]);
@@ -471,33 +503,18 @@ export default function App() {
   }, [userId, holdsVrms]);
 
   // AC-21: a tap on a VRMS push opens its ticket; one that arrives while open refreshes the list
-  const [pushTicket, setPushTicket] = useState<{ id: string; n: number } | null>(null);
+  // Child 0002, AC-2: by name, on the Repairs stack; a tap before the navigator is ready waits for it
   const [repairsRefresh, setRepairsRefresh] = useState(0);
   usePushRouting(Boolean(userId) && holdsVrms, {
-    onOpenTicket: (id) => {
-      setPushTicket((current) => ({ id, n: (current?.n ?? 0) + 1 }));
-      setActiveScreen("repairs");
-    },
+    onOpenTicket: (id) => openRepairsTicket(id),
     onVrmsPush: () => {
       setRepairsRefresh((n) => n + 1);
       void vrmsInbox.refresh();
     },
   });
-  // A ticket opened from a push opens once: leaving the tab forgets it
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (activeScreen !== "repairs") setPushTicket(null);
-  }, [activeScreen]);
-
-  // AC-2: a hidden tab is never the open one; the app opens on its home tab
+  // AC-2 and AC-4: the navigator is keyed by the audiences, so a gained or lost system rebuilds
+  // the tabs and the app lands on its home tab (a lost system's open screens close with it)
   const audiencesKey = audienceState?.audiences.join(",");
-  useEffect(() => {
-    if (!audienceState) return;
-    const shown = visibleScreens(audienceState.audiences);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setActiveScreen((screen) => (shown.includes(screen) ? screen : homeScreen(audienceState.audiences)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [audiencesKey]);
 
   // Child 0001, AC-11: changes still waiting to send are named before the second tap
   const [unsentCount, setUnsentCount] = useState(0);
@@ -609,12 +626,30 @@ export default function App() {
     }
   };
 
-  const navigateTo = (screen: ScreenKey) => {
+  const pendingTicket = useRef<string | null>(null);
+  const openRepairsTicket = (ticketId: string) => {
+    if (!navigationRef.isReady()) {
+      pendingTicket.current = ticketId;
+      return;
+    }
+    pendingTicket.current = null;
+    navigationRef.navigate("repairs", { screen: "MyTickets", params: { ticketId, nonce: nextTicketOpen() } });
+  };
+  const openPendingTicket = () => {
+    if (pendingTicket.current) openRepairsTicket(pendingTicket.current);
+  };
+
+  const goToTab = (screen: ScreenKey) => {
+    if (navigationRef.isReady()) navigationRef.navigate(screen);
+  };
+
+  /** Opens a tab from elsewhere in the app; it reloads, as a tab tap did before the navigator. */
+  const navigateTo = (screen: ScreenKey, reload = true) => {
     setNotificationOrderId(null);
     setSelectedWorkOrderId(null);
     setDashboardWorkOrderFilter(null);
-    setActiveScreen(screen);
-    setNavigationReloadKey((key) => key + 1);
+    goToTab(screen);
+    if (reload) reloadTab(screen);
     if (screen === "notifications") {
       if (holdsVmms) void inbox.refresh();
       if (holdsVrms) void vrmsInbox.refresh();
@@ -641,10 +676,7 @@ export default function App() {
   const openVrmsNotification = (item: VrmsInboxItem) => {
     void vrmsInbox.markRead(item);
     const ticketId = vrmsTicketTarget(item);
-    if (ticketId) {
-      setPushTicket((current) => ({ id: ticketId, n: (current?.n ?? 0) + 1 }));
-      setActiveScreen("repairs");
-    }
+    if (ticketId) openRepairsTicket(ticketId);
   };
 
   // AC-15: the next page comes from the system whose older items the list is waiting for
@@ -669,8 +701,8 @@ export default function App() {
       setNotificationOrderId(scheduleId);
       setSelectedWorkOrderId(scheduleId);
       setDashboardWorkOrderFilter(null);
-      setActiveScreen("work-orders");
-      setNavigationReloadKey((key) => key + 1);
+      goToTab("work-orders");
+      reloadTab("work-orders");
     }
   };
 
@@ -678,8 +710,8 @@ export default function App() {
     setNotificationOrderId(null);
     setSelectedWorkOrderId(null);
     setDashboardWorkOrderFilter(filter);
-    setActiveScreen("work-orders");
-    setNavigationReloadKey((key) => key + 1);
+    goToTab("work-orders");
+    reloadTab("work-orders");
   };
 
   const globalSearchItems: GlobalSearchItem[] = [
@@ -706,8 +738,8 @@ export default function App() {
       setNotificationOrderId(destination.workOrderId);
       setSelectedWorkOrderId(destination.workOrderId);
       setDashboardWorkOrderFilter(null);
-      setActiveScreen("work-orders");
-      setNavigationReloadKey((key) => key + 1);
+      goToTab("work-orders");
+      reloadTab("work-orders");
     } else {
       navigateTo("notifications");
     }
@@ -768,13 +800,8 @@ export default function App() {
       );
     }
 
-    // AC-3: never render a hidden system's screen, not even for the frame before the effect moves off it
-    const shownScreen = visibleScreens(audienceState.audiences).includes(activeScreen)
-      ? activeScreen
-      : homeScreen(audienceState.audiences);
     const vmmsRole = user.roles.find((item) => item.system === "VMMS")?.role;
     const accessRole = vmmsRole === "CHIEF_MECHANIC" ? "chiefMechanic" : "mechanic";
-    const headerRole = roleLine(shownScreen, audienceState.audiences, audienceState.roles);
     const profileRole = roleLine("profile", audienceState.audiences, audienceState.roles);
 
     const tabIcons: Record<ScreenKey, (props: { active: boolean }) => ReactElement> = {
@@ -786,32 +813,431 @@ export default function App() {
     };
     const tabItems = visibleScreens(audienceState.audiences).map((key) => ({ key, Icon: tabIcons[key] }));
 
-    return (
-      <View style={styles.shell}>
-        <View style={styles.header}>
-          <View style={styles.headerTitleBlock}>
-            <Image source={welinc} style={styles.logo} resizeMode="contain" />
-            <View style={styles.headerTextBlock}>
-              <Text style={styles.title}>{headerTitle(shownScreen)}</Text>
-              <Text style={styles.userName}>{user.name}</Text>
-              {headerRole ? <Text style={styles.userRole}>{headerRole}</Text> : null}
+    // Child 0002, AC-2: each tab's root screen draws this, inside its native stack
+    const renderScreen = (key: ScreenKey, repairsParams?: MyTicketsParams) => (
+      <>
+          {key === "dashboard" ? (
+            <DashboardScreen
+              key={reloadKeys.dashboard}
+              user={user}
+              syncService={syncService}
+              onLogout={() => logout()}
+              onLoadingChange={loadingFor(key)}
+              onOpenWorkOrders={openDashboardWorkOrders}
+            />
+          ) : key === "work-orders" ? (
+            <WorkOrderScreen
+              key={reloadKeys["work-orders"]}
+              accessRole={accessRole}
+              user={user}
+              initialOrderId={notificationOrderId}
+              initialSelectedOrderId={selectedWorkOrderId}
+              initialDashboardFilter={dashboardWorkOrderFilter}
+              onSelectedOrderChange={setSelectedWorkOrderId}
+              syncService={syncService}
+              onLoadingChange={loadingFor(key)}
+            />
+          ) : key === "repairs" ? (
+            <RepairsScreen
+              key={`${reloadKeys.repairs}-${repairsParams?.nonce ?? 0}`}
+              userId={user.id}
+              initialTicketId={repairsParams?.ticketId ?? null}
+              refreshSignal={repairsRefresh}
+              onLoadingChange={loadingFor(key)}
+            />
+          ) : key === "notifications" ? (
+            <NotificationsScreen
+              key={reloadKeys.notifications}
+              notifications={inbox.notifications}
+              loading={inbox.loading || vrmsInbox.loading}
+              error={inbox.error}
+              onRefresh={async () => {
+                await Promise.all([
+                  holdsVmms ? inbox.refresh() : undefined,
+                  holdsVrms ? vrmsInbox.refresh() : undefined,
+                ]);
+              }}
+              onLoadingChange={loadingFor(key)}
+              accessRole={accessRole}
+              onOpen={openNotification}
+              unreadCount={inbox.unreadCount + vrmsInbox.unreadCount}
+              totalCount={inbox.totalCount + vrmsInbox.totalCount}
+              hasMore={inbox.hasMore}
+              loadingMore={inbox.loadingMore}
+              onLoadMore={loadMoreNotifications}
+              onMarkAllRead={async () => {
+                await Promise.all([
+                  holdsVmms ? inbox.markAllRead() : undefined,
+                  holdsVrms ? vrmsInbox.markAllRead() : undefined,
+                ]);
+              }}
+              showVmms={holdsVmms}
+              vrms={
+                holdsVrms
+                  ? {
+                      items: vrmsInbox.items,
+                      hasMore: vrmsInbox.hasMore,
+                      error: vrmsInbox.error,
+                      onOpen: openVrmsNotification,
+                    }
+                  : undefined
+              }
+            />
+          ) : (
+            <ScrollView
+              key={reloadKeys.profile}
+              style={styles.profileScroll}
+              contentContainerStyle={styles.profileContent}
+              refreshControl={
+                <RefreshControl
+                  refreshing={profilePullRefreshing}
+                  onRefresh={() => void refreshProfile(true)}
+                  colors={["#1a1f6e", "#d4a93f"]}
+                  tintColor="#1a1f6e"
+                  progressBackgroundColor="#ffffff"
+                />
+              }
+            >
+              <MobilePageHeader title="Profile" subtitle="Manage your account information and security" />
+              <View style={styles.profileTopCard}>
+                <View style={styles.profileHeaderRow}>
+                  <View style={styles.profileAvatar}>
+                    <Text style={styles.profileAvatarText}>
+                      {user.name
+                        .split(" ")
+                        .map((part) => part[0])
+                        .slice(0, 2)
+                        .join("")
+                        .toUpperCase() || "VM"}
+                    </Text>
+                  </View>
+
+                  <View style={styles.profileIdentity}>
+                    <Text style={styles.profileName}>{user.name}</Text>
+                    {profileRole ? <Text style={styles.profileRole}>{profileRole}</Text> : null}
+                  </View>
+                </View>
+
+                <View style={styles.profileInfoList}>
+                  <View style={styles.profileInfoRow}>
+                    <Text style={styles.profileInfoLabel}>Email</Text>
+                    <Text style={styles.profileInfoValue}>{user.email}</Text>
+                  </View>
+                  <View style={styles.profileInfoRow}>
+                    <Text style={styles.profileInfoLabel}>Phone</Text>
+                    <Text style={styles.profileInfoValue}>
+                      {user.contact ? user.contact : "No phone on record"}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.settingsCard}>
+                <Text style={styles.cardTitle}>Personal details</Text>
+
+                <View style={styles.formGrid}>
+                  <View style={styles.formFieldHalf}>
+                    <FieldLabel required>First name</FieldLabel>
+                    <TextInput
+                      style={styles.textInput}
+                      editable={profileEditing}
+                      value={profileForm.firstName}
+                      onChangeText={(firstName) => {
+                        setProfileForm((current) => ({ ...current, firstName }));
+                        setProfileMessage(null);
+                      }}
+                      autoCapitalize="words"
+                    />
+                  </View>
+
+                  <View style={styles.formFieldHalf}>
+                    <FieldLabel required>Last name</FieldLabel>
+                    <TextInput
+                      style={styles.textInput}
+                      editable={profileEditing}
+                      value={profileForm.lastName}
+                      onChangeText={(lastName) => {
+                        setProfileForm((current) => ({ ...current, lastName }));
+                        setProfileMessage(null);
+                      }}
+                      autoCapitalize="words"
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.formGrid}>
+                  <View style={styles.formFieldHalf}>
+                    <FieldLabel>Email</FieldLabel>
+                    <TextInput
+                      style={styles.textInput}
+                      editable={false}
+                      value={profileForm.email}
+                      autoCapitalize="none"
+                      keyboardType="email-address"
+                    />
+                  </View>
+
+                  <View style={styles.formFieldHalf}>
+                    <FieldLabel>Mobile number</FieldLabel>
+                    <PhoneNumberField editable={profileEditing} value={profileForm.contact} onChange={(contact) => {
+                      setProfileForm((current) => ({ ...current, contact }));
+                      setProfileMessage(null);
+                    }} />
+                  </View>
+                </View>
+
+                {profileMessage ? (
+                  <Text
+                    style={
+                      profileMessage === "Personal details saved."
+                        ? styles.profileSuccess
+                        : styles.profileError
+                    }
+                  >
+                    {profileMessage}
+                  </Text>
+                ) : null}
+
+                {profileEditing ? (
+                  <View style={styles.actionRowRight}>
+                    <TouchableOpacity
+                      style={styles.cancelButton}
+                      onPress={() => {
+                        const nameParts = user.name.trim().split(/\s+/);
+                        setProfileForm({
+                          firstName: nameParts[0] ?? "",
+                          lastName: nameParts.slice(1).join(" "),
+                          email: user.email,
+                          contact: user.contact ?? "",
+                        });
+                        setProfileMessage(null);
+                        setProfileEditing(false);
+                      }}
+                      disabled={profileSaving}
+                    >
+                      <Text style={styles.cancelButtonText}>Cancel</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.primaryButton, profileSaving && styles.disabledButton]}
+                      onPress={() => void saveProfile()}
+                      disabled={profileSaving}
+                    >
+                      <Text style={styles.primaryButtonText}>
+                        {profileSaving ? "Saving..." : "Save changes"}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <View style={styles.actionRowRight}>
+                    <TouchableOpacity
+                      style={styles.primaryButton}
+                      onPress={() => {
+                        setProfileMessage(null);
+                        setProfileEditing(true);
+                      }}
+                    >
+                      <Text style={styles.primaryButtonText}>Edit</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.settingsCard}>
+                <Text style={styles.cardTitle}>Password & security</Text>
+
+                <FieldLabel required>Current password</FieldLabel>
+                <TextInput
+                  style={styles.textInput}
+                  value={passwordForm.current}
+                  onChangeText={(current) => {
+                    setPasswordForm((form) => ({ ...form, current }));
+                    setPasswordMessage(null);
+                  }}
+                  placeholder="Enter current password"
+                  placeholderTextColor="#94a3b8"
+                  secureTextEntry
+                />
+
+                <View style={styles.formGrid}>
+                  <View style={styles.formFieldHalf}>
+                    <FieldLabel required>New password</FieldLabel>
+                    <TextInput
+                      style={styles.textInput}
+                      value={passwordForm.next}
+                      onChangeText={(next) => {
+                        setPasswordForm((form) => ({ ...form, next }));
+                        setPasswordMessage(null);
+                      }}
+                      placeholder="New password"
+                      placeholderTextColor="#94a3b8"
+                      secureTextEntry
+                    />
+                  </View>
+
+                  <View style={styles.formFieldHalf}>
+                    <FieldLabel required>Confirm new password</FieldLabel>
+                    <TextInput
+                      style={styles.textInput}
+                      value={passwordForm.confirm}
+                      onChangeText={(confirm) => {
+                        setPasswordForm((form) => ({ ...form, confirm }));
+                        setPasswordMessage(null);
+                      }}
+                      placeholder="Confirm"
+                      placeholderTextColor="#94a3b8"
+                      secureTextEntry
+                    />
+                  </View>
+                </View>
+
+                {passwordMessage ? (
+                  <Text
+                    style={
+                      passwordMessage === "Password updated successfully."
+                        ? styles.profileSuccess
+                        : styles.profileError
+                    }
+                  >
+                    {passwordMessage}
+                  </Text>
+                ) : null}
+
+                {hasPasswordInput ? (
+                  <View style={styles.actionRowRight}>
+                    <TouchableOpacity
+                      style={styles.cancelButton}
+                      onPress={() => {
+                        setPasswordForm({ current: "", next: "", confirm: "" });
+                        setPasswordMessage(null);
+                      }}
+                      disabled={passwordSaving}
+                    >
+                      <Text style={styles.cancelButtonText}>Cancel</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.primaryButton, (!passwordFormComplete || passwordSaving) && styles.disabledButton]}
+                      onPress={() => void validatePasswordForm()}
+                      disabled={!passwordFormComplete || passwordSaving}
+                    >
+                      <Text style={styles.primaryButtonText}>{passwordSaving ? "Updating..." : "Update"}</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+              </View>
+
+              {holdsVrms ? <NotificationSettingsCard /> : null}
+
+              <TouchableOpacity
+                style={styles.logoutButton}
+                onPress={confirmLogout}
+                activeOpacity={0.9}
+              >
+                <Text style={styles.logoutButtonText}>Log out</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          )}
+      </>
+    );
+
+    // Today's header and tab row, drawn as the tab navigator's bar (PR 2a keeps the look)
+    const renderShellTop = ({ state, navigation }: BottomTabBarProps) => {
+      const shownScreen = state.routes[state.index].name as ScreenKey;
+      const headerRole = roleLine(shownScreen, audienceState.audiences, audienceState.roles);
+      const pressTab = (key: ScreenKey) => {
+        if (key !== shownScreen) {
+          navigateTo(key, false);
+          return;
+        }
+        // AC-2: tapping the open tab returns to its root and starts it fresh
+        const nested = state.routes[state.index].state;
+        if (nested?.key && (nested.index ?? 0) > 0) {
+          navigation.dispatch({ ...StackActions.popToTop(), target: nested.key });
+        }
+        if (key === "repairs") navigation.navigate("repairs", { screen: "MyTickets", params: {} });
+        navigateTo(key, true);
+      };
+      return (
+        <View>
+          <View style={styles.header}>
+            <View style={styles.headerTitleBlock}>
+              <Image source={welinc} style={styles.logo} resizeMode="contain" />
+              <View style={styles.headerTextBlock}>
+                <Text style={styles.title}>{headerTitle(shownScreen)}</Text>
+                <Text style={styles.userName}>{user.name}</Text>
+                {headerRole ? <Text style={styles.userRole}>{headerRole}</Text> : null}
+              </View>
             </View>
+
+            {/* AC-3: the search covers VMMS's work orders and inbox, so it starts only for VMMS */}
+            {holdsVmms ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={openGlobalSearch}
+                style={styles.searchButton}
+              >
+                <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
+                  <Circle cx="11" cy="11" r="5.5" stroke="#D4A93F" strokeWidth={2} />
+                  <Path d="M16 16L21 21" stroke="#D4A93F" strokeWidth={2} strokeLinecap="round" />
+                </Svg>
+              </TouchableOpacity>
+            ) : null}
           </View>
 
-          {/* AC-3: the search covers VMMS's work orders and inbox, so it starts only for VMMS */}
-          {holdsVmms ? (
-            <TouchableOpacity
-              accessibilityRole="button"
-              onPress={openGlobalSearch}
-              style={styles.searchButton}
-            >
-              <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-                <Circle cx="11" cy="11" r="5.5" stroke="#D4A93F" strokeWidth={2} />
-                <Path d="M16 16L21 21" stroke="#D4A93F" strokeWidth={2} strokeLinecap="round" />
-              </Svg>
-            </TouchableOpacity>
-          ) : null}
+          <View style={styles.tabBar}>
+            {tabItems.map((item) => {
+              const isActive = shownScreen === item.key;
+              const Icon = item.Icon;
+
+              return (
+                <TouchableOpacity
+                  key={item.key}
+                  accessibilityRole="button"
+                  activeOpacity={0.8}
+                  style={[
+                    styles.tabButton,
+                    isActive && styles.tabButtonActive,
+                    item.key === "dashboard" && styles.tabButtonWide,
+                  ]}
+                  onPress={() => pressTab(item.key)}
+                >
+                  <Icon active={isActive} />
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <NavbarRefreshLine visible={isPageRefreshing} />
         </View>
+      );
+    };
+
+    const syncFocusedTab = () => {
+      const root = navigationRef.getRootState();
+      const name = root?.routes[root.index]?.name as ScreenKey | undefined;
+      if (name && name !== focusedTab.current) {
+        focusedTab.current = name;
+        setIsPageRefreshing(false);
+      }
+    };
+
+    return (
+      <View style={styles.shell}>
+        <ShellRenderProvider value={{ screen: renderScreen }}>
+          <NavigationContainer
+            ref={navigationRef}
+            onReady={() => {
+              syncFocusedTab();
+              openPendingTicket();
+            }}
+            onStateChange={syncFocusedTab}
+          >
+            <RootTabs
+              key={audiencesKey}
+              tabs={visibleScreens(audienceState.audiences)}
+              home={homeScreen(audienceState.audiences)}
+              tabBar={renderShellTop}
+            />
+          </NavigationContainer>
+        </ShellRenderProvider>
 
         {isSearchOpen ? (
           <View style={styles.searchOverlay}>
@@ -974,360 +1400,21 @@ export default function App() {
           }}
           onCancel={closeConfirmation}
         />
-
-        <View style={styles.tabBar}>
-          {tabItems.map((item) => {
-            const isActive = shownScreen === item.key;
-            const Icon = item.Icon;
-
-            return (
-              <TouchableOpacity
-                key={item.key}
-                accessibilityRole="button"
-                activeOpacity={0.8}
-                style={[
-                  styles.tabButton,
-                  isActive && styles.tabButtonActive,
-                  item.key === "dashboard" && styles.tabButtonWide,
-                ]}
-                onPress={() => navigateTo(item.key)}
-              >
-                <Icon active={isActive} />
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-        <NavbarRefreshLine visible={isPageRefreshing} />
-
-        {shownScreen === "dashboard" ? (
-          <DashboardScreen
-            key={navigationReloadKey}
-            user={user}
-            syncService={syncService}
-            onLogout={() => logout()}
-            onLoadingChange={setIsPageRefreshing}
-            onOpenWorkOrders={openDashboardWorkOrders}
-          />
-        ) : shownScreen === "work-orders" ? (
-          <WorkOrderScreen
-            key={navigationReloadKey}
-            accessRole={accessRole}
-            user={user}
-            initialOrderId={notificationOrderId}
-            initialSelectedOrderId={selectedWorkOrderId}
-            initialDashboardFilter={dashboardWorkOrderFilter}
-            onSelectedOrderChange={setSelectedWorkOrderId}
-            syncService={syncService}
-            onLoadingChange={setIsPageRefreshing}
-          />
-        ) : shownScreen === "repairs" ? (
-          <RepairsScreen
-            key={`${navigationReloadKey}-${pushTicket?.n ?? 0}`}
-            userId={user.id}
-            initialTicketId={pushTicket?.id ?? null}
-            refreshSignal={repairsRefresh}
-            onLoadingChange={setIsPageRefreshing}
-          />
-        ) : shownScreen === "notifications" ? (
-          <NotificationsScreen
-            key={navigationReloadKey}
-            notifications={inbox.notifications}
-            loading={inbox.loading || vrmsInbox.loading}
-            error={inbox.error}
-            onRefresh={async () => {
-              await Promise.all([
-                holdsVmms ? inbox.refresh() : undefined,
-                holdsVrms ? vrmsInbox.refresh() : undefined,
-              ]);
-            }}
-            onLoadingChange={setIsPageRefreshing}
-            accessRole={accessRole}
-            onOpen={openNotification}
-            unreadCount={inbox.unreadCount + vrmsInbox.unreadCount}
-            totalCount={inbox.totalCount + vrmsInbox.totalCount}
-            hasMore={inbox.hasMore}
-            loadingMore={inbox.loadingMore}
-            onLoadMore={loadMoreNotifications}
-            onMarkAllRead={async () => {
-              await Promise.all([
-                holdsVmms ? inbox.markAllRead() : undefined,
-                holdsVrms ? vrmsInbox.markAllRead() : undefined,
-              ]);
-            }}
-            showVmms={holdsVmms}
-            vrms={
-              holdsVrms
-                ? {
-                    items: vrmsInbox.items,
-                    hasMore: vrmsInbox.hasMore,
-                    error: vrmsInbox.error,
-                    onOpen: openVrmsNotification,
-                  }
-                : undefined
-            }
-          />
-        ) : (
-          <ScrollView
-            key={navigationReloadKey}
-            style={styles.profileScroll}
-            contentContainerStyle={styles.profileContent}
-            refreshControl={
-              <RefreshControl
-                refreshing={profilePullRefreshing}
-                onRefresh={() => void refreshProfile(true)}
-                colors={["#1a1f6e", "#d4a93f"]}
-                tintColor="#1a1f6e"
-                progressBackgroundColor="#ffffff"
-              />
-            }
-          >
-            <MobilePageHeader title="Profile" subtitle="Manage your account information and security" />
-            <View style={styles.profileTopCard}>
-              <View style={styles.profileHeaderRow}>
-                <View style={styles.profileAvatar}>
-                  <Text style={styles.profileAvatarText}>
-                    {user.name
-                      .split(" ")
-                      .map((part) => part[0])
-                      .slice(0, 2)
-                      .join("")
-                      .toUpperCase() || "VM"}
-                  </Text>
-                </View>
-
-                <View style={styles.profileIdentity}>
-                  <Text style={styles.profileName}>{user.name}</Text>
-                  {profileRole ? <Text style={styles.profileRole}>{profileRole}</Text> : null}
-                </View>
-              </View>
-
-              <View style={styles.profileInfoList}>
-                <View style={styles.profileInfoRow}>
-                  <Text style={styles.profileInfoLabel}>Email</Text>
-                  <Text style={styles.profileInfoValue}>{user.email}</Text>
-                </View>
-                <View style={styles.profileInfoRow}>
-                  <Text style={styles.profileInfoLabel}>Phone</Text>
-                  <Text style={styles.profileInfoValue}>
-                    {user.contact ? user.contact : "No phone on record"}
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            <View style={styles.settingsCard}>
-              <Text style={styles.cardTitle}>Personal details</Text>
-
-              <View style={styles.formGrid}>
-                <View style={styles.formFieldHalf}>
-                  <FieldLabel required>First name</FieldLabel>
-                  <TextInput
-                    style={styles.textInput}
-                    editable={profileEditing}
-                    value={profileForm.firstName}
-                    onChangeText={(firstName) => {
-                      setProfileForm((current) => ({ ...current, firstName }));
-                      setProfileMessage(null);
-                    }}
-                    autoCapitalize="words"
-                  />
-                </View>
-
-                <View style={styles.formFieldHalf}>
-                  <FieldLabel required>Last name</FieldLabel>
-                  <TextInput
-                    style={styles.textInput}
-                    editable={profileEditing}
-                    value={profileForm.lastName}
-                    onChangeText={(lastName) => {
-                      setProfileForm((current) => ({ ...current, lastName }));
-                      setProfileMessage(null);
-                    }}
-                    autoCapitalize="words"
-                  />
-                </View>
-              </View>
-
-              <View style={styles.formGrid}>
-                <View style={styles.formFieldHalf}>
-                  <FieldLabel>Email</FieldLabel>
-                  <TextInput
-                    style={styles.textInput}
-                    editable={false}
-                    value={profileForm.email}
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                  />
-                </View>
-
-                <View style={styles.formFieldHalf}>
-                  <FieldLabel>Mobile number</FieldLabel>
-                  <PhoneNumberField editable={profileEditing} value={profileForm.contact} onChange={(contact) => {
-                    setProfileForm((current) => ({ ...current, contact }));
-                    setProfileMessage(null);
-                  }} />
-                </View>
-              </View>
-
-              {profileMessage ? (
-                <Text
-                  style={
-                    profileMessage === "Personal details saved."
-                      ? styles.profileSuccess
-                      : styles.profileError
-                  }
-                >
-                  {profileMessage}
-                </Text>
-              ) : null}
-
-              {profileEditing ? (
-                <View style={styles.actionRowRight}>
-                  <TouchableOpacity
-                    style={styles.cancelButton}
-                    onPress={() => {
-                      const nameParts = user.name.trim().split(/\s+/);
-                      setProfileForm({
-                        firstName: nameParts[0] ?? "",
-                        lastName: nameParts.slice(1).join(" "),
-                        email: user.email,
-                        contact: user.contact ?? "",
-                      });
-                      setProfileMessage(null);
-                      setProfileEditing(false);
-                    }}
-                    disabled={profileSaving}
-                  >
-                    <Text style={styles.cancelButtonText}>Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.primaryButton, profileSaving && styles.disabledButton]}
-                    onPress={() => void saveProfile()}
-                    disabled={profileSaving}
-                  >
-                    <Text style={styles.primaryButtonText}>
-                      {profileSaving ? "Saving..." : "Save changes"}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <View style={styles.actionRowRight}>
-                  <TouchableOpacity
-                    style={styles.primaryButton}
-                    onPress={() => {
-                      setProfileMessage(null);
-                      setProfileEditing(true);
-                    }}
-                  >
-                    <Text style={styles.primaryButtonText}>Edit</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-            </View>
-
-            <View style={styles.settingsCard}>
-              <Text style={styles.cardTitle}>Password & security</Text>
-
-              <FieldLabel required>Current password</FieldLabel>
-              <TextInput
-                style={styles.textInput}
-                value={passwordForm.current}
-                onChangeText={(current) => {
-                  setPasswordForm((form) => ({ ...form, current }));
-                  setPasswordMessage(null);
-                }}
-                placeholder="Enter current password"
-                placeholderTextColor="#94a3b8"
-                secureTextEntry
-              />
-
-              <View style={styles.formGrid}>
-                <View style={styles.formFieldHalf}>
-                  <FieldLabel required>New password</FieldLabel>
-                  <TextInput
-                    style={styles.textInput}
-                    value={passwordForm.next}
-                    onChangeText={(next) => {
-                      setPasswordForm((form) => ({ ...form, next }));
-                      setPasswordMessage(null);
-                    }}
-                    placeholder="New password"
-                    placeholderTextColor="#94a3b8"
-                    secureTextEntry
-                  />
-                </View>
-
-                <View style={styles.formFieldHalf}>
-                  <FieldLabel required>Confirm new password</FieldLabel>
-                  <TextInput
-                    style={styles.textInput}
-                    value={passwordForm.confirm}
-                    onChangeText={(confirm) => {
-                      setPasswordForm((form) => ({ ...form, confirm }));
-                      setPasswordMessage(null);
-                    }}
-                    placeholder="Confirm"
-                    placeholderTextColor="#94a3b8"
-                    secureTextEntry
-                  />
-                </View>
-              </View>
-
-              {passwordMessage ? (
-                <Text
-                  style={
-                    passwordMessage === "Password updated successfully."
-                      ? styles.profileSuccess
-                      : styles.profileError
-                  }
-                >
-                  {passwordMessage}
-                </Text>
-              ) : null}
-
-              {hasPasswordInput ? (
-                <View style={styles.actionRowRight}>
-                  <TouchableOpacity
-                    style={styles.cancelButton}
-                    onPress={() => {
-                      setPasswordForm({ current: "", next: "", confirm: "" });
-                      setPasswordMessage(null);
-                    }}
-                    disabled={passwordSaving}
-                  >
-                    <Text style={styles.cancelButtonText}>Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.primaryButton, (!passwordFormComplete || passwordSaving) && styles.disabledButton]}
-                    onPress={() => void validatePasswordForm()}
-                    disabled={!passwordFormComplete || passwordSaving}
-                  >
-                    <Text style={styles.primaryButtonText}>{passwordSaving ? "Updating..." : "Update"}</Text>
-                  </TouchableOpacity>
-                </View>
-              ) : null}
-            </View>
-
-            {holdsVrms ? <NotificationSettingsCard /> : null}
-
-            <TouchableOpacity
-              style={styles.logoutButton}
-              onPress={confirmLogout}
-              activeOpacity={0.9}
-            >
-              <Text style={styles.logoutButtonText}>Log out</Text>
-            </TouchableOpacity>
-          </ScrollView>
-        )}
       </View>
     );
   };
 
+  // Child 0002, AC-5: the gesture root, the sheet host and the toaster wrap the whole app
   return (
-    <SafeAreaProvider>
-      <SafeAreaView style={styles.safeArea}>{renderContent()}</SafeAreaView>
-      <StatusBar style="auto" />
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={styles.safeArea}>
+      <SafeAreaProvider>
+        <BottomSheetModalProvider>
+          <SafeAreaView style={styles.safeArea}>{renderContent()}</SafeAreaView>
+          <Toaster position="bottom-center" />
+        </BottomSheetModalProvider>
+        <StatusBar style="auto" />
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 

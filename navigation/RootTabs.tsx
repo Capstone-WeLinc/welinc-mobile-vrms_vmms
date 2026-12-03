@@ -1,0 +1,125 @@
+import { createContext, useContext, type ReactNode } from "react";
+import { createBottomTabNavigator, type BottomTabBarProps } from "@react-navigation/bottom-tabs";
+import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
+
+import type { ScreenKey } from "../vrms/logic/audiences";
+import type {
+  DashboardStackParams,
+  InboxStackParams,
+  MyTicketsParams,
+  ProfileStackParams,
+  RepairsStackParams,
+  RootTabParams,
+  WorkOrdersStackParams,
+} from "./types";
+
+// VRMS spec 0035 child 0002, AC-2: a tab navigator at the root with a native stack per tab.
+// App.tsx keeps the state and draws each tab's content through this context, so the screens
+// show what they showed before the navigator (PR 2a changes structure, not looks).
+
+export type ShellRender = {
+  /** The content of a tab's root screen; Repairs also gets the ticket to open. */
+  screen: (key: ScreenKey, repairs?: MyTicketsParams) => ReactNode;
+};
+
+const ShellContext = createContext<ShellRender | null>(null);
+export const ShellRenderProvider = ShellContext.Provider;
+
+function useShellRender(): ShellRender {
+  const value = useContext(ShellContext);
+  if (!value) throw new Error("Shell screens render inside ShellRenderProvider.");
+  return value;
+}
+
+const Tab = createBottomTabNavigator<RootTabParams>();
+const DashboardStack = createNativeStackNavigator<DashboardStackParams>();
+const WorkOrdersStack = createNativeStackNavigator<WorkOrdersStackParams>();
+const RepairsStack = createNativeStackNavigator<RepairsStackParams>();
+const InboxStack = createNativeStackNavigator<InboxStackParams>();
+const ProfileStack = createNativeStackNavigator<ProfileStackParams>();
+
+const stackOptions = { headerShown: false, contentStyle: { backgroundColor: "#f1f5f9" } } as const;
+
+function DashboardHome() {
+  return <>{useShellRender().screen("dashboard")}</>;
+}
+function WorkOrdersHome() {
+  return <>{useShellRender().screen("work-orders")}</>;
+}
+function MyTickets({ route }: NativeStackScreenProps<RepairsStackParams, "MyTickets">) {
+  return <>{useShellRender().screen("repairs", route.params)}</>;
+}
+function InboxHome() {
+  return <>{useShellRender().screen("notifications")}</>;
+}
+function ProfileHome() {
+  return <>{useShellRender().screen("profile")}</>;
+}
+
+function DashboardTab() {
+  return (
+    <DashboardStack.Navigator screenOptions={stackOptions}>
+      <DashboardStack.Screen name="DashboardHome" component={DashboardHome} />
+    </DashboardStack.Navigator>
+  );
+}
+function WorkOrdersTab() {
+  return (
+    <WorkOrdersStack.Navigator screenOptions={stackOptions}>
+      <WorkOrdersStack.Screen name="WorkOrdersHome" component={WorkOrdersHome} />
+    </WorkOrdersStack.Navigator>
+  );
+}
+function RepairsTab() {
+  return (
+    <RepairsStack.Navigator screenOptions={stackOptions}>
+      <RepairsStack.Screen name="MyTickets" component={MyTickets} />
+    </RepairsStack.Navigator>
+  );
+}
+function InboxTab() {
+  return (
+    <InboxStack.Navigator screenOptions={stackOptions}>
+      <InboxStack.Screen name="InboxHome" component={InboxHome} />
+    </InboxStack.Navigator>
+  );
+}
+function ProfileTab() {
+  return (
+    <ProfileStack.Navigator screenOptions={stackOptions}>
+      <ProfileStack.Screen name="ProfileHome" component={ProfileHome} />
+    </ProfileStack.Navigator>
+  );
+}
+
+const TAB_COMPONENTS: Record<ScreenKey, () => ReactNode> = {
+  dashboard: DashboardTab,
+  "work-orders": WorkOrdersTab,
+  repairs: RepairsTab,
+  notifications: InboxTab,
+  profile: ProfileTab,
+};
+
+type Props = {
+  /** The tabs to show, in order (umbrella AC-2). */
+  tabs: ScreenKey[];
+  /** The home tab: the app opens on it and Android back on another tab's root returns to it. */
+  home: ScreenKey;
+  /** Today's header and tab row, drawn above the screens. */
+  tabBar: (props: BottomTabBarProps) => ReactNode;
+};
+
+export function RootTabs({ tabs, home, tabBar }: Props) {
+  return (
+    <Tab.Navigator
+      initialRouteName={home}
+      backBehavior="initialRoute"
+      tabBar={tabBar}
+      screenOptions={{ headerShown: false, tabBarPosition: "top", sceneStyle: { backgroundColor: "#f1f5f9" } }}
+    >
+      {tabs.map((key) => (
+        <Tab.Screen key={key} name={key} component={TAB_COMPONENTS[key]} />
+      ))}
+    </Tab.Navigator>
+  );
+}
