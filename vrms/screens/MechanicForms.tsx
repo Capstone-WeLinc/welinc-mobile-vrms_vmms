@@ -1,15 +1,15 @@
-import { ThumbsDown, ThumbsUp } from 'lucide-react-native';
+import { Search, ThumbsDown, ThumbsUp, X } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { queueSuggestion, queueTransferRequest } from '../actions';
 import { isOfflineError, vrmsApi, vrmsErrorMessage } from '../api/client';
 import { rateDiagnosis } from '../api/ticketReads';
 import { useTicket } from '../hooks/useTicket';
-import { NOTE_MAX, isOtherReason, transferBody, transferNoteError } from '../logic/forms';
+import { NOTE_MAX, isOtherReason, personLoad, rankPeople, rememberPerson, transferBody, transferNoteError, type PickPerson } from '../logic/forms';
 import { composerReason, suggestionDraft, SUGGESTION_MAX, SUGGESTION_MIN, type LocalSuggestions } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
-import { readMeta, writeMeta } from '../repositories/ticketCache';
+import { readCachedTickets, readMeta, writeMeta } from '../repositories/ticketCache';
 import { useVrmsSession } from '../session';
 import type { TicketDetail } from '../types';
 import { haptic, showToast } from '../ui/feedback';
@@ -22,7 +22,7 @@ import { TOUCH, type, ui } from '../ui/tokens';
 // and the AI rating comment. Transfer and suggestion go through the outbox like before.
 
 type Option = { id: string; name: string };
-type Mechanic = Option & { openCount: number; busy: boolean };
+type Mechanic = PickPerson;
 
 function Loading({ title, error, onRetry, onCancel }: { title: string; error: string | null; onRetry: () => void; onCancel: () => void }) {
   return (
@@ -42,6 +42,9 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
   const [reasonId, setReasonId] = useState<string | null>(null);
   const [mechanicId, setMechanicId] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  const [query, setQuery] = useState('');
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  const [coworkers, setCoworkers] = useState<Set<string>>(() => new Set());
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const { cancel, done } = useFormExit(Boolean(reasonId) || note.trim().length > 0);
@@ -68,6 +71,14 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
     void load();
   }, [load]);
 
+  // Likely people first: those suggested before on this phone, then those who share your jobs
+  useEffect(() => {
+    void readMeta<string[]>('vrms_recent_people').then((ids) => setRecentIds(ids ?? [])).catch(() => undefined);
+    void readCachedTickets(userId)
+      .then((rows) => setCoworkers(new Set(rows.flatMap(({ ticket }) => (ticket.mechanics ?? []).map((one) => one.id)))))
+      .catch(() => undefined);
+  }, [userId]);
+
   if (!ticket) return <Loading title="Ask for a transfer" error={state.error} onRetry={() => void state.reload()} onCancel={cancel} />;
 
   const reasonName = reasons?.find((reason) => reason.id === reasonId)?.name ?? null;
@@ -80,6 +91,7 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
     setBusy(true);
     try {
       await queueTransferRequest(userId, ticket.id, transferBody({ reasonId, note, suggestedMechanicId: mechanicId }));
+      if (mechanicId) await writeMeta('vrms_recent_people', rememberPerson(recentIds, mechanicId)).catch(() => undefined);
       haptic.success();
       showToast('Transfer asked. The chief decides.');
       done(() => navigation.goBack());
@@ -108,17 +120,117 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
         </>
       ) : null}
       {mechanics.length > 0 ? (
-        <>
-          <FormLabel text="Suggest someone (optional)" />
-          <FormChips
-            options={mechanics.map((mechanic) => ({ id: mechanic.id, name: `${mechanic.name} · ${mechanic.busy ? 'Busy' : mechanic.openCount === 0 ? 'Free' : `${mechanic.openCount} open`}` }))}
-            picked={mechanicId}
-            onPick={(id) => setMechanicId(mechanicId === id ? null : id)}
-            label="Suggest someone"
-          />
-        </>
+        <PersonPicker
+          people={mechanics}
+          picked={mechanics.find((one) => one.id === mechanicId) ?? null}
+          query={query}
+          onQuery={setQuery}
+          onPick={(id) => {
+            setMechanicId(id);
+            setQuery('');
+          }}
+          recentIds={recentIds}
+          coworkers={coworkers}
+        />
       ) : null}
     </FormScreen>
+  );
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+
+/** AC-21: Suggest someone, type to search by name or email; likely people first. */
+function PersonPicker({
+  people,
+  picked,
+  query,
+  onQuery,
+  onPick,
+  recentIds,
+  coworkers,
+}: {
+  people: Mechanic[];
+  picked: Mechanic | null;
+  query: string;
+  onQuery: (text: string) => void;
+  onPick: (id: string | null) => void;
+  recentIds: string[];
+  coworkers: ReadonlySet<string>;
+}) {
+  if (picked) {
+    return (
+      <>
+        <FormLabel text="Suggest someone (optional)" />
+        <View style={[styles.personRow, styles.personPicked]}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{initials(picked.name)}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.personName}>{picked.name}</Text>
+            <Text style={styles.personMeta}>{personLoad(picked)}</Text>
+          </View>
+          <Pressable onPress={() => onPick(null)} style={styles.clear} accessibilityRole="button" accessibilityLabel={`Remove ${picked.name}`}>
+            <X size={18} color={ui.inkSoft} strokeWidth={2.2} />
+          </Pressable>
+        </View>
+      </>
+    );
+  }
+  const { searching, rows } = rankPeople(people, query, recentIds, coworkers);
+  return (
+    <>
+      <FormLabel text="Suggest someone (optional)" />
+      <View style={styles.search}>
+        <Search size={18} color={ui.muted} strokeWidth={2.2} />
+        <TextInput
+          value={query}
+          onChangeText={onQuery}
+          placeholder="Search by name or email"
+          placeholderTextColor={ui.faint}
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={styles.searchInput}
+          accessibilityLabel="Search mechanics by name or email"
+        />
+        {query ? (
+          <Pressable onPress={() => onQuery('')} style={styles.clearSmall} accessibilityRole="button" accessibilityLabel="Clear search">
+            <X size={16} color={ui.muted} strokeWidth={2.2} />
+          </Pressable>
+        ) : null}
+      </View>
+      <Text style={styles.pickerHead}>{searching ? (rows.length ? 'Matches' : `No one matches “${query.trim()}”`) : 'Suggested'}</Text>
+      {rows.length > 0 ? (
+        <View style={styles.personList}>
+          {rows.map((person, index) => (
+            <Pressable
+              key={person.id}
+              onPress={() => onPick(person.id)}
+              style={({ pressed }) => [styles.personRow, index > 0 && styles.personDivider, pressed && { backgroundColor: ui.softPress }]}
+              accessibilityRole="button"
+              accessibilityLabel={`${person.name}, ${personLoad(person)}`}
+            >
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>{initials(person.name)}</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.personName} numberOfLines={1}>
+                  {person.name}
+                </Text>
+                {person.email ? (
+                  <Text style={styles.personMeta} numberOfLines={1}>
+                    {person.email}
+                  </Text>
+                ) : null}
+              </View>
+              <Text style={[styles.loadPill, person.openCount === 0 && !person.busy ? styles.loadFree : null]}>{personLoad(person)}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </>
   );
 }
 
@@ -219,4 +331,19 @@ export function AiRatingFormScreen({ navigation, route }: RepairsScreenProps<'Ai
 
 const styles = StyleSheet.create({
   star: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: TOUCH + 4, borderRadius: 14, backgroundColor: ui.card, paddingLeft: 14, paddingRight: 4 },
+  searchInput: { flex: 1, fontSize: 16, color: ui.ink, paddingVertical: 12 },
+  clearSmall: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
+  pickerHead: { fontSize: 13, fontWeight: '600', color: ui.muted, marginTop: 4 },
+  personList: { borderRadius: 16, backgroundColor: ui.card, overflow: 'hidden' },
+  personRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingHorizontal: 14, paddingVertical: 8 },
+  personDivider: { borderTopWidth: 1, borderTopColor: ui.hairline },
+  personPicked: { borderRadius: 16, backgroundColor: ui.card, paddingRight: 4 },
+  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: ui.navyTint, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 13, fontWeight: '700', color: ui.navy },
+  personName: { fontSize: 15, fontWeight: '600', color: ui.ink },
+  personMeta: { fontSize: 13, color: ui.muted, marginTop: 1 },
+  loadPill: { fontSize: 12, fontWeight: '600', color: ui.inkSoft, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden' },
+  loadFree: { color: ui.ok, backgroundColor: '#e7f4ec' },
+  clear: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
 });
