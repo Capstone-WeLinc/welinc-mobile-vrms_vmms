@@ -35,10 +35,10 @@ import { DashboardWithRepairs } from "./screens/DashboardWithRepairs";
 import type { DashboardWorkOrderFilter } from "./screens/workOrderDashboardFilter";
 import { LoginScreen } from "./screens/LoginScreen";
 import { ForgotPasswordScreen } from "./screens/ForgotPasswordScreen";
-import { SplashScreen } from "./screens/SplashScreen";
 import { PhoneNumberField } from "./screens/PhoneNumberField";
 import { NotificationsScreen } from "./screens/NotificationsScreen";
 import { useNotifications } from "./services/useNotifications";
+import { useWorkOrderPlates } from "./services/useWorkOrderPlates";
 import { WorkOrderScreen } from "./screens/WorkOrderScreen";
 import { WorkOrderDepsProvider } from "./screens/workOrderDeps";
 import {
@@ -264,7 +264,6 @@ export default function App() {
     next: "",
     confirm: "",
   });
-  const [showSplash, setShowSplash] = useState(true);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [isPageRefreshing, setIsPageRefreshing] = useState(false);
   const [profileRefreshing, setProfileRefreshing] = useState(false);
@@ -282,6 +281,7 @@ export default function App() {
   const reloadTab = (key: ScreenKey) => setReloadKeys((keys) => ({ ...keys, [key]: keys[key] + 1 }));
   const focusedTab = useRef<ScreenKey | null>(null);
   const netOffline = useNetOffline();
+  const workOrderPlates = useWorkOrderPlates(holdsVmms && Boolean(user), `${reloadKeys.dashboard}:${inbox.notifications.length}`);
   // A tab's loading line shows only while that tab is open (every visited tab stays mounted).
   // Stable per tab: VMMS's screens reload when this callback changes.
   const [loadingFor] = useState(() => {
@@ -732,10 +732,6 @@ export default function App() {
       );
     }
 
-    if (showSplash) {
-      return <SplashScreen onContinue={() => setShowSplash(false)} />;
-    }
-
     if (!user) {
       if (showForgotPassword) {
         return (
@@ -750,7 +746,7 @@ export default function App() {
         <LoginScreen
           authService={authService}
           onAuthenticated={setUser}
-          onBack={() => setShowSplash(true)}
+          onBack={() => undefined}
           onForgotPassword={() => setShowForgotPassword(true)}
         />
       );
@@ -993,7 +989,6 @@ export default function App() {
             accessRole={accessRole}
             onOpen={openNotification}
             unreadCount={inbox.unreadCount + vrmsGrouped.unreadGroups}
-            totalCount={inbox.totalCount + vrmsGrouped.groups.length}
             hasMore={inbox.hasMore}
             loadingMore={inbox.loadingMore || vrmsGrouped.loadingMore}
             onLoadMore={loadMoreNotifications}
@@ -1001,6 +996,8 @@ export default function App() {
               if (holdsVmms) await inbox.markAllRead();
             }}
             showVmms={holdsVmms}
+            offline={netOffline}
+            plates={workOrderPlates}
             vrms={
               holdsVrms
                 ? { inbox: vrmsGrouped, onOpen: openVrmsGroup, eventName: vrmsEventName, nowTag: vrmsNowTag }
@@ -1369,7 +1366,7 @@ export default function App() {
         <BottomSheetModalProvider>
           {/* Signed in, every screen takes its own insets (the tab bar runs under the phone's
               navigation bar, repairs' screens pad themselves), so the root pads only before that */}
-          <SafeAreaView style={styles.safeArea} edges={user && startupStatus !== "loading" && startupStatus !== "error" && !showSplash ? [] : undefined}>
+          <SafeAreaView style={styles.safeArea} edges={user && startupStatus !== "loading" && startupStatus !== "error" ? [] : undefined}>
             {renderContent()}
           </SafeAreaView>
           <ShellToaster />

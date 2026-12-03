@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react-native";
+import { CheckCheck, CheckCircle2, ChevronDown, Inbox as InboxIcon, Play, TriangleAlert, WifiOff } from "lucide-react-native";
 import { toast } from "sonner-native";
 import { SystemTag } from "../components/SystemTag";
-import { workOrderStatusTextColor } from "./workOrderStatusColors";
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { maintenanceLook, repairLook, type EventLook } from "./inboxLook";
+import { EmptyState, Plate, SkeletonRows } from "../vrms/ui/primitives";
+import { radius, ui } from "../vrms/ui/tokens";
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { acknowledgeFuelAnomaly, getFuelAnomalyApprovals, type FuelAnomalyApproval, type MaintenanceNotification } from "../services/NotificationService";
 import { getPendingCriticalFuelApprovals, shouldShowFuelAnomalyApprovalPanel } from "../services/fuelAnomalyApprovalVisibility";
 import {
@@ -30,7 +32,7 @@ const labels = {
   GENERAL: "Notification",
 };
 
-export function NotificationsScreen({ notifications, loading, error, onRefresh, onOpen, onLoadingChange, accessRole, unreadCount = 0, totalCount = notifications.length, hasMore = false, loadingMore = false, onLoadMore, onMarkAllRead, showVmms = true, vrms }: {
+export function NotificationsScreen({ notifications, loading, error, onRefresh, onOpen, onLoadingChange, accessRole, unreadCount = 0, hasMore = false, loadingMore = false, onLoadMore, onMarkAllRead, showVmms = true, offline = false, plates = {}, vrms }: {
   notifications: MaintenanceNotification[];
   loading: boolean;
   error: string | null;
@@ -39,13 +41,15 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
   onLoadingChange?: (loading: boolean) => void;
   accessRole: "chiefMechanic" | "mechanic";
   unreadCount?: number;
-  totalCount?: number;
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadMore?: () => void | Promise<void>;
   onMarkAllRead?: () => void | Promise<void>;
   /** VRMS spec 0035, AC-3: VMMS's own panels only for a VMMS person. */
   showVmms?: boolean;
+  offline?: boolean;
+  /** Plates by work order id: VMMS's notifications carry none. */
+  plates?: Record<string, string>;
   /** VRMS spec 0035 child 0002, AC-31 and AC-32: VRMS's grouped inbox merged in by time. */
   vrms?: {
     inbox: VrmsGroupedInbox;
@@ -92,13 +96,17 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
 
   // AC-32: both systems' read all, then "All marked as read" with Undo for the VRMS items
   const markAllRead = async () => {
+    if (offline) {
+      toast("Marking as read needs a connection");
+      return;
+    }
     try {
       const ids = vrms ? await vrms.inbox.markAllRead() : [];
       await onMarkAllRead?.();
       setStickyNew(new Set());
       toast("All marked as read", ids.length && vrms ? { action: { label: "Undo", onClick: () => void vrms.inbox.undo(ids) } } : undefined);
     } catch {
-      toast("Couldn't mark all as read", { description: "Mark all as read needs a connection." });
+      toast("Couldn't mark all as read. Try again.");
     }
   };
 
@@ -161,10 +169,22 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
     onLoadingChange?.(loading);
     return () => onLoadingChange?.(false);
   }, [loading, onLoadingChange]);
-  const time = (iso: string) => {
+  // A day section already names the day, so its rows show the time; New mixes days
+  const time = (iso: string, inNew: boolean) => {
     const at = new Date(iso);
     const today = new Date().toDateString() === at.toDateString();
-    return today ? at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : at.toLocaleDateString([], { day: "numeric", month: "short" });
+    return !inNew || today ? at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : at.toLocaleDateString([], { day: "numeric", month: "short" });
+  };
+
+  // Older rows load as the list nears its end
+  const viewport = useRef(0);
+  const nearEnd = (offset: number, content: number) => {
+    if (!merged.hasMore || loadingMore || offline || !viewport.current || !merged.rows.length) return;
+    if (offset + viewport.current >= content - 320) void onLoadMore?.();
+  };
+  const onScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    viewport.current = nativeEvent.layoutMeasurement.height;
+    nearEnd(nativeEvent.contentOffset.y, nativeEvent.contentSize.height);
   };
 
   // I1c with U2: one row per ticket (VRMS) or per item (VMMS); unread rows get the navy badge
@@ -172,87 +192,114 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
     const unread = row.unread;
     if (row.system === "VMMS") {
       const item = row.item;
+      const scheduleId = item.actionTarget?.type === "MAINTENANCE_SCHEDULE" ? item.actionTarget.id : item.scheduleId;
+      const plate = scheduleId ? plates[scheduleId] : undefined;
       return (
-        <TouchableOpacity
-          style={styles.item}
+        <Pressable
+          style={({ pressed }) => [styles.item, pressed && styles.pressed]}
           accessibilityRole="button"
-          accessibilityLabel={`${unread ? "Unread" : "Read"}. ${item.kind === "CRITICAL_ESCALATION" ? "Critical alert. " : ""}${labels[item.kind]}. ${item.message}${item.scheduleId ? ". Open work order." : ""}`}
+          accessibilityLabel={`${unread ? "Unread" : "Read"}. ${item.kind === "CRITICAL_ESCALATION" ? "Critical alert. " : ""}${plate ? `${plate}. ` : ""}${labels[item.kind]}. ${item.message}${item.scheduleId ? ". Open work order." : ""}`}
           onPress={() => onOpen(item)}
         >
-          <UnreadDot unread={unread} />
+          <EventIcon look={maintenanceLook(item.kind)} unread={unread} />
           <View style={styles.flex}>
             <View style={styles.titleLine}>
-              <Text numberOfLines={1} style={[styles.event, unread && styles.eventUnread, !inNew && styles.muted, item.kind === "CRITICAL_ESCALATION" && styles.criticalLabel]}>
+              {plate ? <Plate plate={plate} /> : null}
+              <Text numberOfLines={1} style={[styles.event, unread && styles.eventUnread, item.kind === "CRITICAL_ESCALATION" && styles.criticalLabel]}>
                 {labels[item.kind]}
               </Text>
-              <Text style={styles.when}>{time(item.createdAt)}</Text>
+              <Text style={styles.when}>{time(item.createdAt, inNew)}</Text>
             </View>
-            <Text numberOfLines={2} style={[styles.line, !inNew && styles.muted]}>{item.message}</Text>
+            <Text numberOfLines={2} style={[styles.line, unread && styles.lineUnread]}>{item.message}</Text>
             <SystemTag system="VMMS" />
           </View>
-        </TouchableOpacity>
+        </Pressable>
       );
     }
     const group = row.group;
     const latest = group.latest;
     const earlier = group.itemCount - 1;
     const open = openGroups[group.key];
-    const earlierItems = Array.isArray(open) ? open.filter((entry) => entry.id !== latest.id) : group.items.slice(1);
+    const earlierItems = Array.isArray(open) ? open.filter((entry) => entry.id !== latest.id) : group.items.filter((entry) => entry.id !== latest.id);
     const tag = group.ticket && vrms?.nowTag ? vrms.nowTag(group.ticket.id, latest) : null;
     const name = vrms ? vrms.eventName(latest.type, latest.title) : latest.title;
+    const earlierText = earlier === 1 ? "1 earlier update" : `${earlier} earlier updates`;
     return (
       <View>
-        <TouchableOpacity
-          style={styles.item}
+        <Pressable
+          style={({ pressed }) => [styles.item, pressed && styles.pressed]}
           accessibilityRole="button"
           accessibilityLabel={`${unread ? "Unread" : "Read"}. Repairs. ${group.ticket?.plate ?? ""} ${name}. ${latest.message}`}
           onPress={() => vrms?.onOpen(group)}
         >
-          <UnreadDot unread={unread} />
+          <EventIcon look={repairLook(latest.type)} unread={unread} />
           <View style={styles.flex}>
             <View style={styles.titleLine}>
-              {group.ticket?.plate ? <Text style={styles.plate}>{group.ticket.plate}</Text> : null}
-              <Text numberOfLines={1} style={[styles.event, unread && styles.eventUnread, !inNew && styles.muted, styles.flex]}>{name}</Text>
-              <Text style={styles.when}>{time(latest.createdAt)}</Text>
+              {group.ticket?.plate ? <Plate plate={group.ticket.plate} /> : null}
+              <Text numberOfLines={1} style={[styles.event, unread && styles.eventUnread]}>{name}</Text>
+              <Text style={styles.when}>{time(latest.createdAt, inNew)}</Text>
             </View>
-            <Text numberOfLines={open ? undefined : 2} style={[styles.line, !inNew && styles.muted]}>{latest.message}</Text>
-            <SystemTag system="VRMS" extra={tag ?? undefined} />
+            <Text numberOfLines={open ? undefined : 2} style={[styles.line, unread && styles.lineUnread]}>{latest.message}</Text>
+            {tag ? <NowTag text={tag} /> : null}
+            <View style={earlier > 0 && styles.besideChevron}>
+              <SystemTag system="VRMS" extra={earlier > 0 ? earlierText : undefined} />
+            </View>
           </View>
-        </TouchableOpacity>
-        {earlier > 0 ? (
-          <TouchableOpacity accessibilityRole="button" style={styles.fold} onPress={() => void toggleGroup(group)}>
-            {open ? <ChevronDown size={16} color="#475569" /> : <ChevronRight size={16} color="#475569" />}
-            <Text style={styles.foldText}>{earlier === 1 ? "1 earlier update" : `${earlier} earlier updates`}</Text>
-          </TouchableOpacity>
-        ) : null}
-        {open
-          ? earlierItems.map((entry) => (
-              <View key={entry.id} style={styles.earlier}>
-                {/* Folded open: each earlier update in full */}
-                <Text style={styles.earlierText}>
-                  <Text style={styles.earlierEvent}>{vrms ? vrms.eventName(entry.type, entry.title) : entry.title}</Text>
-                  {"  "}
-                  {entry.message}
+        </Pressable>
+        {open ? (
+          <View style={styles.earlierPanel}>
+            {earlierItems.map((entry) => (
+              <Pressable
+                key={entry.id}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.earlier, pressed && styles.earlierPressed]}
+                onPress={() => vrms?.onOpen(group)}
+              >
+                <Text style={[styles.earlierEvent, !entry.isRead && styles.eventUnread]}>{vrms ? vrms.eventName(entry.type, entry.title) : entry.title}</Text>
+                <Text numberOfLines={2} style={styles.line}>{entry.message}</Text>
+                <Text style={styles.earlierWhen}>
+                  {new Date(entry.createdAt).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                 </Text>
-                <Text style={styles.when}>{time(entry.createdAt)}</Text>
-              </View>
-            ))
-          : null}
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        {earlier > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: Boolean(open) }}
+            accessibilityLabel={open ? "Hide earlier updates" : `Show ${earlierText}`}
+            style={({ pressed }) => [open ? styles.chevronOpen : styles.chevron, pressed && styles.pressed]}
+            onPress={() => void toggleGroup(group)}
+          >
+            <View style={open ? styles.flipped : undefined}>
+              <ChevronDown size={20} color={ui.body} />
+            </View>
+          </Pressable>
+        ) : null}
       </View>
     );
   };
 
+  const anyLoading = loading || Boolean(vrms?.inbox.loading);
+  const anyError = Boolean(error || vrms?.inbox.error);
+  const markAll = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Mark all notifications as read"
+      onPress={() => void markAllRead()}
+      hitSlop={6}
+      style={[styles.markAll, offline && styles.dimmed]}
+    >
+      <CheckCheck size={17} color={ui.navy} strokeWidth={2} />
+      <Text style={styles.markAllText}>Mark all as read</Text>
+    </Pressable>
+  );
+
   return (
-    <ScrollView testID="notifications-scroll-view" contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={pullRefreshing} onRefresh={() => { void handlePullRefresh().catch(() => undefined); }} colors={["#1a1f6e", "#d4a93f"]} tintColor="#1a1f6e" progressBackgroundColor="#ffffff" />}>
-      <View style={styles.inboxActions}>
-        <Text style={styles.inboxCount}>{unreadCount} unread · {totalCount} total</Text>
-        {/* Unread items on pages not loaded yet: Mark all sits here when New is empty */}
-        {unreadCount > 0 && sections[0]?.kind !== "new" ? (
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Mark all notifications as read" onPress={() => void markAllRead()}>
-            <Text style={styles.markAll}>Mark all as read</Text>
-          </TouchableOpacity>
-        ) : null}
-      </View>
+    <ScrollView testID="notifications-scroll-view" scrollEventThrottle={100} onScroll={onScroll} onLayout={(event: LayoutChangeEvent) => { viewport.current = event.nativeEvent.layout.height; }} onContentSizeChange={(_width, height) => nearEnd(0, height)} contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={pullRefreshing} onRefresh={() => { void handlePullRefresh().catch(() => undefined); }} colors={["#1a1f6e", "#d4a93f"]} tintColor="#1a1f6e" progressBackgroundColor="#ffffff" />}>
+      {/* Unread items on pages not loaded yet: Mark all sits here when New is empty */}
+      {unreadCount > 0 && sections[0]?.kind !== "new" ? <View style={styles.sectionHead}>{markAll}</View> : null}
       {showFuel ? (
         <View style={styles.approvalSection}>
           <Text style={styles.sectionTitle}>Critical Fuel Anomalies</Text>
@@ -273,25 +320,26 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
           ))}
         </View>
       ) : null}
-      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      {vrms?.inbox.error ? (
-        <View style={styles.retryLine}>
-          <Text accessibilityRole="alert" style={[styles.error, styles.flex]}>{vrms.inbox.error}</Text>
-          <TouchableOpacity accessibilityRole="button" onPress={() => void vrms.inbox.refresh()}>
-            <Text style={styles.retryText}>Retry</Text>
-          </TouchableOpacity>
-        </View>
+      {/* One system failing keeps the other's rows; offline, the pill in the title says enough */}
+      {error && !offline ? <LoadError text="Maintenance updates didn't load" onRetry={() => void onRefresh()} /> : null}
+      {vrms?.inbox.error && !offline ? <LoadError text="Repairs updates didn't load" onRetry={() => void vrms.inbox.refresh()} /> : null}
+      {!merged.rows.length && anyLoading ? <SkeletonRows count={5} /> : null}
+      {!merged.rows.length && !anyLoading && offline ? (
+        <EmptyState icon={WifiOff} title="You're offline" body="Your updates show up here when you're back." />
       ) : null}
-      {!loading && !vrms?.inbox.loading && !error && !vrms?.inbox.error && !merged.rows.length ? <Text style={styles.empty}>No notifications yet.</Text> : null}
+      {!merged.rows.length && !anyLoading && !offline && !anyError && unreadCount === 0 ? (
+        <EmptyState
+          icon={InboxIcon}
+          title="Nothing new"
+          body={!vrms ? "Updates on your maintenance show up here." : showVmms ? "Updates on your repairs and maintenance show up here." : "Updates on your repairs show up here."}
+        />
+      ) : null}
       {sections.map((section) => (
-        <View key={section.kind === "new" ? "new" : section.title} style={styles.section}>
+        <View key={section.kind === "new" ? "new" : section.title}>
           <View style={styles.sectionHead}>
-            <Text style={styles.sectionLabel}>{section.title}</Text>
-            {section.kind === "new" && unreadCount > 0 ? (
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Mark all notifications as read" onPress={() => void markAllRead()}>
-                <Text style={styles.markAll}>Mark all as read</Text>
-              </TouchableOpacity>
-            ) : null}
+            <Text accessibilityRole="header" style={styles.sectionLabel}>{section.title}</Text>
+            {section.kind === "new" ? <Text style={styles.sectionCount}>{section.rows.length}</Text> : null}
+            {section.kind === "new" && unreadCount > 0 ? markAll : null}
           </View>
           <View style={styles.list}>
             {section.rows.map((row, index) => (
@@ -303,73 +351,92 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
           </View>
         </View>
       ))}
+      {/* One fixed height: a load that fails must not resize the list and start another */}
       {merged.hasMore && onLoadMore ? (
-        <TouchableOpacity
-          accessibilityRole="button"
-          onPress={() => void onLoadMore()}
-          disabled={loadingMore}
-          style={[styles.loadMoreButton, loadingMore && styles.disabledButton]}
-        >
-          <Text style={styles.loadMoreButtonText}>
-            {loadingMore ? "Loading older notifications..." : "Load older notifications"}
-          </Text>
-        </TouchableOpacity>
+        <Pressable accessibilityRole="button" accessibilityLabel="Load older notifications" onPress={() => void onLoadMore()} disabled={loadingMore} style={styles.older}>
+          {loadingMore ? <ActivityIndicator color={ui.navy} /> : <Text style={styles.markAllText}>Load older</Text>}
+        </Pressable>
       ) : null}
-      {!merged.hasMore && merged.rows.length > 0 ? <Text style={styles.end}>No older notifications</Text> : null}
     </ScrollView>
   );
 }
 
-/** Unread: one small navy dot beside a bold title; read rows keep the space so titles line up. */
-function UnreadDot({ unread }: { unread: boolean }) {
-  return <View style={[styles.dot, unread && styles.dotOn]} accessibilityElementsHidden importantForAccessibility="no" />;
+/** The event's tinted icon; unread rows carry a navy badge on its corner (U2, AC-31). */
+function EventIcon({ look, unread }: { look: EventLook; unread: boolean }) {
+  const Icon = look.icon;
+  return (
+    <View style={[styles.icon, { backgroundColor: look.bg }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Icon size={20} color={look.color} strokeWidth={2} />
+      {unread ? <View style={styles.badge} /> : null}
+    </View>
+  );
+}
+
+/** What is true now, when the ticket moved on after its newest update. */
+function NowTag({ text }: { text: string }) {
+  const moved = text.startsWith("Now ");
+  const Icon = moved ? Play : CheckCircle2;
+  const color = moved ? ui.navy : ui.body;
+  return (
+    <View style={[styles.nowTag, { backgroundColor: moved ? ui.navyTint : ui.soft }]}>
+      <Icon size={12} color={color} strokeWidth={2.2} />
+      <Text style={[styles.nowTagText, { color }]}>{text}</Text>
+    </View>
+  );
+}
+
+function LoadError({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
+    <View style={styles.loadError}>
+      <TriangleAlert size={17} color={ui.lateFg} strokeWidth={2} />
+      <Text accessibilityRole="alert" style={styles.loadErrorText}>{text}</Text>
+      <Pressable accessibilityRole="button" onPress={onRetry} style={styles.retry}>
+        <Text style={styles.retryText}>Retry</Text>
+      </Pressable>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
-  section: { gap: 8 },
-  sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 4 },
-  sectionLabel: { fontSize: 13, fontWeight: "700", color: "#475569", textTransform: "uppercase", letterSpacing: 0.4 },
-  markAll: { fontSize: 14, fontWeight: "700", color: "#1a1f6e" },
-  list: { backgroundColor: "#fff", borderRadius: 14, overflow: "hidden" },
-  divider: { height: 1, backgroundColor: "#eef0f5", marginLeft: 30 },
-  item: { flexDirection: "row", gap: 8, paddingHorizontal: 14, paddingVertical: 12, minHeight: 60 },
-  dot: { width: 8, height: 8, borderRadius: 999, marginTop: 7 },
-  dotOn: { backgroundColor: "#1a1f6e" },
+  container: { paddingBottom: 24, flexGrow: 1 },
+  sectionHead: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingLeft: 20, paddingRight: 12, marginTop: 6 },
+  sectionLabel: { fontSize: 15, fontWeight: "600", color: ui.ink },
+  sectionCount: { fontSize: 13, color: ui.mutedStrong },
+  markAll: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36, paddingHorizontal: 8 },
+  markAllText: { fontSize: 14, fontWeight: "600", color: ui.navy },
+  dimmed: { opacity: 0.4 },
+  list: { marginHorizontal: 16, backgroundColor: ui.card, borderRadius: radius.card, overflow: "hidden" },
+  divider: { height: 1, backgroundColor: ui.hairline, marginLeft: 68 },
+  item: { flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: 64 },
+  pressed: { backgroundColor: ui.softPress },
+  icon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  badge: { position: "absolute", top: -1, right: -1, width: 12, height: 12, borderRadius: 6, backgroundColor: ui.navy, borderWidth: 2, borderColor: ui.card },
   titleLine: { flexDirection: "row", alignItems: "center", gap: 8 },
-  plate: { fontSize: 15, fontWeight: "700", color: "#0f172a" },
-  event: { fontSize: 15, color: "#0f172a", fontWeight: "500", flexShrink: 1 },
-  eventUnread: { fontWeight: "700" },
-  muted: { color: "#64748b" },
-  when: { marginLeft: "auto", fontSize: 12, color: "#64748b" },
-  line: { fontSize: 14, color: "#334155", marginTop: 2 },
-  fold: { flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 30, paddingBottom: 10, minHeight: 32 },
-  foldText: { fontSize: 13, color: "#475569", fontWeight: "600" },
-  earlier: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingLeft: 30, paddingRight: 14, paddingBottom: 10 },
-  earlierText: { flex: 1, fontSize: 14, lineHeight: 20, color: "#334155" },
-  earlierEvent: { fontWeight: "600", color: "#0f172a" },
-  retryLine: { flexDirection: "row", alignItems: "center", gap: 12 },
-  retryText: { color: "#1a1f6e", fontWeight: "700" },
-  end: { color: "#94a3b8", textAlign: "center", fontSize: 13, paddingVertical: 8 },
-  empty: { color: "#64748b", textAlign: "center", marginTop: 24 },
-  container: { padding: 20, gap: 12, flexGrow: 1 },
-  inboxActions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
-  inboxCount: { color: "#555", fontSize: 13 },
-  markAllButton: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: "#1a1f6e" },
-  markAllButtonText: { color: "#fff", fontWeight: "700" },
-  loadMoreButton: { alignItems: "center", paddingVertical: 12, borderRadius: 8, borderWidth: 1, borderColor: "#1a1f6e" },
-  loadMoreButtonText: { color: "#1a1f6e", fontWeight: "700" },
-  card: { padding: 16, borderRadius: 12, backgroundColor: "#fff", borderWidth: 1, borderColor: "#dedede" },
-  vrmsCard: { backgroundColor: "#f8fafc", borderColor: "#94a3b8" },
-  systemTag: { fontSize: 11, fontWeight: "700", color: "#475569", letterSpacing: 0.5 },
-
-  row: { flexDirection: "row", justifyContent: "space-between", marginBottom: 8 },
-  label: { fontWeight: "700", color: workOrderStatusTextColor },
+  event: { flex: 1, fontSize: 14, color: ui.body, fontWeight: "500" },
+  eventUnread: { fontWeight: "700", color: ui.ink },
+  when: { fontSize: 13, color: ui.mutedStrong },
+  line: { fontSize: 14, lineHeight: 20, color: ui.mutedStrong, marginTop: 2 },
+  lineUnread: { color: "#1e293b" },
+  besideChevron: { paddingRight: 40 },
+  nowTag: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, minHeight: 22, paddingHorizontal: 8, borderRadius: radius.pill, marginTop: 6 },
+  nowTagText: { fontSize: 12, fontWeight: "600" },
+  chevron: { position: "absolute", right: 6, bottom: 0, width: 48, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  chevronOpen: { height: 44, alignItems: "center", justifyContent: "center", backgroundColor: "#f7f8fc" },
+  flipped: { transform: [{ rotate: "180deg" }] },
+  earlierPanel: { backgroundColor: "#f7f8fc", borderTopWidth: 1, borderTopColor: ui.hairline, paddingVertical: 4 },
+  earlier: { paddingVertical: 10, paddingLeft: 68, paddingRight: 16 },
+  earlierPressed: { backgroundColor: ui.soft },
+  earlierEvent: { fontSize: 14, fontWeight: "600", color: ui.inkSoft },
+  earlierWhen: { fontSize: 13, color: ui.mutedStrong, marginTop: 2 },
+  loadError: { flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 16, marginTop: 8, paddingLeft: 14, paddingRight: 8, borderRadius: radius.field, borderWidth: 1, borderColor: "#f1c4bf", backgroundColor: ui.card },
+  loadErrorText: { flex: 1, fontSize: 14, color: "#7f1d1d" },
+  retry: { minHeight: 48, minWidth: 48, alignItems: "center", justifyContent: "center" },
+  retryText: { fontSize: 15, fontWeight: "600", color: ui.navy },
+  older: { height: 48, alignItems: "center", justifyContent: "center", marginTop: 8 },
   criticalLabel: { color: "#991b1b" },
-  message: { color: "#292929", lineHeight: 22 },
-  date: { color: "#666", fontSize: 12, marginTop: 10 },
   error: { color: "#a32121" },
-  approvalSection: { gap: 10, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: "#e2b552", backgroundColor: "#fffaf0" },
+  approvalSection: { marginHorizontal: 16, marginTop: 8, gap: 10, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: "#e2b552", backgroundColor: "#fffaf0" },
   sectionTitle: { color: "#1a1f6e", fontSize: 17, fontWeight: "700" },
   sectionDescription: { color: "#555", lineHeight: 20 },
   emptyApproval: { color: "#555", fontSize: 13 },

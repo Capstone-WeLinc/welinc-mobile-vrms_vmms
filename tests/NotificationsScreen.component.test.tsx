@@ -68,20 +68,56 @@ test("supports mark-all-read and loading an older inbox page", async () => {
     <NotificationsScreen
       {...props("mechanic")}
       unreadCount={4}
-      totalCount={48}
       hasMore
       onMarkAllRead={onMarkAllRead}
       onLoadMore={onLoadMore}
     />,
   );
 
-  expect(view.getByText("4 unread · 48 total")).toBeTruthy();
   await fireEvent.press(view.getByRole("button", { name: "Mark all notifications as read" }));
   await fireEvent.press(view.getByRole("button", { name: "Load older notifications" }));
   await waitFor(() => {
     expect(onMarkAllRead).toHaveBeenCalledTimes(1);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
+});
+
+const overdue = {
+  id: "n1",
+  scheduleId: "s1",
+  kind: "OVERDUE" as const,
+  message: "Oil change is overdue.",
+  title: "Overdue",
+  createdAt: "2026-12-01T08:00:00.000Z",
+  readAt: null,
+  source: "maintenance" as const,
+  category: "MAINTENANCE" as const,
+  actionTarget: null,
+};
+
+test("a Maintenance row shows its vehicle's plate, and older rows load near the end of the list", async () => {
+  const onLoadMore = jest.fn();
+  const view = await render(
+    <NotificationsScreen {...props("mechanic")} notifications={[overdue]} plates={{ s1: "NCX 3359" }} hasMore onLoadMore={onLoadMore} />,
+  );
+  expect(view.getByText("NCX 3359")).toBeTruthy();
+
+  const scrollTo = (y: number) =>
+    fireEvent.scroll(view.getByTestId("notifications-scroll-view"), {
+      nativeEvent: { contentOffset: { y, x: 0 }, contentSize: { height: 3000, width: 390 }, layoutMeasurement: { height: 700, width: 390 } },
+    });
+  await scrollTo(100);
+  expect(onLoadMore).not.toHaveBeenCalled();
+  await scrollTo(2100);
+  expect(onLoadMore).toHaveBeenCalledTimes(1);
+});
+
+test("an empty Inbox shows skeleton rows while loading, then says nothing is new", async () => {
+  const view = await render(<NotificationsScreen {...props("mechanic")} loading />);
+  expect(view.getByLabelText("Loading")).toBeTruthy();
+  expect(view.queryByText("Nothing new")).toBeNull();
+  await view.rerender(<NotificationsScreen {...props("mechanic")} />);
+  expect(view.getByText("Nothing new")).toBeTruthy();
 });
 
 test("hides the approval panel when the role changes from Chief Mechanic to Mechanic", async () => {
