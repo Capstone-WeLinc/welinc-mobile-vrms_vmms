@@ -14,7 +14,6 @@ export type RepairsStackParamList = {
   SendFlow: { ticketId: string };
   EditSteps: { ticketId: string; issueId: string };
   Search: undefined;
-  PhotoViewer: { ticketId: string; photoId: string };
   // Full screen forms: every place someone types (AC-5). Pushed over the ticket or the list.
   ReturnForm: { ticketId: string };
   VerifyCloseForm: { ticketId: string };
@@ -34,4 +33,4 @@ export type RepairsScreenProps<Name extends keyof RepairsStackParamList> = Nativ
 export const FORM_ROUTES = ['ReturnForm', 'VerifyCloseForm', 'RejectTransferForm', 'TransferForm', 'SuggestFixForm', 'AiRatingForm'] as const satisfies readonly (keyof RepairsStackParamList)[];
 
 /** Screens that cover the tab bar and the working on bar (AC-10, AC-13). */
-export const FULL_SCREEN_ROUTES: (keyof RepairsStackParamList)[] = ['Ticket', 'Review', 'SendFlow', 'EditSteps', 'Search', 'PhotoViewer', ...FORM_ROUTES];
+export const FULL_SCREEN_ROUTES: (keyof RepairsStackParamList)[] = ['Ticket', 'Review', 'SendFlow', 'EditSteps', 'Search', ...FORM_ROUTES];
