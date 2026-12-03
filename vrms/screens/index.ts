@@ -38,3 +38,4 @@ export { FORM_ROUTES, FULL_SCREEN_ROUTES, type RepairsStackParamList, type BackL
 export { useVrmsInboxGrouped, vrmsNowTag } from '../hooks/useVrmsInboxGrouped';
 export { vrmsEventName } from '../logic/inboxGroups';
 export { useVrmsToday } from '../hooks/useVrmsToday';
+export { clearVrmsPreferences, useVrmsPreferences } from '../hooks/useVrmsPreferences';
