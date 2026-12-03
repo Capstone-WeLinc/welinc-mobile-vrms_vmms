@@ -285,6 +285,24 @@ export async function saveDetail(
   ticketsChanged();
 }
 
+/** Changes one cached ticket's JSON in place (its flags, detail mark and times stay). */
+export async function patchCachedTicket<T extends TicketView | TicketDetail>(
+  ownerUserId: string,
+  id: string,
+  change: (ticket: T) => T,
+): Promise<void> {
+  const database = await vrmsDb();
+  const row = await database.getFirstAsync<{ json: string }>(
+    'SELECT json FROM vrms_tickets WHERE id = ? AND owner_user_id = ?',
+    id,
+    ownerUserId,
+  );
+  if (!row) return;
+  const next = change(JSON.parse(row.json) as T);
+  await database.runAsync('UPDATE vrms_tickets SET json = ? WHERE id = ? AND owner_user_id = ?', JSON.stringify(next), id, ownerUserId);
+  ticketsChanged();
+}
+
 /** The cached copy of one ticket: the detail when fetched before, else the list copy. */
 export async function readTicket(
   ownerUserId: string,

@@ -42,9 +42,11 @@ export const liveApi: ReplayApi = {
     return data;
   },
   async tick(ticketId, step) {
-    await vrmsApi.patch(`/vrms/repairs/${ticketId}/issues/${step.issueId}/steps/${step.stepId}`, {
-      checked: step.checked,
-    });
+    const { data } = await vrmsApi.patch<{ checkedAt: string | null }>(
+      `/vrms/repairs/${ticketId}/issues/${step.issueId}/steps/${step.stepId}`,
+      { checked: step.checked },
+    );
+    return { checkedAt: data?.checkedAt ?? null };
   },
   async uploadPhoto(ticketId, filePath, photo) {
     const form = new FormData();

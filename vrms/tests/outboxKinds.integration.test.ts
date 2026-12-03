@@ -62,6 +62,7 @@ function fakeStore(rows: OutboxRow[]) {
     saveDetail: async (_owner, detail) => {
       saved.push(detail);
     },
+    applyStep: async () => undefined,
   };
   return { store, saved };
 }
