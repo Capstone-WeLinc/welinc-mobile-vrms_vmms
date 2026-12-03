@@ -119,7 +119,7 @@ export function FormScreen({
 }
 
 export function FormLabel({ text }: { text: string }) {
-  return <Text style={styles.label}>{text.toUpperCase()}</Text>;
+  return <Text style={styles.label}>{text}</Text>;
 }
 
 export function FormError({ text }: { text: string | null | undefined }) {
@@ -141,7 +141,7 @@ export function FormText({ value, onChange, max, error, minHeight = 140, ...rest
       <View style={styles.under}>
         <FormError text={error} />
         <Text style={[type.cap, { marginLeft: 'auto' }]}>
-          {value.trim().length}/{max}
+          {value.trim().length} / {max}
         </Text>
       </View>
     </View>
@@ -149,13 +149,13 @@ export function FormText({ value, onChange, max, error, minHeight = 140, ...rest
 }
 
 /** A one line number field with an optional ₱ or km beside it. */
-export function FormNumber({ label, value, onChange, error, prefix, suffix, decimal = false, autoFocus }: { label: string; value: string; onChange: (text: string) => void; error?: string; prefix?: string; suffix?: string; decimal?: boolean; autoFocus?: boolean }) {
+export function FormNumber({ label, value, onChange, error, prefix, suffix, placeholder, decimal = false, autoFocus }: { label: string; value: string; onChange: (text: string) => void; error?: string; prefix?: string; suffix?: string; placeholder?: string; decimal?: boolean; autoFocus?: boolean }) {
   return (
     <View style={{ gap: 6 }}>
       <FormLabel text={label} />
       <View style={[styles.field, error ? { borderColor: ui.lateFg } : null]}>
         {prefix ? <Text style={styles.affix}>{prefix}</Text> : null}
-        <TextInput value={value} onChangeText={onChange} autoFocus={autoFocus} keyboardType={decimal ? 'decimal-pad' : 'number-pad'} style={styles.fieldInput} accessibilityLabel={label} />
+        <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={ui.faint} autoFocus={autoFocus} keyboardType={decimal ? 'decimal-pad' : 'number-pad'} style={styles.fieldInput} accessibilityLabel={label} />
         {suffix ? <Text style={styles.affix}>{suffix}</Text> : null}
       </View>
       <FormError text={error} />
@@ -190,12 +190,12 @@ const styles = StyleSheet.create({
   stack: { paddingHorizontal: 16, paddingTop: 16, gap: 14 },
   guardRow: { flexDirection: 'row', gap: 10 },
   head: { gap: 6 },
-  label: { fontSize: 12, fontWeight: '700', letterSpacing: 0.3, color: ui.muted },
+  label: { fontSize: 14, fontWeight: '600', color: ui.ink },
   error: { fontSize: 14, color: ui.lateFg, fontWeight: '600', flexShrink: 1 },
-  input: { borderRadius: 14, borderWidth: 1, borderColor: 'transparent', backgroundColor: ui.card, padding: 14, fontSize: 16, lineHeight: 22, color: ui.ink, textAlignVertical: 'top' },
+  input: { borderRadius: 14, borderWidth: 1.5, borderColor: ui.trackerIdle, backgroundColor: ui.card, padding: 14, fontSize: 16, lineHeight: 22, color: ui.ink, textAlignVertical: 'top' },
   under: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  field: { flexDirection: 'row', alignItems: 'center', minHeight: TOUCH + 4, borderRadius: 14, backgroundColor: ui.card, borderWidth: 1, borderColor: 'transparent', paddingHorizontal: 14, gap: 6 },
-  fieldInput: { flex: 1, fontSize: 16, color: ui.ink, paddingVertical: 12 },
+  field: { flexDirection: 'row', alignItems: 'center', minHeight: TOUCH + 4, borderRadius: 14, backgroundColor: ui.card, borderWidth: 1.5, borderColor: ui.trackerIdle, paddingHorizontal: 14, gap: 6 },
+  fieldInput: { flex: 1, fontFamily: 'monospace', fontSize: 16, color: ui.ink, paddingVertical: 12 },
   affix: { fontSize: 15, color: ui.muted },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { minHeight: TOUCH - 4, paddingHorizontal: 14, borderRadius: 999, backgroundColor: ui.card, borderWidth: 1, borderColor: ui.trackerIdle, justifyContent: 'center' },

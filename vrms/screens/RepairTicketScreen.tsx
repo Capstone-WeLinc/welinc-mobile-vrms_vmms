@@ -35,8 +35,6 @@ export type TicketExtras = {
   renderIssueFooter?: (issue: TicketIssue, ticket: TicketDetail) => ReactNode;
   renderAboveTabs?: (ticket: TicketDetail) => ReactNode;
   suggestableIssues?: (ticket: TicketDetail) => number;
-  /** AC-26: the chief's review (After photos first, steps folded, decisions online only). */
-  review?: boolean;
   /** Takes a move before the screen does (Return and Verify and close open their sheets). */
   onMove?: (to: string, ticket: TicketDetail) => boolean;
   renderSheets?: (ticket: TicketDetail, reload: () => Promise<void>) => ReactNode;
@@ -94,6 +92,8 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   const sentBack = Boolean(ticket.lastRejection) && ticket.status === 'IN_PROGRESS';
   const mode = stepsMode(ticket);
   const moves = phoneMoves(ticket);
+  // The chief opened the full ticket: the same two decisions as the review
+  const deciding = ticket.status === 'FOR_VERIFICATION';
   const items = menuItems(ticket, extras.suggestableIssues?.(ticket) ?? 0, permissions);
   const queuedPhotoRows = [...state.waiting, ...state.refused].filter((row) => row.kind === 'ticket.photo');
 
@@ -204,7 +204,6 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             renderIssueFooter={extras.renderIssueFooter ? (issue) => extras.renderIssueFooter!(issue, ticket) : undefined}
             onOpenTicket={(id) => navigation.push('Ticket', { ticketId: id, from: 'Repairs' })}
             onRateComment={(diagnosisId, helpful, rating) => navigation.navigate('AiRatingForm', { diagnosisId, ...(helpful === null ? {} : { helpful }), ...(rating ? { rating } : {}) })}
-            review={extras.review ? { afterPhotos: photos.after.map((photo) => ({ id: photo.id, uri: photo.thumbnailUrl ?? photo.url })) } : undefined}
           />
         ) : null}
         {tab === 'photos' ? <PhotosTab userId={userId} ticket={ticket} photos={photos} queueRows={queuedPhotoRows} offline={offline} addSheet={addSheet} /> : null}
@@ -214,7 +213,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
       {moves.length > 0 ? (
         <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
           {barError ? <Text style={styles.barError}>{barError}</Text> : null}
-          {extras.review && offline ? <Text style={styles.barNote}>Decisions need a connection</Text> : null}
+          {deciding && offline ? <Text style={styles.barNote}>Decisions need a connection</Text> : null}
           {moves.map((move) => {
             const blocked = effectiveBlock(move, state.waiting);
             if (blocked === 'beforePhoto' && photos.canAdd) return null;
@@ -237,8 +236,8 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               if (reason === 'beforePhoto' && photos.canAdd) {
                 return <Button key={move.to} label="Take a Before photo" icon={Camera} style={{ flex: 1 }} onPress={() => void photos.add('camera')} />;
               }
-              const blocked = Boolean(reason) || Boolean(state.waitingMoveTo) || state.moving || (Boolean(extras.review) && offline);
-              const label = extras.review
+              const blocked = Boolean(reason) || Boolean(state.waitingMoveTo) || state.moving || (deciding && offline);
+              const label = deciding
                 ? move.to === 'CLOSED'
                   ? 'Verify and close'
                   : 'Return'
@@ -249,7 +248,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                 <Button
                   key={move.to}
                   label={label}
-                  tone={extras.review && move.to === 'IN_PROGRESS' ? 'soft' : 'navy'}
+                  tone={deciding && move.to === 'IN_PROGRESS' ? 'line' : 'navy'}
                   disabled={blocked}
                   style={{ flex: 1 }}
                   onPress={() => {

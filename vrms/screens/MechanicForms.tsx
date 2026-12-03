@@ -7,6 +7,7 @@ import { isOfflineError, vrmsApi, vrmsErrorMessage } from '../api/client';
 import { rateDiagnosis } from '../api/ticketReads';
 import { useTicket } from '../hooks/useTicket';
 import { NOTE_MAX, isOtherReason, personLoad, rankPeople, rememberPerson, transferBody, transferNoteError, type PickPerson } from '../logic/forms';
+import { initials } from '../logic/format';
 import { composerReason, suggestionDraft, SUGGESTION_MAX, SUGGESTION_MIN, type LocalSuggestions } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
 import { readCachedTickets, readMeta, writeMeta } from '../repositories/ticketCache';
@@ -136,11 +137,6 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
       ) : null}
     </FormScreen>
   );
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
 }
 
 /** AC-21: Suggest someone, type to search by name or email; likely people first. */

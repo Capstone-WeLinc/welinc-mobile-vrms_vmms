@@ -5,6 +5,8 @@ import { vrmsApi } from '../api/client';
 import { failureParts, rejectTransfer } from '../api/decisions';
 import { useTicket } from '../hooks/useTicket';
 import { closeFieldOf, decisionFailure } from '../logic/decisions';
+import { firstName } from '../logic/format';
+import { hoursText } from '../logic/myTickets';
 import { closeBody, closeErrors, closeFormDirty, closeShape, distanceLine, remarksError, returnBody, type CloseErrors, type CloseForm } from '../logic/forms';
 import type { RepairsScreenProps } from '../navigation';
 import { saveDetail } from '../repositories/ticketCache';
@@ -26,11 +28,18 @@ async function sendMove(ticketId: string, body: Record<string, unknown>): Promis
   return data;
 }
 
-/** Leaves the form and the review under it, back to where the chief opened the review from. */
+/** Leaves the form, and the review (with the full ticket opened from it), back to where it was opened. */
 function popPastReview(navigation: { getState: () => { index: number; routes: { name: string }[] }; pop: (count: number) => void; goBack: () => void }) {
   const { index, routes } = navigation.getState();
-  if (index >= 2 && routes[index - 1]?.name === 'Review') navigation.pop(2);
+  const review = routes.slice(0, index).findLastIndex((one) => one.name === 'Review');
+  if (review >= 1) navigation.pop(index - review + 1);
   else navigation.goBack();
+}
+
+/** "Pedro", or "the mechanics" when more than one worked on it. */
+function whoWorked(ticket: TicketDetail): string {
+  const [one, ...others] = ticket.mechanics;
+  return one && others.length === 0 ? firstName(one.name) : 'the mechanics';
 }
 
 function Loading({ title, error, onRetry, onCancel }: { title: string; error: string | null; onRetry: () => void; onCancel: () => void }) {
@@ -64,7 +73,7 @@ export function ReturnFormScreen({ navigation, route }: RepairsScreenProps<'Retu
       const detail = await sendMove(ticket.id, returnBody(remarks, ticket.updatedAt));
       await saveDetail(userId, detail).catch(() => undefined);
       haptic.success();
-      showToast(`${ticket.vehiclePlate} returned to the mechanic`);
+      showToast(`Returned to ${whoWorked(ticket)} with your note`);
       done(() => popPastReview(navigation));
     } catch (caught) {
       const parts = failureParts(caught);
@@ -78,8 +87,8 @@ export function ReturnFormScreen({ navigation, route }: RepairsScreenProps<'Retu
   };
 
   return (
-    <FormScreen title="Return" plate={ticket.vehiclePlate} hint="The mechanic sees your remarks on the ticket and fixes it." action={{ label: 'Return', onPress: () => void send(), disabled: busy }} onCancel={cancel} guard={guard}>
-      <FormLabel text="What needs another look" />
+    <FormScreen title={`Return to ${whoWorked(ticket)}`} plate={ticket.vehiclePlate} hint="It goes back to their To do with your note." action={{ label: 'Return', onPress: () => void send(), disabled: busy }} onCancel={cancel} guard={guard}>
+      <FormLabel text="What still needs doing" />
       <FormText value={remarks} onChange={setRemarks} max={REMARKS_MAX} error={tried ? error : null} autoFocus placeholder="The brake pedal still feels soft" accessibilityLabel="Remarks" />
       <FormError text={failure} />
     </FormScreen>
@@ -116,6 +125,11 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
   };
   const total = (Number(form.partsCost.replace(/,/g, '')) || 0) + (Number(form.laborCost.replace(/,/g, '')) || 0);
 
+  const worked = ticket.issues.reduce((sum, issue) => sum + (issue.hoursSpent ?? 0), 0);
+  const summary = [ticket.mechanics.map((one) => one.name).join(', '), `${ticket.issues.length} ${ticket.issues.length === 1 ? 'issue' : 'issues'}`, worked > 0 ? hoursText(worked) : '']
+    .filter(Boolean)
+    .join(' · ');
+
   const send = async () => {
     setTried(true);
     setFailure(null);
@@ -126,7 +140,7 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
       const detail = await sendMove(ticket.id, closeBody(form, shape, ticket.updatedAt));
       await saveDetail(userId, detail).catch(() => undefined);
       haptic.success();
-      showToast(`${ticket.vehiclePlate} verified and closed`);
+      showToast(`${ticket.vehiclePlate} closed. The mechanics get a note.`);
       done(() => popPastReview(navigation));
     } catch (caught) {
       const parts = failureParts(caught);
@@ -145,7 +159,7 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
   };
 
   return (
-    <FormScreen title="Verify and close" plate={ticket.vehiclePlate} action={{ label: 'Close ticket', onPress: () => void send(), disabled: busy || shape.costs === 'blocked' }} onCancel={cancel} guard={guard}>
+    <FormScreen title="Verify and close" plate={ticket.vehiclePlate} hint={summary} action={{ label: 'Close ticket', onPress: () => void send(), disabled: busy || shape.costs === 'blocked' }} onCancel={cancel} guard={guard}>
       {shape.showsOutcome ? (
         <>
           <FormLabel text="How did it end?" />
@@ -158,23 +172,40 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
           </View>
           {form.outcome === 'BEYOND_REPAIR' ? (
             <>
-              <FormLabel text="Why it can’t be repaired" />
-              <FormText value={form.beyondRepairReason} onChange={(text) => set({ beyondRepairReason: text })} max={REMARKS_MAX} minHeight={100} error={shown.beyondRepairReason} accessibilityLabel="Why it can't be repaired" />
-              <FormNumber label="Fixing it would cost (optional)" value={form.estimatedRepairCost} onChange={(text) => set({ estimatedRepairCost: text })} error={shown.estimatedRepairCost} prefix="₱" decimal />
+              <FormLabel text="Why can’t it be repaired?" />
+              <FormText value={form.beyondRepairReason} onChange={(text) => set({ beyondRepairReason: text })} max={REMARKS_MAX} minHeight={100} error={shown.beyondRepairReason} placeholder="What you found, and why fixing it isn’t worth it" accessibilityLabel="Why it can't be repaired" />
+              <FormNumber label="Fixing it would cost (optional)" value={form.estimatedRepairCost} onChange={(text) => set({ estimatedRepairCost: text })} error={shown.estimatedRepairCost} prefix="₱" placeholder="0.00" decimal />
+              <Text style={type.cap}>So VMMS can weigh it against retiring the truck.</Text>
             </>
           ) : null}
         </>
       ) : null}
       <FormNumber label="Closing odometer" value={form.closingOdometer} onChange={(text) => set({ closingOdometer: text })} error={shown.closingOdometer} suffix="km" autoFocus={!shape.showsOutcome} />
-      <Text style={type.cap}>{distanceLine(form.closingOdometer, opening) ?? `It came in at ${opening.toLocaleString('en-US')} km`}</Text>
+      <Text style={type.cap}>{distanceLine(form.closingOdometer, opening) ?? `It came in at ${opening.toLocaleString('en-US')} km`}. Read it after the road test.</Text>
       {shape.costs === 'edit' ? (
         <>
-          <FormNumber label="Parts" value={form.partsCost} onChange={(text) => set({ partsCost: text })} error={shown.partsCost} prefix="₱" decimal />
-          <FormNumber label="Labour" value={form.laborCost} onChange={(text) => set({ laborCost: text })} error={shown.laborCost} prefix="₱" decimal />
-          <Text style={[type.body, { fontWeight: '600' }]}>Total ₱{total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+          <Text style={styles.costHead}>Spent on this job</Text>
+          <View style={styles.costs}>
+            <View style={styles.cost}>
+              <FormNumber label="Parts" value={form.partsCost} onChange={(text) => set({ partsCost: text })} error={shown.partsCost} prefix="₱" placeholder="0.00" decimal />
+            </View>
+            <View style={styles.cost}>
+              <FormNumber label="Labour" value={form.laborCost} onChange={(text) => set({ laborCost: text })} error={shown.laborCost} prefix="₱" placeholder="0.00" decimal />
+            </View>
+          </View>
+          <View style={styles.total}>
+            <Text style={type.body}>Total</Text>
+            <Text style={styles.totalValue}>₱{total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+          </View>
+          <Text style={type.cap}>Costs are needed to close. The admin can split them into parts later.</Text>
         </>
       ) : null}
       {shape.costs === 'blocked' ? <FormError text="Costs are needed to close. Ask the Admin to add them." /> : null}
+      {shape.showsOutcome ? (
+        <Text style={type.cap}>
+          {form.outcome === 'REPAIRED' ? 'The mechanics get a note, and VMMS gets the truck back.' : 'VMMS is asked to retire the truck. It stays Under repair there until VMMS answers.'}
+        </Text>
+      ) : null}
       <FormError text={failure} />
     </FormScreen>
   );
@@ -183,6 +214,7 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
 export function RejectTransferFormScreen({ navigation, route }: RepairsScreenProps<'RejectTransferForm'>) {
   const { offline } = useVrmsSession();
   const { requestId, plate, requesterName } = route.params;
+  const who = requesterName ? firstName(requesterName) : 'the mechanic';
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -199,7 +231,7 @@ export function RejectTransferFormScreen({ navigation, route }: RepairsScreenPro
     try {
       await rejectTransfer(requestId, reason);
       haptic.success();
-      showToast('Transfer turned down');
+      showToast(`Kept with ${who}. They see your reason.`);
       done(() => navigation.goBack());
     } catch (caught) {
       const parts = failureParts(caught);
@@ -218,10 +250,10 @@ export function RejectTransferFormScreen({ navigation, route }: RepairsScreenPro
 
   return (
     <FormScreen
-      title="Turn down"
+      title={`Keep it with ${who}`}
       plate={plate}
-      hint={`${requesterName ?? 'The mechanic'} keeps the ticket and reads your reason.`}
-      action={{ label: 'Turn down', tone: 'danger', onPress: () => void send(), disabled: busy }}
+      hint={`${requesterName ? who : 'The mechanic'} sees your reason on the job.`}
+      action={{ label: 'Reject', tone: 'danger', onPress: () => void send(), disabled: busy }}
       onCancel={cancel}
       guard={guard}
     >
@@ -233,8 +265,13 @@ export function RejectTransferFormScreen({ navigation, route }: RepairsScreenPro
 }
 
 const styles = StyleSheet.create({
-  segment: { flexDirection: 'row', backgroundColor: ui.chip, borderRadius: 999, padding: 4, minHeight: TOUCH },
-  segmentButton: { flex: 1, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  costHead: { fontSize: 15, fontWeight: '600', color: ui.ink, marginTop: 8 },
+  costs: { flexDirection: 'row', gap: 10 },
+  cost: { flex: 1, minWidth: 0 },
+  total: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: TOUCH, paddingHorizontal: 14, borderRadius: 12, backgroundColor: ui.soft },
+  totalValue: { fontFamily: 'monospace', fontSize: 16, fontWeight: '700', color: ui.ink },
+  segment: { flexDirection: 'row', backgroundColor: ui.chip, borderRadius: 14, padding: 4, minHeight: TOUCH },
+  segmentButton: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   segmentOn: { backgroundColor: ui.card },
-  segmentText: { fontSize: 14, fontWeight: '600', color: ui.mutedStrong },
+  segmentText: { fontSize: 15, fontWeight: '600', color: ui.mutedStrong },
 });

@@ -95,11 +95,12 @@ export function IconWell({ icon: Icon, bg = ui.soft, color = ui.body }: { icon: 
   );
 }
 
-export function SectionHead({ title, count }: { title: string; count?: number }) {
+export function SectionHead({ title, count, note }: { title: string; count?: number; note?: string }) {
   return (
     <View style={styles.sectionHead} accessibilityRole="header">
       <Text style={type.h2}>{title}</Text>
       {count !== undefined ? <Text style={type.cap}>{count}</Text> : null}
+      {note ? <Text style={[type.cap, { marginLeft: 'auto' }]}>{note}</Text> : null}
     </View>
   );
 }
@@ -223,7 +224,8 @@ export function UnderlineTabs<T extends string>({
   current,
   onChange,
 }: {
-  tabs: { key: T; label: string; count?: number }[];
+  /** `badge`: the count as a navy pill, for work waiting on you. */
+  tabs: { key: T; label: string; count?: number | string; badge?: boolean }[];
   current: T;
   onChange: (key: T) => void;
 }) {
@@ -242,7 +244,7 @@ export function UnderlineTabs<T extends string>({
             <Text style={[styles.tabText, on && styles.tabTextOn]} maxFontSizeMultiplier={1.3}>
               {tab.label}
             </Text>
-            {tab.count ? <Text style={styles.tabCount}>{tab.count}</Text> : null}
+            {tab.count ? <Text style={tab.badge ? styles.tabBadge : styles.tabCount}>{tab.count}</Text> : null}
           </Pressable>
         );
       })}
@@ -401,5 +403,6 @@ export const styles = StyleSheet.create({
   tabOn: { borderBottomColor: ui.navy },
   tabText: { fontSize: 15, fontWeight: '500', color: ui.muted },
   tabTextOn: { color: ui.ink, fontWeight: '700' },
+  tabBadge: { minWidth: 20, lineHeight: 20, borderRadius: 10, paddingHorizontal: 6, textAlign: 'center', overflow: 'hidden', backgroundColor: ui.navy, color: '#ffffff', fontSize: 11, fontWeight: '700' },
   tabCount: { fontSize: 12, color: ui.mutedStrong },
 });

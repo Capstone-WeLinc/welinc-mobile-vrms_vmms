@@ -103,7 +103,7 @@ function photoWhen(iso: string, now: Date = new Date()): string {
   return `${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`;
 }
 
-function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { userId: string; ticketId: string; pages: Page[]; startKey: string | null; onClose: () => void }) {
+export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { userId: string; ticketId: string; pages: Page[]; startKey: string | null; onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const [frame, setFrame] = useState({ width: window.width, height: window.height });

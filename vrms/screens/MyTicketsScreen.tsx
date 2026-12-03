@@ -82,6 +82,7 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
   const tabs = home.tabs.map((key) => ({
     key,
     label: TAB_LABEL[key],
+    badge: key === 'toCheck',
     count:
       key === 'toCheck'
         ? toCheckCount

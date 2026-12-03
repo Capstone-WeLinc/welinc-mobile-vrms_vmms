@@ -8,5 +8,21 @@ import { RepairTicketScreen } from './RepairTicketScreen';
 export function MechanicTicketRoute(props: RepairsScreenProps<'Ticket'>) {
   const { offline, permissions } = useVrmsSession();
   const extras = useMechanicExtras(props.navigation, offline, permissions);
-  return <RepairTicketScreen {...props} extras={extras} />;
+  const { navigation, route } = props;
+  const { ticketId } = route.params;
+  return (
+    <RepairTicketScreen
+      {...props}
+      extras={{
+        ...extras,
+        onMove: (to, ticket) => {
+          // A chief can open the full ticket too: Return needs remarks and closing needs the odometer
+          if (to === 'CLOSED') navigation.navigate('VerifyCloseForm', { ticketId });
+          else if (to === 'IN_PROGRESS' && ticket.status === 'FOR_VERIFICATION') navigation.navigate('ReturnForm', { ticketId });
+          else return false;
+          return true;
+        },
+      }}
+    />
+  );
 }
