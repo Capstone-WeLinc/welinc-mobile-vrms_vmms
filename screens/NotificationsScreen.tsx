@@ -185,7 +185,7 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
               </Text>
               <Text style={styles.when}>{time(item.createdAt)}</Text>
             </View>
-            <Text numberOfLines={1} style={[styles.line, !inNew && styles.muted]}>{item.message}</Text>
+            <Text numberOfLines={2} style={[styles.line, !inNew && styles.muted]}>{item.message}</Text>
           </View>
         </TouchableOpacity>
       );
@@ -212,7 +212,7 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
               <Text numberOfLines={1} style={[styles.event, unread && styles.eventUnread, !inNew && styles.muted, styles.flex]}>{name}</Text>
               <Text style={styles.when}>{time(latest.createdAt)}</Text>
             </View>
-            <Text numberOfLines={1} style={[styles.line, !inNew && styles.muted]}>{latest.message}</Text>
+            <Text numberOfLines={open ? undefined : 2} style={[styles.line, !inNew && styles.muted]}>{latest.message}</Text>
             {tag ? <Text style={styles.nowTag}>{tag}</Text> : null}
           </View>
         </TouchableOpacity>
@@ -225,7 +225,12 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
         {open
           ? earlierItems.map((entry) => (
               <View key={entry.id} style={styles.earlier}>
-                <Text numberOfLines={1} style={styles.earlierText}>{vrms ? vrms.eventName(entry.type, entry.title) : entry.title} · {entry.message}</Text>
+                {/* Folded open: each earlier update in full */}
+                <Text style={styles.earlierText}>
+                  <Text style={styles.earlierEvent}>{vrms ? vrms.eventName(entry.type, entry.title) : entry.title}</Text>
+                  {"  "}
+                  {entry.message}
+                </Text>
                 <Text style={styles.when}>{time(entry.createdAt)}</Text>
               </View>
             ))
@@ -337,8 +342,9 @@ const styles = StyleSheet.create({
   nowTag: { marginTop: 4, fontSize: 13, color: "#64748b" },
   fold: { flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 30, paddingBottom: 10, minHeight: 32 },
   foldText: { fontSize: 13, color: "#475569", fontWeight: "600" },
-  earlier: { flexDirection: "row", gap: 8, paddingLeft: 30, paddingRight: 14, paddingBottom: 8 },
-  earlierText: { flex: 1, fontSize: 13, color: "#475569" },
+  earlier: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingLeft: 30, paddingRight: 14, paddingBottom: 10 },
+  earlierText: { flex: 1, fontSize: 14, lineHeight: 20, color: "#334155" },
+  earlierEvent: { fontWeight: "600", color: "#0f172a" },
   retryLine: { flexDirection: "row", alignItems: "center", gap: 12 },
   retryText: { color: "#1a1f6e", fontWeight: "700" },
   empty: { color: "#64748b", textAlign: "center", marginTop: 24 },
