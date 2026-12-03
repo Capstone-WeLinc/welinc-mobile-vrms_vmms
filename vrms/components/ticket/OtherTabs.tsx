@@ -1,6 +1,6 @@
 import { Camera, ImagePlus, Trash2, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { queuePhotoMove, queuePhotoRemove } from '../../actions';
@@ -8,6 +8,7 @@ import { fetchTimeline, fetchTruckHistory, type TimelineEvent, type TruckHistory
 import { pendingPhotos, type PendingPhoto, type TicketPhoto, type useTicketPhotos } from '../../hooks/useTicketPhotos';
 import { priorityLabel } from '../../logic/moves';
 import { photoGroupFor } from '../../logic/photos';
+import { keepPage, pageLabel, viewerPages, type ViewerPage } from '../../logic/photoViewer';
 import { showsTruckHistory, truckHistoryFacts } from '../../logic/ticketRules';
 import { eventTitle, phoneTimeline } from '../../logic/timeline';
 import type { OutboxRow } from '../../sync/replayRules';
@@ -20,7 +21,7 @@ import { TOUCH, type, ui } from '../../ui/tokens';
 // VRMS spec 0035 child 0002, T2e Photos, Info and History (AC-15, AC-16).
 
 type Photos = ReturnType<typeof useTicketPhotos>;
-type Shown = { kind: 'stored'; photo: TicketPhoto; group: 'BEFORE' | 'AFTER' } | { kind: 'queued'; photo: PendingPhoto };
+type Page = ViewerPage<TicketPhoto, PendingPhoto>;
 
 export function PhotosTab({
   userId,
@@ -37,8 +38,9 @@ export function PhotosTab({
   offline: boolean;
   addSheet: React.RefObject<SheetHandle | null>;
 }) {
-  const [shown, setShown] = useState<Shown | null>(null);
+  const [shown, setShown] = useState<string | null>(null);
   const pending = pendingPhotos(queueRows, photos.progress);
+  const pages = viewerPages(photos.before, photos.after, pending);
   const group = photoGroupFor((ticket as TicketDetail).workStartedAt ?? null);
   const sections: { key: 'BEFORE' | 'AFTER'; title: string; empty: string; stored: TicketPhoto[] }[] = [
     { key: 'BEFORE', title: 'Before', empty: 'Take one before you start work.', stored: photos.before },
@@ -58,12 +60,12 @@ export function PhotosTab({
             {section.stored.length + queued.length === 0 ? <Text style={type.cap}>{section.empty}</Text> : null}
             <View style={styles.grid}>
               {section.stored.map((photo) => (
-                <Pressable key={photo.id} onPress={() => setShown({ kind: 'stored', photo, group: section.key })} accessibilityRole="imagebutton" accessibilityLabel={`${section.title} photo`}>
+                <Pressable key={photo.id} onPress={() => setShown(photo.id)} accessibilityRole="imagebutton" accessibilityLabel={`${section.title} photo`}>
                   <Image source={{ uri: photo.thumbnailUrl ?? photo.url }} style={styles.thumb} />
                 </Pressable>
               ))}
               {queued.map((photo) => (
-                <Pressable key={photo.key} onPress={() => setShown({ kind: 'queued', photo })} accessibilityRole="imagebutton" accessibilityLabel="Photo waiting to send">
+                <Pressable key={photo.key} onPress={() => setShown(photo.key)} accessibilityRole="imagebutton" accessibilityLabel="Photo waiting to send">
                   <Image source={{ uri: photo.uri }} style={[styles.thumb, { opacity: photo.error ? 0.4 : 0.75 }]} />
                   <Text style={styles.thumbNote}>{photo.error ? 'Not applied' : photo.progress > 0 ? `${Math.round(photo.progress * 100)}%` : 'Waiting'}</Text>
                 </Pressable>
@@ -73,7 +75,7 @@ export function PhotosTab({
         );
       })}
       {photos.canAdd ? <Button label="Add a photo" icon={ImagePlus} tone="soft" onPress={() => addSheet.current?.open()} /> : null}
-      <PhotoViewer userId={userId} ticketId={ticket.id} shown={shown} all={[...photos.before, ...photos.after]} onClose={() => setShown(null)} />
+      {shown ? <PhotoViewer userId={userId} ticketId={ticket.id} pages={pages} startKey={shown} onClose={() => setShown(null)} /> : null}
     </View>
   );
 }
@@ -89,43 +91,85 @@ export function AddPhotoSheet({ sheetRef, group, onPick }: { sheetRef: React.Ref
   );
 }
 
-function PhotoViewer({ userId, ticketId, shown, all, onClose }: { userId: string; ticketId: string; shown: Shown | null; all: TicketPhoto[]; onClose: () => void }) {
+function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { userId: string; ticketId: string; pages: Page[]; startKey: string | null; onClose: () => void }) {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const confirm = useRef<SheetHandle>(null);
-  if (!shown) return null;
-  const uri = shown.kind === 'stored' ? shown.photo.url : shown.photo.uri;
-  const group = shown.kind === 'stored' ? shown.group : shown.photo.group;
-  const target = shown.kind === 'stored' ? { attachmentId: shown.photo.id } : { queuedRowId: shown.photo.row.id };
-  const canMove = shown.kind === 'queued' || Boolean(shown.photo.canMove);
-  const canRemove = shown.kind === 'queued' || Boolean(shown.photo.canRemove);
-  const other = group === 'BEFORE' ? 'AFTER' : 'BEFORE';
+  const list = useRef<FlatList<Page>>(null);
+  const strip = useRef<ScrollView>(null);
+  const [state, setState] = useState<{ key: string | null; index: number }>({ key: startKey, index: 0 });
+  const index = keepPage(pages, state.key ?? startKey, state.index);
+  const current = index >= 0 ? pages[index] : undefined;
+
+  // The list changed under the viewer (a move or a remove): keep the same photo, or close
+  useEffect(() => {
+    if (startKey && pages.length === 0) onClose();
+  }, [onClose, pages.length, startKey]);
+
+  if (!startKey || !current) return null;
+  const target = current.kind === 'stored' ? { attachmentId: current.photo.id } : { queuedRowId: current.photo.row.id };
+  const canMove = current.kind === 'queued' || Boolean(current.photo.canMove);
+  const canRemove = current.kind === 'queued' || Boolean(current.photo.canRemove);
+  const other = current.group === 'BEFORE' ? 'AFTER' : 'BEFORE';
+  const uriOf = (page: Page) => (page.kind === 'stored' ? page.photo.url : page.photo.uri);
+  const thumbOf = (page: Page) => (page.kind === 'stored' ? (page.photo.thumbnailUrl ?? page.photo.url) : page.photo.uri);
+
+  const goTo = (next: number) => {
+    list.current?.scrollToIndex({ index: next, animated: true });
+    setState({ key: pages[next]?.key ?? null, index: next });
+  };
+  const onSettled = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const next = Math.round(event.nativeEvent.contentOffset.x / width);
+    if (next !== index && pages[next]) {
+      haptic.tick();
+      setState({ key: pages[next].key, index: next });
+      strip.current?.scrollTo({ x: Math.max(0, next * 64 - width / 2 + 32), animated: true });
+    }
+  };
 
   const move = async () => {
     const ok = await queuePhotoMove(userId, ticketId, target, other);
     if (!ok) return showToast('This photo is sending. Try again in a moment.');
     haptic.tick();
     showToast(`Moved to ${other === 'BEFORE' ? 'Before' : 'After'}`);
-    onClose();
   };
   const remove = async () => {
     confirm.current?.close();
     const ok = await queuePhotoRemove(userId, ticketId, target);
     if (!ok) return showToast('This photo is sending. Try again in a moment.');
     showToast('Photo removed');
-    onClose();
+    setState({ key: null, index });
   };
 
   return (
     <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <View style={[styles.viewer, { paddingTop: insets.top, paddingBottom: insets.bottom + 12 }]}>
         <View style={styles.viewerBar}>
-          <Text style={styles.viewerTitle}>{group === 'BEFORE' ? 'Before' : 'After'}</Text>
+          <Text style={styles.viewerTitle}>
+            {current.group === 'BEFORE' ? 'Before' : 'After'}
+            {current.kind === 'queued' ? ' · waiting to send' : ''}
+          </Text>
+          <Text style={styles.viewerCount}>{pageLabel(index, pages.length)}</Text>
           <IconButton icon={X} label="Close the photo" tone="plain" onPress={onClose} />
         </View>
-        <Image source={{ uri }} style={{ flex: 1 }} resizeMode="contain" />
-        <ScrollView horizontal contentContainerStyle={styles.strip} showsHorizontalScrollIndicator={false}>
-          {all.map((photo) => (
-            <Image key={photo.id} source={{ uri: photo.thumbnailUrl ?? photo.url }} style={[styles.stripThumb, shown.kind === 'stored' && photo.id === shown.photo.id && styles.stripOn]} />
+        <FlatList
+          ref={list}
+          data={pages}
+          keyExtractor={(page) => page.key}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          initialScrollIndex={index}
+          getItemLayout={(_, at) => ({ length: width, offset: width * at, index: at })}
+          onMomentumScrollEnd={onSettled}
+          renderItem={({ item }) => <Image source={{ uri: uriOf(item) }} style={{ width, flex: 1 }} resizeMode="contain" accessibilityLabel={`${item.group === 'BEFORE' ? 'Before' : 'After'} photo`} />}
+          style={{ flex: 1 }}
+        />
+        <ScrollView ref={strip} horizontal contentContainerStyle={styles.strip} showsHorizontalScrollIndicator={false}>
+          {pages.map((page, at) => (
+            <Pressable key={page.key} onPress={() => goTo(at)} accessibilityRole="imagebutton" accessibilityLabel={`Photo ${pageLabel(at, pages.length)}`}>
+              <Image source={{ uri: thumbOf(page) }} style={[styles.stripThumb, at === index && styles.stripOn]} />
+            </Pressable>
           ))}
         </ScrollView>
         <View style={styles.viewerActions}>
@@ -266,6 +310,7 @@ const styles = StyleSheet.create({
   viewer: { flex: 1, backgroundColor: '#05071c' },
   viewerBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 56 },
   viewerTitle: { flex: 1, color: '#ffffff', fontSize: 17, fontWeight: '700' },
+  viewerCount: { color: 'rgba(255,255,255,0.7)', fontSize: 14, fontFamily: 'monospace', marginRight: 4 },
   strip: { gap: 8, padding: 12 },
   stripThumb: { width: 56, height: 56, borderRadius: 8, opacity: 0.6 },
   stripOn: { opacity: 1, borderWidth: 2, borderColor: ui.gold },
