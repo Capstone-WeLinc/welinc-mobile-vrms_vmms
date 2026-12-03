@@ -1,12 +1,12 @@
 import type { ComponentType } from 'react';
 
 import type { RepairsStackParamList } from '../navigation';
+import { ChiefReviewRoute } from './ChiefReviewRoute';
 import { EditStepsScreen } from './EditStepsScreen';
 import { MechanicTicketRoute } from './MechanicTicketRoute';
 import { MyTicketsScreen } from './MyTicketsScreen';
 import { SearchScreen } from './SearchScreen';
 import { SendFlowScreen } from './SendFlowScreen';
-import { TicketRoute } from './TicketRoute';
 
 // VRMS spec 0035 child 0002, the shell contract: the shell registers each entry under its name
 // in the Repairs stack (Ticket also in Inbox and Dashboard). Strangler: routes not redesigned
@@ -20,7 +20,7 @@ export const repairsScreens: Partial<Record<keyof RepairsStackParamList, AnyScre
   Ticket: MechanicTicketRoute,
   SendFlow: SendFlowScreen,
   EditSteps: EditStepsScreen,
-  Review: TicketRoute,
+  Review: ChiefReviewRoute,
 };
 
 export { WorkingOnBar } from '../components/WorkingOnBar';

@@ -1,6 +1,6 @@
 import { Check, ChevronRight, ListChecks, ShieldAlert, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { isOfflineError, vrmsErrorMessage } from '../../api/client';
 import { fetchKnowledgeEntry } from '../../api/endpoints';
@@ -31,6 +31,8 @@ type Props = {
   /** Rendered under an issue's steps (the Suggest card, AC-23). */
   renderIssueFooter?: (issue: TicketIssue) => React.ReactNode;
   onOpenTicket: (ticketId: string) => void;
+  /** AC-26: the chief's review leads with the After photos, steps folded. */
+  review?: { afterPhotos: { id: string; uri: string }[] };
 };
 
 export function WorkTab(props: Props) {
@@ -38,6 +40,17 @@ export function WorkTab(props: Props) {
   return (
     <View style={styles.stack}>
       {props.showAi ? <AiRow ticketId={ticket.id} offline={props.offline} onOpenTicket={props.onOpenTicket} /> : null}
+      {props.review ? (
+        <Card style={{ padding: 14, gap: 8 }}>
+          <Text style={[type.cap, { fontWeight: '700', letterSpacing: 0.3 }]}>AFTER PHOTOS · {props.review.afterPhotos.length}</Text>
+          {props.review.afterPhotos.length === 0 ? <Text style={type.body}>No After photo on this ticket.</Text> : null}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            {props.review.afterPhotos.map((photo) => (
+              <Image key={photo.id} source={{ uri: photo.uri }} style={styles.reviewThumb} />
+            ))}
+          </ScrollView>
+        </Card>
+      ) : null}
       {mode === 'dimmed' ? <Text style={styles.hint}>Start work to tick steps</Text> : null}
       {ticket.issues.map((issue) => (
         <IssueCard key={issue.id} issue={issue} {...props} />
@@ -46,8 +59,9 @@ export function WorkTab(props: Props) {
   );
 }
 
-function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange, renderIssueFooter, userId, offline, ticket }: Props & { issue: TicketIssue }) {
+function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange, renderIssueFooter, userId, offline, ticket, review }: Props & { issue: TicketIssue }) {
   const steps = [...issue.steps].sort((a, b) => a.position - b.position);
+  const [stepsOpen, setStepsOpen] = useState(!review);
   const progress = stepProgress({ issues: [issue] });
   const nextId = steps.find((step) => !step.checkedAt)?.id;
   const fixSheet = useRef<SheetHandle>(null);
@@ -70,7 +84,12 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
           </Text>
         </View>
       ) : null}
-      {steps.map((step) => {
+      {review ? (
+        <Pressable onPress={() => setStepsOpen(!stepsOpen)} style={styles.fold} accessibilityRole="button">
+          <Text style={styles.link}>{stepsOpen ? 'Hide steps' : `Show ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`}</Text>
+        </Pressable>
+      ) : null}
+      {(stepsOpen ? steps : []).map((step) => {
         const done = Boolean(step.checkedAt);
         const tickable = mode === 'tick';
         const tag = step.origin === 'ADDED' ? 'Added' : step.editedAt ? 'Edited' : null;
@@ -403,6 +422,8 @@ const styles = StyleSheet.create({
   link: { color: ui.navy, fontWeight: '700', fontSize: 14 },
   aiRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: ui.card, minHeight: 64 },
   aiIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: ui.navyTint, alignItems: 'center', justifyContent: 'center' },
+  reviewThumb: { width: 88, height: 88, borderRadius: 12, backgroundColor: ui.chip },
+  fold: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 16 },
   similar: { paddingVertical: 8, minHeight: TOUCH },
   star: { minWidth: TOUCH - 8, minHeight: TOUCH - 8, alignItems: 'center', justifyContent: 'center' },
   input: { minHeight: 64, borderRadius: 14, backgroundColor: ui.chip, padding: 12, fontSize: 15, color: ui.ink, textAlignVertical: 'top', marginVertical: 6 },

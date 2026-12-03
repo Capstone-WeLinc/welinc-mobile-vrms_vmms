@@ -35,6 +35,11 @@ export type TicketExtras = {
   renderIssueFooter?: (issue: TicketIssue, ticket: TicketDetail) => ReactNode;
   renderAboveTabs?: (ticket: TicketDetail) => ReactNode;
   suggestableIssues?: (ticket: TicketDetail) => number;
+  /** AC-26: the chief's review (After photos first, steps folded, decisions online only). */
+  review?: boolean;
+  /** Takes a move before the screen does (Return and Verify and close open their sheets). */
+  onMove?: (to: string, ticket: TicketDetail) => boolean;
+  renderSheets?: (ticket: TicketDetail, reload: () => Promise<void>) => ReactNode;
 };
 
 export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsScreenProps<'Ticket'> & { extras?: TicketExtras }) {
@@ -191,6 +196,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             onSuggestChange={(issue) => extras.onMenu?.('suggest', { ...ticket, issues: [issue] })}
             renderIssueFooter={extras.renderIssueFooter ? (issue) => extras.renderIssueFooter!(issue, ticket) : undefined}
             onOpenTicket={(id) => navigation.push('Ticket', { ticketId: id, from: 'Repairs' })}
+            review={extras.review ? { afterPhotos: photos.after.map((photo) => ({ id: photo.id, uri: photo.thumbnailUrl ?? photo.url })) } : undefined}
           />
         ) : null}
         {tab === 'photos' ? <PhotosTab userId={userId} ticket={ticket} photos={photos} queueRows={queuedPhotoRows} offline={offline} addSheet={addSheet} /> : null}
@@ -200,6 +206,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
       {moves.length > 0 ? (
         <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
           {barError ? <Text style={styles.barError}>{barError}</Text> : null}
+          {extras.review && offline ? <Text style={styles.barNote}>Decisions need a connection</Text> : null}
           {moves.map((move) => {
             const blocked = effectiveBlock(move, state.waiting);
             const text = blockedText(blocked);
@@ -216,16 +223,23 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               </Pressable>
             ) : null}
             {moves.map((move) => {
-              const blocked = Boolean(effectiveBlock(move, state.waiting)) || Boolean(state.waitingMoveTo) || state.moving;
-              const label = move.to === 'FOR_VERIFICATION' && ticket.lastRejection ? 'Send for verification again' : move.label;
+              const blocked = Boolean(effectiveBlock(move, state.waiting)) || Boolean(state.waitingMoveTo) || state.moving || (Boolean(extras.review) && offline);
+              const label = extras.review
+                ? move.to === 'CLOSED'
+                  ? 'Verify and close'
+                  : 'Return'
+                : move.to === 'FOR_VERIFICATION' && ticket.lastRejection
+                  ? 'Send for verification again'
+                  : move.label;
               return (
                 <Button
                   key={move.to}
                   label={label}
-                  tone="navy"
+                  tone={extras.review && move.to === 'IN_PROGRESS' ? 'soft' : 'navy'}
                   disabled={blocked}
                   style={{ flex: 1 }}
                   onPress={() => {
+                    if (extras.onMove?.(move.to, ticket)) return;
                     if (move.to === 'IN_PROGRESS' && ticket.status === 'ASSIGNED') startSheet.current?.open();
                     else if (move.to === 'FOR_VERIFICATION') navigation.navigate('SendFlow', { ticketId });
                     else void runMove(move.to);
@@ -236,6 +250,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
           </View>
         </View>
       ) : null}
+      {extras.renderSheets?.(ticket, state.reload)}
       <Sheet ref={menu}>
         {items.map((item) => (
           <Pressable key={item} onPress={() => pick(item)} style={styles.menuRow} accessibilityRole="button">

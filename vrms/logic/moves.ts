@@ -1,9 +1,9 @@
 import type { RepairStatus, TicketDetail, TicketMove } from '../types';
 
 // VRMS spec 0035, AC-7: the bottom bar shows the server's `moves[]`; nothing is decided from a
-// role here. This slice builds the mechanic's two moves (M3 and M4); the chief's sign off moves
-// come in slice 2, so other moves are left off the phone for now.
-const PHONE_MOVES: readonly string[] = ['IN_PROGRESS', 'FOR_VERIFICATION'];
+// role here. The mechanic's two moves (Start work, Send) and the chief's Return and Verify and
+// close (child 0002, AC-26); the Admin's other moves stay on the web.
+const PHONE_MOVES: readonly string[] = ['IN_PROGRESS', 'FOR_VERIFICATION', 'CLOSED'];
 
 export function phoneMoves(ticket: Pick<TicketDetail, 'moves'> | null | undefined): TicketMove[] {
   return (ticket?.moves ?? []).filter((move) => PHONE_MOVES.includes(move.to));

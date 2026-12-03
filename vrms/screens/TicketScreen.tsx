@@ -67,7 +67,7 @@ export function TicketScreen({
   const tickable = ticket ? canTickSteps(ticket.status, false, readOnly) : false;
   const moves =
     ticket && view.hasDetail && !readOnly && !view.waitingMoveTo && !isReadOnlyStatus(ticket.status)
-      ? phoneMoves(ticket as TicketDetail).filter((move) => PHONE_NEEDS.includes(move.needs))
+      ? phoneMoves(ticket as TicketDetail).filter((move) => move.to !== 'CLOSED' && PHONE_NEEDS.includes(move.needs))
       : [];
 
   const openMove = (move: TicketMove) => {
