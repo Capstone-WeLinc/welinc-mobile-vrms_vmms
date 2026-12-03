@@ -1,14 +1,11 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import type { ReactElement } from "react";
 import {
   Animated,
   AppState,
   ActivityIndicator,
-  Alert,
   Dimensions,
   Easing,
-  Image,
   Modal,
   RefreshControl,
   ScrollView,
@@ -23,7 +20,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardAwareScrollView, KeyboardProvider } from "react-native-keyboard-controller";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
-import { Toaster } from "sonner-native";
+import { Toaster, toast } from "sonner-native";
 import { NavigationContainer, StackActions, createNavigationContainerRef } from "@react-navigation/native";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 
@@ -61,9 +58,7 @@ import { useSearchHistory } from "./services/useSearchHistory";
 import { isValidPhoneNumber, normalizePhoneNumber } from "./services/phoneNumber";
 import { SyncService } from "./services/SyncService";
 import { setVrmsAuthHandlers } from "./vrms/api/client";
-import { RepairsTabIcon } from "./vrms/components/RepairsTabIcon";
 import {
-  headerTitle,
   homeScreen,
   roleLine,
   visibleScreens,
@@ -90,6 +85,8 @@ import {
 import { usePushRouting } from "./vrms/push/usePushRouting";
 import { RootTabs, ShellRenderProvider } from "./navigation/RootTabs";
 import type { MyTicketsParams, RootTabParams } from "./navigation/types";
+import { ShellTabBar, TAB_LABELS } from "./navigation/ShellTabBar";
+import { TabTitle } from "./navigation/TabTitle";
 
 // VRMS spec 0035, AC-21: pushes that arrive while the app is open still show
 configurePushPresentation();
@@ -101,7 +98,6 @@ let ticketOpens = 0;
 /** A new nonce for each ticket opened from a push or the inbox, so the same ticket opens again. */
 const nextTicketOpen = () => ++ticketOpens;
 const NO_RELOADS: Record<ScreenKey, number> = { dashboard: 0, "work-orders": 0, repairs: 0, notifications: 0, profile: 0 };
-const welinc = require("./assets/welinc_logo.jpg");
 
 function NavbarRefreshLine({ visible }: { visible: boolean }) {
   const [progress] = useState(() => new Animated.Value(0));
@@ -139,78 +135,6 @@ const syncService = new SyncService({
   getAccessToken: () => authService.getAccessToken(),
   onUnauthorized: () => authService.clearSession(),
 });
-
-function DashboardTabIcon({ active }: { active: boolean }) {
-  return (
-    <Svg width={26} height={26} viewBox="0 0 64 64" fill="none">
-      <Path
-        d="M18 12h10v10H18zm18 0h10v10H36zm-18 18h10v10H18zm18 0h10v10H36z"
-        stroke={active ? "#ffffff" : "#D4A93F"}
-        strokeWidth={4}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
-
-function WorkOrderTabIcon({ active }: { active: boolean }) {
-  const source = active
-    ? require("./assets/work-order-icon2.png")
-    : require("./assets/work-order-icon.png");
-
-  return (
-    <Image
-      source={source}
-      style={{
-        width: 30,
-        height: 30,
-        resizeMode: "contain",
-        opacity: active ? 1 : 0.95,
-        backgroundColor: "transparent",
-      }}
-    />
-  );
-}
-
-function NotificationTabIcon({ active, count = 0 }: { active: boolean; count?: number }) {
-  return (
-    <View>
-    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M12 4.5a4.5 4.5 0 0 1 4.5 4.5v2.1c0 .8.3 1.5.8 2.2l1.2 1.5c.6.7.1 1.7-.8 1.7H6.3c-.9 0-1.4-1-.8-1.7l1.2-1.5c.5-.7.8-1.4.8-2.2V9A4.5 4.5 0 0 1 12 4.5Z"
-        stroke={active ? "#ffffff" : "#D4A93F"}
-        strokeWidth={1.8}
-        strokeLinejoin="round"
-      />
-      <Path
-        d="M10 18a2 2 0 0 0 4 0"
-        stroke={active ? "#ffffff" : "#D4A93F"}
-        strokeWidth={1.8}
-        strokeLinecap="round"
-      />
-    </Svg>
-    {count > 0 ? <Text accessibilityLabel={`${count} unread notifications`} style={{ position: "absolute", top: -8, right: -13, backgroundColor: "#a32121", color: "white", borderRadius: 10, paddingHorizontal: 4, fontSize: 10 }}>{count > 99 ? "99+" : count}</Text> : null}
-    </View>
-  );
-}
-
-function ProfileTabIcon({ active }: { active: boolean }) {
-  const source = active ? require("./assets/profile2.png") : require("./assets/profile.png");
-
-  return (
-    <Image
-      source={source}
-      style={{
-        width: 30,
-        height: 30,
-        resizeMode: "contain",
-        opacity: active ? 1 : 0.95,
-        backgroundColor: "transparent",
-      }}
-    />
-  );
-}
 
 function FieldLabel({ children, required = false }: { children: string; required?: boolean }) {
   return (
@@ -479,7 +403,7 @@ export default function App() {
       if (!active) return;
       setAudienceState(state);
       if (lost && state.audiences.length === 0) {
-        Alert.alert("Signed out", "Your account no longer uses this app.");
+        toast("Signed out", { description: "Your account no longer uses this app." });
         void logout(true);
       }
     });
@@ -726,10 +650,9 @@ export default function App() {
   const handleGlobalSearchResult = async (item: GlobalSearchItem) => {
     const historySaved = await globalSearchHistory.recordSearch(searchQuery);
     if (!historySaved) {
-      Alert.alert(
-        "Search history unavailable",
-        "The result will open, but this search could not be saved.",
-      );
+      toast("Search history unavailable", {
+        description: "The result will open, but this search could not be saved.",
+      });
     }
     const destination = getGlobalSearchDestination(item);
     if (item.kind === "notification") void inbox.markRead(item.notification);
@@ -804,48 +727,6 @@ export default function App() {
     const vmmsRole = user.roles.find((item) => item.system === "VMMS")?.role;
     const accessRole = vmmsRole === "CHIEF_MECHANIC" ? "chiefMechanic" : "mechanic";
     const profileRole = roleLine("profile", audienceState.audiences, audienceState.roles);
-
-    const tabIcons: Record<ScreenKey, (props: { active: boolean }) => ReactElement> = {
-      dashboard: DashboardTabIcon,
-      "work-orders": WorkOrderTabIcon,
-      repairs: RepairsTabIcon,
-      notifications: ({ active }: { active: boolean }) => <NotificationTabIcon active={active} count={inbox.unreadCount + vrmsInbox.unreadCount} />,
-      profile: ProfileTabIcon,
-    };
-    const tabItems = visibleScreens(audienceState.audiences).map((key) => ({ key, Icon: tabIcons[key] }));
-
-    // Child 0002, AC-2: today's header, drawn in the tab navigator's bar (PR 2a keeps the look)
-    const renderHeader = (shownScreen: ScreenKey) => {
-      const headerRole = roleLine(shownScreen, audienceState.audiences, audienceState.roles);
-      return (
-      <>
-        <View style={styles.header}>
-          <View style={styles.headerTitleBlock}>
-            <Image source={welinc} style={styles.logo} resizeMode="contain" />
-            <View style={styles.headerTextBlock}>
-              <Text style={styles.title}>{headerTitle(shownScreen)}</Text>
-              <Text style={styles.userName}>{user.name}</Text>
-              {headerRole ? <Text style={styles.userRole}>{headerRole}</Text> : null}
-            </View>
-          </View>
-
-          {/* AC-3: the search covers VMMS's work orders and inbox, so it starts only for VMMS */}
-          {holdsVmms ? (
-            <TouchableOpacity
-              accessibilityRole="button"
-              onPress={openGlobalSearch}
-              style={styles.searchButton}
-            >
-              <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-                <Circle cx="11" cy="11" r="5.5" stroke="#D4A93F" strokeWidth={2} />
-                <Path d="M16 16L21 21" stroke="#D4A93F" strokeWidth={2} strokeLinecap="round" />
-              </Svg>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-      </>
-      );
-    };
 
     // The search overlay and the sign out confirmation sit above every tab
     const shellOverlays = (
@@ -1014,38 +895,16 @@ export default function App() {
       </>
     );
 
-    // Today's tab row; `pressTab` switches tabs, or returns the open one to its root
-    const renderTabRow = (shownScreen: ScreenKey, pressTab: (key: ScreenKey) => void) => (
-      <>
-        <View style={styles.tabBar}>
-          {tabItems.map((item) => {
-            const isActive = shownScreen === item.key;
-            const Icon = item.Icon;
-
-            return (
-              <TouchableOpacity
-                key={item.key}
-                accessibilityRole="button"
-                activeOpacity={0.8}
-                style={[
-                  styles.tabButton,
-                  isActive && styles.tabButtonActive,
-                  item.key === "dashboard" && styles.tabButtonWide,
-                ]}
-                onPress={() => pressTab(item.key)}
-              >
-                <Icon active={isActive} />
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-        <NavbarRefreshLine visible={isPageRefreshing} />
-      </>
-    );
-
     // Child 0002, AC-2: each tab's root screen draws this, inside its native stack
     const renderScreen = (key: ScreenKey, repairsParams?: MyTicketsParams) => (
-      <>
+      <View style={styles.tabScreen}>
+        {/* AC-1 and AC-3: a big title per tab; VMMS's search sits in its two tabs' title rows */}
+        <TabTitle
+          title={TAB_LABELS[key]}
+          onSearch={holdsVmms && (key === "dashboard" || key === "work-orders") ? openGlobalSearch : undefined}
+          searchLabel="Search work orders and notifications"
+        />
+        <NavbarRefreshLine visible={isPageRefreshing && focusedTab.current === key} />
         {key === "dashboard" ? (
           <DashboardScreen
             key={reloadKeys.dashboard}
@@ -1366,10 +1225,10 @@ export default function App() {
             </TouchableOpacity>
           </KeyboardAwareScrollView>
         )}
-      </>
+      </View>
     );
 
-    const renderShellTop = ({ state, navigation }: BottomTabBarProps) => {
+    const renderShellBar = ({ state, navigation }: BottomTabBarProps) => {
       const shownScreen = state.routes[state.index].name as ScreenKey;
       const pressTab = (key: ScreenKey) => {
         if (key !== shownScreen) {
@@ -1385,10 +1244,12 @@ export default function App() {
         navigateTo(key, true);
       };
       return (
-        <View>
-          {renderHeader(shownScreen)}
-          {renderTabRow(shownScreen, pressTab)}
-        </View>
+        <ShellTabBar
+          tabs={visibleScreens(audienceState.audiences)}
+          current={shownScreen}
+          onPress={pressTab}
+          inboxBadge={inbox.unreadCount + vrmsInbox.unreadCount}
+        />
       );
     };
 
@@ -1416,7 +1277,7 @@ export default function App() {
               key={audiencesKey}
               tabs={visibleScreens(audienceState.audiences)}
               home={homeScreen(audienceState.audiences)}
-              tabBar={renderShellTop}
+              tabBar={renderShellBar}
             />
           </NavigationContainer>
         </ShellRenderProvider>
@@ -1434,7 +1295,17 @@ export default function App() {
       <SafeAreaProvider>
         <BottomSheetModalProvider>
           <SafeAreaView style={styles.safeArea}>{renderContent()}</SafeAreaView>
-          <Toaster position="bottom-center" />
+          <Toaster
+            position="bottom-center"
+            offset={96}
+            toastOptions={{
+              style: { backgroundColor: "#0f1445", borderColor: "#0f1445" },
+              titleStyle: { color: "#ffffff" },
+              descriptionStyle: { color: "#cbd5e1" },
+              actionButtonStyle: { backgroundColor: "#e8b800" },
+              actionButtonTextStyle: { color: "#0f1445", fontWeight: "700" },
+            }}
+          />
         </BottomSheetModalProvider>
         <StatusBar style="auto" />
       </SafeAreaProvider>
@@ -1456,6 +1327,7 @@ const styles = StyleSheet.create({
   error: { color: "#ef4444", textAlign: "center" },
   errorDetails: { marginTop: 8, color: "#9b1c1c", textAlign: "center" },
   shell: { flex: 1, backgroundColor: "#f1f5f9" },
+  tabScreen: { flex: 1, backgroundColor: "#f1f5f9" },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -1491,7 +1363,7 @@ const styles = StyleSheet.create({
   },
   searchOverlay: {
     position: "absolute",
-    top: 76,
+    top: 0,
     left: 0,
     right: 0,
     bottom: 0,

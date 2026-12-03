@@ -105,7 +105,7 @@ type Props = {
   tabs: ScreenKey[];
   /** The home tab: the app opens on it and Android back on another tab's root returns to it. */
   home: ScreenKey;
-  /** Today's header and tab row, drawn above the screens. */
+  /** The bottom tab bar (AC-1). */
   tabBar: (props: BottomTabBarProps) => ReactNode;
 };
 
@@ -115,7 +115,7 @@ export function RootTabs({ tabs, home, tabBar }: Props) {
       initialRouteName={home}
       backBehavior="initialRoute"
       tabBar={tabBar}
-      screenOptions={{ headerShown: false, tabBarPosition: "top", sceneStyle: { backgroundColor: "#f1f5f9" } }}
+      screenOptions={{ headerShown: false, tabBarPosition: "bottom", sceneStyle: { backgroundColor: "#f1f5f9" } }}
     >
       {tabs.map((key) => (
         <Tab.Screen key={key} name={key} component={TAB_COMPONENTS[key]} />
