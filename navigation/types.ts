@@ -13,7 +13,7 @@ export type TicketFlowParams = Omit<RepairsStackParamList, "MyTickets">;
 export type DashboardStackParams = { DashboardHome: undefined } & TicketFlowParams;
 export type WorkOrdersStackParams = { WorkOrdersHome: undefined };
 export type InboxStackParams = { InboxHome: undefined } & TicketFlowParams;
-export type ProfileStackParams = { ProfileHome: undefined };
+export type ProfileStackParams = { ProfileHome: undefined; RepairNotifications: undefined };
 
 export type RootTabParams = {
   dashboard: NavigatorScreenParams<DashboardStackParams> | undefined;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, ClipboardCheck, Wrench } from "lucide-react-native";
 import { toast } from "sonner-native";
-import { workOrderStatusColors, workOrderStatusTextColor } from "./workOrderStatusColors";
+import { workOrderStatusTextColor } from "./workOrderStatusColors";
 import { MaintenanceStatusLegend } from "../components/MaintenanceStatusLegend";
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { acknowledgeFuelAnomaly, getFuelAnomalyApprovals, type FuelAnomalyApproval, type MaintenanceNotification } from "../services/NotificationService";

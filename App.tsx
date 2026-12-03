@@ -74,7 +74,6 @@ import { clearOutbox, waitingCount } from "./vrms/repositories/outbox";
 import { useOutboxSync } from "./vrms/sync/useOutboxSync";
 import { FULL_SCREEN_ROUTES, VrmsSessionProvider, WorkingOnBar, useWorkingOn } from "./vrms/screens";
 import { useVrmsInbox } from "./vrms/hooks/useVrmsInbox";
-import { NotificationSettingsCard } from "./vrms/screens/NotificationSettingsCard";
 import {
   configurePushPresentation,
   registerIfNewlyAllowed,
@@ -88,6 +87,9 @@ import { ShellTabBar, TAB_LABELS } from "./navigation/ShellTabBar";
 import { TabTitle } from "./navigation/TabTitle";
 import { buildInboxRows, type VrmsInboxGroup } from "./services/inboxRows";
 import { useVrmsInboxGroupedStub, vrmsEventNameStub } from "./services/vrmsInboxStub";
+import { clearVrmsPreferencesStub, useVrmsPreferencesStub } from "./services/vrmsPreferencesStub";
+import { repairsSummary } from "./services/repairNotifications";
+import { RepairNotificationsScreen } from "./screens/RepairNotificationsScreen";
 
 // VRMS spec 0035, AC-21: pushes that arrive while the app is open still show
 configurePushPresentation();
@@ -234,6 +236,8 @@ export default function App() {
   const vrmsInbox = useVrmsInbox(holdsVrms ? user?.id : undefined);
   // Child 0002, task 8: the grouped VRMS inbox (a stand-in over the flat one until repairs ships it)
   const vrmsGrouped = useVrmsInboxGroupedStub(vrmsInbox);
+  // Child 0002, task 9: Repairs notification settings (a stand-in until repairs ships the hook)
+  const vrmsPreferences = useVrmsPreferencesStub(Boolean(user) && holdsVrms);
   const globalSearchHistory = useSearchHistory(user?.id, "global");
   const [notificationOrderId, setNotificationOrderId] = useState<string | null>(null);
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
@@ -388,6 +392,7 @@ export default function App() {
       // Prevent one account from seeing another account's cached data.
       await clearDatabase();
       await clearVrmsData();
+      clearVrmsPreferencesStub();
       if (!forced) await clearOutbox().catch(() => undefined);
     } finally {
       setUser(null);
@@ -1222,7 +1227,25 @@ export default function App() {
               ) : null}
             </View>
 
-            {holdsVrms ? <NotificationSettingsCard /> : null}
+            {/* AC-33: one Repairs row under Notifications, opening Repair notifications */}
+            {holdsVrms ? (
+              <View style={styles.profileTopCard}>
+                <Text style={styles.notificationSectionTitle}>Notifications</Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.notificationRow}
+                  onPress={() => navigationRef.isReady() && navigationRef.navigate("profile", { screen: "RepairNotifications" })}
+                >
+                  <View style={styles.flexOne}>
+                    <Text style={styles.notificationRowTitle}>Repairs</Text>
+                    <Text style={styles.notificationRowSummary}>
+                      {vrmsPreferences.view ? repairsSummary(vrmsPreferences.view) : vrmsPreferences.error ? "Couldn't load. Tap to retry." : "Loading…"}
+                    </Text>
+                  </View>
+                  <Text style={styles.notificationRowChevron}>›</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
 
             <TouchableOpacity
               style={styles.logoutButton}
@@ -1284,7 +1307,12 @@ export default function App() {
 
     return (
       <View style={styles.shell}>
-        <ShellRenderProvider value={{ screen: renderScreen }}>
+        <ShellRenderProvider
+          value={{
+            screen: renderScreen,
+            repairNotifications: (goBack) => <RepairNotificationsScreen source={vrmsPreferences} onBack={goBack} />,
+          }}
+        >
           <VrmsSessionGate userId={user.id} enabled={holdsVrms} refreshSignal={repairsRefresh}>
           <NavigationContainer
             ref={navigationRef}
@@ -1350,6 +1378,12 @@ const styles = StyleSheet.create({
   errorDetails: { marginTop: 8, color: "#9b1c1c", textAlign: "center" },
   shell: { flex: 1, backgroundColor: "#f1f5f9" },
   tabScreen: { flex: 1, backgroundColor: "#f1f5f9" },
+  flexOne: { flex: 1 },
+  notificationSectionTitle: { fontSize: 13, fontWeight: "700", color: "#475569", textTransform: "uppercase", letterSpacing: 0.4 },
+  notificationRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 8 },
+  notificationRowTitle: { fontSize: 16, fontWeight: "600", color: "#0f172a" },
+  notificationRowSummary: { fontSize: 13, color: "#64748b", marginTop: 2 },
+  notificationRowChevron: { fontSize: 24, color: "#94a3b8" },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",

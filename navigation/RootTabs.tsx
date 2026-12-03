@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { createBottomTabNavigator, type BottomTabBarProps } from "@react-navigation/bottom-tabs";
-import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { ScreenKey } from "../vrms/logic/audiences";
 import { repairsScreens } from "../vrms/screens";
@@ -20,6 +20,8 @@ import type {
 export type ShellRender = {
   /** The content of a shell tab's root screen (Repairs draws its own). */
   screen: (key: Exclude<ScreenKey, "repairs">) => ReactNode;
+  /** Profile > Repair notifications (AC-33). */
+  repairNotifications: (goBack: () => void) => ReactNode;
 };
 
 const ShellContext = createContext<ShellRender | null>(null);
@@ -57,6 +59,9 @@ function InboxHome() {
 }
 function ProfileHome() {
   return <>{useShellRender().screen("profile")}</>;
+}
+function RepairNotificationsRoute({ navigation }: NativeStackScreenProps<ProfileStackParams, "RepairNotifications">) {
+  return <>{useShellRender().repairNotifications(() => navigation.goBack())}</>;
 }
 
 function DashboardTab() {
@@ -100,6 +105,7 @@ function ProfileTab() {
   return (
     <ProfileStack.Navigator screenOptions={stackOptions}>
       <ProfileStack.Screen name="ProfileHome" component={ProfileHome} />
+      <ProfileStack.Screen name="RepairNotifications" component={RepairNotificationsRoute} />
     </ProfileStack.Navigator>
   );
 }
