@@ -122,7 +122,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   };
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
   const [pullRefreshing, setPullRefreshing] = useState(false);
   const [reloadVersion, setReloadVersion] = useState(0);
   const [activeStep, setActiveStep] = useState<StepKey>("details");
@@ -213,25 +212,21 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
 
   const refreshWorkOrders = () => {
     if (isLoading || pullRefreshing) return;
-    setRefreshNotice(null);
     setPullRefreshing(true);
     const reloadFromCache = () => setReloadVersion((version) => version + 1);
     if (syncService) {
       void syncService.sync()
         .then(result => {
-          if (result.status === "offline") setRefreshNotice("Offline. Showing saved work orders.");
+          if (result.status === "offline") showToast("You're offline", { description: "Showing the copy saved on this phone." });
         })
-        .catch(() => setRefreshNotice("Refresh failed. Showing saved work orders. Pull down to retry."))
+        .catch(() => showToast("Couldn't refresh", { description: "Showing the copy saved on this phone. Pull down to try again." }))
         .finally(reloadFromCache);
     } else {
       reloadFromCache();
     }
   };
 
-  const refreshControl = <RefreshControl refreshing={pullRefreshing} onRefresh={refreshWorkOrders} colors={["#1a1f6e", "#d4a93f"]} tintColor="#1a1f6e" progressBackgroundColor="#ffffff" />;
-  const refreshFeedback = refreshNotice ? (
-    <Text accessibilityRole="alert" style={{ color: "#854d0e", paddingVertical: 8 }}>{refreshNotice}</Text>
-  ) : null;
+  const refreshControl = <RefreshControl refreshing={pullRefreshing} onRefresh={refreshWorkOrders} colors={[ui.navy]} tintColor={ui.navy} />;
 
 
   useEffect(() => {
@@ -1509,7 +1504,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
             refreshControl={refreshControl}
           >
             <View style={styles.headerWrap}>
-              {refreshFeedback}
               <Card style={styles.header}>
                 <View style={styles.headerTop}>
                   <Plate plate={selectedOrder.plate} size={24} />
@@ -2291,7 +2285,7 @@ const styles = StyleSheet.create({
   infoValue: { fontSize: 14, color: ui.ink, fontWeight: "500", flex: 1, textAlign: "right" },
   itemBlock: { paddingHorizontal: 16, paddingVertical: 14, gap: 4 },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
-  choice: { minHeight: 40, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, borderColor: ui.trackerIdle, backgroundColor: ui.card, alignItems: "center", justifyContent: "center" },
+  choice: { minHeight: TOUCH, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, borderColor: ui.trackerIdle, backgroundColor: ui.card, alignItems: "center", justifyContent: "center" },
   choiceDisabled: { opacity: 0.5 },
   choiceText: { fontSize: 14, fontWeight: "600", color: ui.inkSoft },
   choiceTextOn: { color: "#ffffff" },

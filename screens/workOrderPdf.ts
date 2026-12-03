@@ -77,17 +77,17 @@ export function buildWorkOrderPdfHtml(
     (detail): [string, string] => [detail.label, detail.value],
   );
   const additionalRows: [string, string][] = [
-    ["Work Order No.", workOrder.number],
+    ["Work order no.", workOrder.number],
     ["Vehicle", workOrder.plate],
-    ["Maintenance Type", workOrder.maintenanceType],
-    ["Maintenance Class", workOrder.maintenanceClass],
+    ["Maintenance type", workOrder.maintenanceType],
+    ["Maintenance class", workOrder.maintenanceClass],
     ["Status", workOrder.status],
-    ["Assigned Mechanic", workOrder.mechanic],
-    ["Checklist Template", workOrder.template],
-    ["Date Created", workOrder.dateCreated],
-    ["Scheduled Start Date", workOrder.startDate ?? "Not scheduled"],
+    ["Assigned mechanic", workOrder.mechanic],
+    ["Checklist template", workOrder.template],
+    ["Created", workOrder.dateCreated],
+    ["Scheduled start", workOrder.startDate ?? "Not scheduled"],
     [
-      "Odometer at Time of Service (km)",
+      "Odometer at time of service (km)",
       displayValue(workOrder.serviceOdometerReading),
     ],
   ];
@@ -156,7 +156,7 @@ export function buildWorkOrderPdfHtml(
   <body>
     <header>
       <div class="brand">WELINC VMMS</div>
-      <h1>Work Order ${escapeHtml(displayValue(workOrder.number))}</h1>
+      <h1>Work order ${escapeHtml(displayValue(workOrder.number))}</h1>
       <p class="generated">Generated ${escapeHtml(generatedLabel)}</p>
     </header>
     <section id="details">
@@ -165,7 +165,7 @@ export function buildWorkOrderPdfHtml(
       <h3>Work summary</h3>
       <p>${escapeHtml(displayValue(workOrder.summary))}</p>
       ${workOrder.rejectionRemarks.trim()
-        ? `<h3>Chief Mechanic remarks</h3><div class="remarks">${escapeHtml(workOrder.rejectionRemarks)}</div>`
+        ? `<h3>Chief mechanic remarks</h3><div class="remarks">${escapeHtml(workOrder.rejectionRemarks)}</div>`
         : ""}
       ${workOrder.maintenanceRemarks.trim()
         ? `<h3>Mechanic maintenance remarks</h3><div class="remarks">${escapeHtml(workOrder.maintenanceRemarks)}</div>`

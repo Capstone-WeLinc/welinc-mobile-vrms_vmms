@@ -362,7 +362,7 @@ export const formatScheduleField = (
   if (field === "accountType") {
     const accountTypeValue = value as string | null | undefined;
     if (!accountTypeValue) return "N/A";
-    if (accountTypeValue === "IN_HOUSE") return "In House";
+    if (accountTypeValue === "IN_HOUSE") return "In-house";
     if (accountTypeValue === "OUTSOURCED") return "Outsourced";
     return String(accountTypeValue);
   }
@@ -541,7 +541,7 @@ export const parseAiExecutionSections = (text: string) => {
       current.items.push(line.replace(/^[-*•]\s*/, ""));
     } else {
       current = {
-        title: "Execution Advisory",
+        title: "Execution advisory",
         items: [line.replace(/^[-*•]\s*/, "")],
       };
     }
