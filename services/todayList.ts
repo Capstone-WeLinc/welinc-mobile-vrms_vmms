@@ -16,7 +16,7 @@ export type VrmsTodayItem = {
   dueAt: string | null;
 };
 
-/** The chief's one summary row ("3 to check, 1 transfer"), opening To check; null when nothing waits. */
+/** What waits for the chief (jobs to check, transfers to decide); null when nothing does. */
 export type VrmsTodayChief = { toCheck: number; transfers: number } | null;
 
 /** What the Dashboard needs from vrms/**: `useVrmsToday(userId, enabled)`. */
@@ -86,15 +86,6 @@ export function buildTodayRows(vrms: VrmsTodayItem[], vmms: MaintenanceSchedule[
   );
 }
 
-/** "3 to check, 1 transfer"; null when nothing waits. */
-export function chiefSummary(chief: VrmsTodayChief): string | null {
-  if (!chief || (chief.toCheck === 0 && chief.transfers === 0)) return null;
-  const parts: string[] = [];
-  if (chief.toCheck > 0) parts.push(`${chief.toCheck} to check`);
-  if (chief.transfers > 0) parts.push(`${chief.transfers} ${chief.transfers === 1 ? "transfer" : "transfers"}`);
-  return parts.join(", ");
-}
-
 /** The Offline pill and the "Last synced" line that replace VMMS's sync box. */
 export function syncPill(
   state: "starting" | "online" | "offline" | "error",
@@ -116,18 +107,20 @@ function lastSyncedText(iso: string, now: Date): string | null {
   return `Last synced ${days} ${days === 1 ? "day" : "days"} ago`;
 }
 
-/** The row's second line: "2 days late" (shown red), "Due 17:00", "Due 5 Dec" or "In progress". */
-export function todayWhen(band: TodayBand, at: string | null, now: Date): { text: string; late: boolean } {
-  const due = at ? new Date(at) : null;
-  if (band === 0 && due && !Number.isNaN(due.getTime())) {
+/** The row's right side: "2 days late" in red, "17:00" or "Today" in amber; nothing for work in progress. */
+export function todayPill(row: Pick<TodayRow, "system" | "band" | "at">, now: Date): { text: string; tone: "late" | "soon" } | null {
+  const due = row.at ? new Date(row.at) : null;
+  const valid = due !== null && !Number.isNaN(due.getTime());
+  if (row.band === 0) {
+    if (!valid) return { text: "Late", tone: "late" };
     const hours = Math.floor((now.getTime() - due.getTime()) / 3_600_000);
-    if (hours < 24) return { text: hours < 1 ? "Just late" : `${hours} h late`, late: true };
+    if (hours < 1) return { text: "Late", tone: "late" };
+    if (hours < 24) return { text: `${hours} h late`, tone: "late" };
     const days = Math.floor(hours / 24);
-    return { text: `${days} ${days === 1 ? "day" : "days"} late`, late: true };
+    return { text: `${days} ${days === 1 ? "day" : "days"} late`, tone: "late" };
   }
-  if (band === 0) return { text: "Late", late: true };
-  if (band === 1 && due) return { text: `Due ${due.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`, late: false };
-  if (band === 1) return { text: "Due today", late: false };
-  if (due) return { text: `In progress · due ${due.toLocaleDateString([], { day: "numeric", month: "short" })}`, late: false };
-  return { text: "In progress", late: false };
+  if (row.band === 2) return null;
+  // A work order is due on a day, a repair at a time
+  if (row.system === "VMMS" || !valid) return { text: "Today", tone: "soon" };
+  return { text: due.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), tone: "soon" };
 }

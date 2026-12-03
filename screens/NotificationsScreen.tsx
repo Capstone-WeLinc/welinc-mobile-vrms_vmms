@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCheck, CheckCircle2, ChevronDown, Inbox as InboxIcon, Play, TriangleAlert, WifiOff } from "lucide-react-native";
+import { CheckCheck, CheckCircle2, ChevronDown, Inbox as InboxIcon, Play, WifiOff } from "lucide-react-native";
 import { toast } from "sonner-native";
+import { LoadError } from "../components/LoadError";
 import { SystemTag } from "../components/SystemTag";
 import { maintenanceLook, repairLook, type EventLook } from "./inboxLook";
 import { EmptyState, Plate, SkeletonRows } from "../vrms/ui/primitives";
@@ -385,18 +386,6 @@ function NowTag({ text }: { text: string }) {
   );
 }
 
-function LoadError({ text, onRetry }: { text: string; onRetry: () => void }) {
-  return (
-    <View style={styles.loadError}>
-      <TriangleAlert size={17} color={ui.lateFg} strokeWidth={2} />
-      <Text accessibilityRole="alert" style={styles.loadErrorText}>{text}</Text>
-      <Pressable accessibilityRole="button" onPress={onRetry} style={styles.retry}>
-        <Text style={styles.retryText}>Retry</Text>
-      </Pressable>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   container: { paddingBottom: 24, flexGrow: 1 },
@@ -429,10 +418,6 @@ const styles = StyleSheet.create({
   earlierPressed: { backgroundColor: ui.soft },
   earlierEvent: { fontSize: 14, fontWeight: "600", color: ui.inkSoft },
   earlierWhen: { fontSize: 13, color: ui.mutedStrong, marginTop: 2 },
-  loadError: { flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 16, marginTop: 8, paddingLeft: 14, paddingRight: 8, borderRadius: radius.field, borderWidth: 1, borderColor: "#f1c4bf", backgroundColor: ui.card },
-  loadErrorText: { flex: 1, fontSize: 14, color: "#7f1d1d" },
-  retry: { minHeight: 48, minWidth: 48, alignItems: "center", justifyContent: "center" },
-  retryText: { fontSize: 15, fontWeight: "600", color: ui.navy },
   older: { height: 48, alignItems: "center", justifyContent: "center", marginTop: 8 },
   criticalLabel: { color: "#991b1b" },
   error: { color: "#a32121" },
