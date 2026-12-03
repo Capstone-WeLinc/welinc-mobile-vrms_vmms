@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react-native";
+import NetInfo from "@react-native-community/netinfo";
 import { Ionicons } from "@expo/vector-icons";
 import {
   Pressable,
@@ -178,7 +179,18 @@ export function DashboardScreen({
     () => buildTodayRows(repairs?.today.items ?? [], vmmsTodaySchedules(schedules, user.id, accessRole)),
     [repairs?.today.items, schedules, user.id, accessRole],
   );
-  const pill = useMemo(() => syncPill(syncState, lastSync, new Date()), [syncState, lastSync]);
+  // AC-35: the Offline pill follows the connection live, and "Last synced" ages by the minute
+  const [netOffline, setNetOffline] = useState(false);
+  const [minute, setMinute] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setMinute((n) => n + 1), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const pill = useMemo(
+    () => syncPill(netOffline ? "offline" : syncState, lastSync, new Date()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- minute re-reads the clock
+    [netOffline, syncState, lastSync, minute],
+  );
   const chiefLine = chiefSummary(repairs?.today.chief ?? null);
 
   const loadCache = useCallback(async () => {
@@ -220,6 +232,16 @@ export function DashboardScreen({
   }, [applySyncResult, loadCache, onLoadingChange, syncService]);
 
   useEffect(() => {
+    let wasOffline = false;
+    return NetInfo.addEventListener((state) => {
+      const offline = state.isConnected === false || state.isInternetReachable === false;
+      setNetOffline(offline);
+      // Back online: sync at once instead of waiting for a pull
+      if (wasOffline && !offline) void synchronize();
+      wasOffline = offline;
+    });
+  }, [synchronize]);
+  useEffect(() => {
     // Show cached data immediately while the sync request runs.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadCache();
@@ -250,7 +272,7 @@ export function DashboardScreen({
         <View style={styles.syncLine}>
           {pill.offline ? (
             <View style={styles.offlinePill}>
-              <Text style={styles.offlineText}>{syncState === "error" ? "Sync failed" : "Offline"}</Text>
+              <Text style={styles.offlineText}>{!netOffline && syncState === "error" ? "Sync failed" : "Offline"}</Text>
             </View>
           ) : null}
           {pill.lastSynced ? <Text style={styles.timestamp}>{pill.lastSynced}</Text> : null}
