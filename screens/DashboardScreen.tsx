@@ -26,12 +26,10 @@ import {
   type TodayRow,
   type VrmsTodaySource,
 } from "../services/todayList";
-import { MaintenanceStatusLegend } from "../components/MaintenanceStatusLegend";
 import type {
   DashboardWorkOrderFilter,
   DashboardWorkOrderStatus,
 } from "./workOrderDashboardFilter";
-import { workOrderStatusColors, workOrderStatusTextColors } from "./workOrderStatusColors";
 
 type MechanicPerformanceSummary = {
   key: string;
@@ -69,17 +67,12 @@ function getScheduleWorkflowStatus(schedule: MaintenanceSchedule, progress: Reco
   }
 }
 
-function getDashboardMetricColors(status: DashboardWorkOrderStatus) {
-  switch (status) {
-    case "Pending": return { container: workOrderStatusColors.pending, text: workOrderStatusTextColors.pending };
-    case "Due": return { container: workOrderStatusColors.due, text: workOrderStatusTextColors.due };
-    case "In Progress": return { container: workOrderStatusColors.inProgress, text: workOrderStatusTextColors.inProgress };
-    case "Overdue": return { container: workOrderStatusColors.overdue, text: workOrderStatusTextColors.overdue };
-    case "Awaiting Review": return { container: workOrderStatusColors.verification, text: workOrderStatusTextColors.verification };
-    case "Completed": return { container: workOrderStatusColors.completed, text: workOrderStatusTextColors.completed };
-    case "Returned": return { container: workOrderStatusColors.rejected, text: workOrderStatusTextColors.rejected };
-    default: return { container: workOrderStatusColors.pending, text: workOrderStatusTextColors.pending };
-  }
+// Build 3 tap: the metric cards carry plain labels and counts in the shared card style; no colour
+// carries meaning, so the Dashboard needs no colour legend.
+const NEUTRAL_METRIC = { container: { backgroundColor: "#f8fafc", borderColor: "#e6e9f1" }, text: "#0f172a" };
+
+function getDashboardMetricColors(_status: DashboardWorkOrderStatus) {
+  return NEUTRAL_METRIC;
 }
 
 function summarizeMechanicWork(schedules: MaintenanceSchedule[]): MechanicPerformanceSummary[] {
@@ -440,7 +433,6 @@ export function DashboardScreen({
               )
             ) : (
               <>
-                <MaintenanceStatusLegend />
                 {mechanicPerformance.length === 0 ? (
                   <Text style={styles.emptyCard}>You have no assigned work orders yet.</Text>
                 ) : mechanicPerformance.map((summary) => {
