@@ -1,5 +1,10 @@
 import NetInfo from '@react-native-community/netinfo';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
+
+import { cachedPermissions, refreshPermissions } from './api/endpoints';
+import { nextPermissions } from './logic/permissions';
+import type { VrmsPermissions } from './types';
 
 // VRMS spec 0035 child 0002: what every Repairs screen needs from the app, given once by the
 // shell around the navigator (screens in a stack take no props from App.tsx).
@@ -10,12 +15,20 @@ export type VrmsSession = {
   refreshSignal: number;
   /** The phone has no connection (the Offline pill, AC-11; the chief's lock, AC-30). */
   offline: boolean;
+  /**
+   * AC-4: the caller's VRMS permission keys. Read from vrms_permissions first, then from
+   * GET /vrms/permissions/me at sign in, on each return to the foreground and on reconnect;
+   * a new object only when `version` changes, so screens re-render only then.
+   */
+  permissions: VrmsPermissions | null;
 };
 
 const Context = createContext<VrmsSession | null>(null);
 
 export function VrmsSessionProvider({ userId, refreshSignal = 0, children }: { userId: string; refreshSignal?: number; children: ReactNode }) {
   const [offline, setOffline] = useState(false);
+  const [permissions, setPermissions] = useState<VrmsPermissions | null>(null);
+
   useEffect(
     () =>
       NetInfo.addEventListener((state) => {
@@ -23,7 +36,36 @@ export function VrmsSessionProvider({ userId, refreshSignal = 0, children }: { u
       }),
     [],
   );
-  const value = useMemo(() => ({ userId, refreshSignal, offline }), [userId, refreshSignal, offline]);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () =>
+      refreshPermissions()
+        .then(({ permissions: fetched }) => active && setPermissions((current) => nextPermissions(current, fetched)))
+        .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the cached copy and the server answer arrive later
+    setPermissions(null);
+    void cachedPermissions()
+      .then((cached) => active && cached && setPermissions((current) => current ?? cached))
+      .catch(() => undefined)
+      .finally(() => void refresh());
+    const app = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refresh();
+    });
+    let wasOffline = false;
+    const net = NetInfo.addEventListener((state) => {
+      const nowOffline = state.isConnected === false || state.isInternetReachable === false;
+      if (wasOffline && !nowOffline) void refresh();
+      wasOffline = nowOffline;
+    });
+    return () => {
+      active = false;
+      app.remove();
+      net();
+    };
+  }, [userId]);
+
+  const value = useMemo(() => ({ userId, refreshSignal, offline, permissions }), [userId, refreshSignal, offline, permissions]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

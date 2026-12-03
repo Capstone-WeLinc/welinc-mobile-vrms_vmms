@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
 
-import { cachedPermissions, fetchSentBackIds, refreshPermissions } from '../api/endpoints';
+import { fetchSentBackIds } from '../api/endpoints';
 import { isOfflineError } from '../api/client';
 import { onTicketsChanged } from '../events';
 import { toDoSections, waitingCards } from '../logic/myTickets';
 import { repairTabs } from '../logic/permissions';
+import { useVrmsSession } from '../session';
 import { readCachedTickets } from '../repositories/ticketCache';
-import type { TicketDetail, VrmsPermissions } from '../types';
+import type { TicketDetail } from '../types';
 import { useTicketList } from './useTicketList';
 
 // VRMS spec 0035 child 0002, K6: the Repairs tab's data. My tickets and Done come from the
@@ -15,11 +16,11 @@ import { useTicketList } from './useTicketList';
 // whose cached detail carries a send back); Waiting reads the cached details.
 
 export function useRepairsHome(userId: string, refreshSignal: number) {
+  const { permissions } = useVrmsSession();
   const mine = useTicketList(userId, 'mine');
   const done = useTicketList(userId, 'done');
   const [sentBackIds, setSentBackIds] = useState<Set<string> | null>(null);
   const [details, setDetails] = useState<Map<string, TicketDetail>>(new Map());
-  const [permissions, setPermissions] = useState<VrmsPermissions | null>(null);
 
   const readDetails = useCallback(async () => {
     const cached = await readCachedTickets(userId);
@@ -28,16 +29,13 @@ export function useRepairsHome(userId: string, refreshSignal: number) {
 
   const refreshExtras = useCallback(async () => {
     try {
-      const [ids, keys] = await Promise.all([fetchSentBackIds(), refreshPermissions()]);
-      setSentBackIds(new Set(ids));
-      setPermissions(keys.permissions);
+      setSentBackIds(new Set(await fetchSentBackIds()));
     } catch (error) {
       if (!isOfflineError(error)) setSentBackIds((current) => current);
     }
   }, []);
 
   useEffect(() => {
-    void cachedPermissions().then((cached) => setPermissions((current) => current ?? cached)).catch(() => undefined);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the cache read and the server answer arrive later
     void readDetails().catch(() => undefined);
     void refreshExtras();

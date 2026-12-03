@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { cachedPermissions } from '../api/endpoints';
 import { AddPhotoSheet, HistoryTab, InfoTab, PhotosTab } from '../components/ticket/OtherTabs';
 import { WorkTab } from '../components/ticket/WorkTab';
 import { useTicket } from '../hooks/useTicket';
@@ -17,7 +16,7 @@ import { blockedText, canEditSteps, headerLine, menuItems, showsAi, stepsMode, t
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
 import { effectiveBlock } from '../sync/overlay';
-import type { TicketDetail, TicketIssue, VrmsPermissions } from '../types';
+import type { TicketDetail, TicketIssue } from '../types';
 import { haptic, showToast } from '../ui/feedback';
 import { Button, Card, DueTag, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
@@ -43,7 +42,7 @@ export type TicketExtras = {
 };
 
 export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsScreenProps<'Ticket'> & { extras?: TicketExtras }) {
-  const { userId, offline } = useVrmsSession();
+  const { userId, offline, permissions } = useVrmsSession();
   const insets = useSafeAreaInsets();
   const { ticketId, from = 'Repairs' } = route.params;
   const state = useTicket(userId, ticketId, !offline);
@@ -51,14 +50,12 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline);
   const [tab, setTab] = useState<Tab>('work');
   const [folded, setFolded] = useState(false);
-  const [permissions, setPermissions] = useState<VrmsPermissions | null>(null);
   const [barError, setBarError] = useState<string | null>(null);
   const menu = useRef<SheetHandle>(null);
   const startSheet = useRef<SheetHandle>(null);
   const addSheet = useRef<SheetHandle>(null);
 
   useEffect(() => {
-    void cachedPermissions().then(setPermissions).catch(() => undefined);
     void markLastWorked(ticketId).catch(() => undefined);
   }, [ticketId]);
 

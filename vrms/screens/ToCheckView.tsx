@@ -5,7 +5,7 @@ import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-nativ
 
 import { vrmsApi } from '../api/client';
 import { approveTransfer, failureParts, fetchRoster, rejectTransfer } from '../api/decisions';
-import { cachedPermissions, fetchTransferQueue } from '../api/endpoints';
+import { fetchTransferQueue } from '../api/endpoints';
 import { useTicketList } from '../hooks/useTicketList';
 import { decisionFailure, pickOptional, replacementChoices, workloadText, type RosterRow } from '../logic/decisions';
 import { remarksError } from '../logic/forms';
@@ -33,24 +33,22 @@ function ago(at: string): string {
 }
 
 export function ToCheckView({ onCount, navigation }: Props) {
-  const { userId, offline } = useVrmsSession();
+  const { userId, offline, permissions } = useVrmsSession();
   const signoff = useTicketList(userId, 'signoff');
   const [queue, setQueue] = useState<TransferQueue | null>(null);
-  const [canAssign, setCanAssign] = useState(false);
   const [deciding, setDeciding] = useState<Deciding | null>(null);
   const approveSheet = useRef<SheetHandle>(null);
   const rejectSheet = useRef<SheetHandle>(null);
   const rows = [...signoff.tickets].sort((a, b) => (a.statusChangedAt ?? a.updatedAt).localeCompare(b.statusChangedAt ?? b.updatedAt));
 
   const loadQueue = useCallback(async () => {
-    const permissions = await cachedPermissions().catch(() => null);
-    const allowed = showsTransferQueue(permissions);
-    setCanAssign(allowed);
-    if (!allowed) return;
+    if (!showsTransferQueue(permissions)) return;
     const cached = await readTransferQueue(userId).catch(() => null);
     if (cached) setQueue(cached);
     if (!offline) setQueue(await fetchTransferQueue(userId).catch(() => cached));
-  }, [offline, userId]);
+  }, [offline, permissions, userId]);
+
+  const canAssign = showsTransferQueue(permissions);
 
   useFocusEffect(
     useCallback(() => {

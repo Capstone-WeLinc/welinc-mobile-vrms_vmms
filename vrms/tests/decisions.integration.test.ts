@@ -1,4 +1,5 @@
 import { closeFieldOf, decisionFailure, pickOptional, replacementChoices, workloadText, type RosterRow } from '../logic/decisions';
+import { nextPermissions } from '../logic/permissions';
 import type { TicketDetail } from '../types';
 
 const row = (mechanicId: string, extra: Partial<RosterRow> = {}): RosterRow => ({
@@ -54,5 +55,18 @@ describe('decisionFailure', () => {
   it('puts the odometer error under its field', () => {
     expect(closeFieldOf('CLOSING_ODOMETER_BELOW_OPENING')).toBe('closingOdometer');
     expect(closeFieldOf('COSTS_REQUIRED')).toBeNull();
+  });
+});
+
+describe('nextPermissions (AC-4)', () => {
+  const keys = (version: number, list: string[]) => ({ keys: list, version, modules: [], inRoster: true }) as never;
+  it('keeps the same object while the version is the same', () => {
+    const current = keys(3, ['ticket.view']);
+    expect(nextPermissions(current, keys(3, ['ticket.view']))).toBe(current);
+  });
+  it('takes the new copy when the version changes or nothing is held', () => {
+    const fetched = keys(4, ['ticket.view', 'ticket.verify']);
+    expect(nextPermissions(keys(3, []), fetched)).toBe(fetched);
+    expect(nextPermissions(null, fetched)).toBe(fetched);
   });
 });

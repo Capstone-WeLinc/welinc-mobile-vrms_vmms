@@ -4,7 +4,6 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 
 import { queueSuggestion, queueTransferRequest } from '../../actions';
 import { vrmsApi } from '../../api/client';
-import { cachedPermissions } from '../../api/endpoints';
 import { NOTE_MAX, transferBody } from '../../logic/forms';
 import { suggestionDraft, suggestReason, SUGGESTION_MAX, SUGGESTION_MIN, type LocalSuggestions, type MenuItem, type SuggestReason } from '../../logic/ticketRules';
 import { readMeta, writeMeta } from '../../repositories/ticketCache';
@@ -21,17 +20,15 @@ import type { TicketExtras } from '../../screens/RepairTicketScreen';
 type Option = { id: string; name: string };
 type Mechanic = Option & { openCount: number; busy: boolean };
 
-export function useMechanicExtras(userId: string, offline: boolean): { extras: TicketExtras; sheets: React.ReactNode } {
+export function useMechanicExtras(userId: string, offline: boolean, permissions: VrmsPermissions | null): { extras: TicketExtras; sheets: React.ReactNode } {
   const transfer = useRef<SheetHandle>(null);
   const suggest = useRef<SheetHandle>(null);
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
   const [target, setTarget] = useState<{ issue: TicketIssue; reason: SuggestReason } | null>(null);
   const [local, setLocal] = useState<LocalSuggestions>({});
-  const [permissions, setPermissions] = useState<VrmsPermissions | null>(null);
 
   useEffect(() => {
     void readMeta<LocalSuggestions>('vrms_suggestions_local').then((value) => setLocal(value ?? {})).catch(() => undefined);
-    void cachedPermissions().then(setPermissions).catch(() => undefined);
   }, []);
 
   const remember = useCallback(

@@ -37,6 +37,11 @@ export function firstTab(tabs: TabKey[], toCheckCount: number): TabKey | null {
 }
 
 /** AC-4: a changed `version` refreshes the tab, its To check gate and the "…" menu. */
+/** AC-4: keep the current object while `version` is the same, so nothing re-renders. */
+export function nextPermissions(current: VrmsPermissions | null, fetched: VrmsPermissions): VrmsPermissions {
+  return current && !permissionsChanged(current, fetched) ? current : fetched;
+}
+
 export function permissionsChanged(before: VrmsPermissions | null, after: VrmsPermissions): boolean {
   return before === null || String(before.version) !== String(after.version);
 }
