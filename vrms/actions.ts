@@ -1,8 +1,9 @@
-import { cancelQueued, changeQueuedPhoto, enqueue } from './repositories/outbox';
+import { cancelQueued, changeQueuedPhoto, enqueue, notAppliedRows, waitingRowsFor } from './repositories/outbox';
 import { outboxChanged, syncNow } from './sync/engine';
 import {
   attachmentKindFor,
   type ChecklistPayload,
+  type OutboxRow,
   type SuggestionPayload,
   type TransferRequestPayload,
 } from './sync/replayRules';
@@ -25,8 +26,29 @@ async function queue(
   return row.id;
 }
 
-export function queueChecklist(owner: string, ticketId: string, payload: ChecklistPayload) {
-  return queue(owner, 'ticket.checklist', ticketId, payload);
+/** How long Save waits for the server before the change is left to send by itself. */
+const SAVE_WAIT_MS = 8_000;
+
+export type SaveResult = { state: 'saved' } | { state: 'waiting' } | { state: 'refused'; row: OutboxRow };
+
+/** AC-22: queues the step edit and, online, waits for the server's answer. */
+export async function saveChecklist(owner: string, ticketId: string, payload: ChecklistPayload, online: boolean): Promise<SaveResult> {
+  const row = await enqueue({ owner, kind: 'ticket.checklist', ticketId, payload });
+  outboxChanged();
+  if (!online) return { state: 'waiting' };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    syncNow(owner).catch(() => undefined),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, SAVE_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  // Waiting is read first: a row refused in between is then found below, never missed
+  const waits = (await waitingRowsFor(owner, ticketId)).some((one) => one.id === row.id);
+  if (waits) return { state: 'waiting' };
+  const refused = (await notAppliedRows(owner, ticketId)).find((one) => one.id === row.id);
+  return refused ? { state: 'refused', row: refused } : { state: 'saved' };
 }
 
 /** AC-15 and AC-38: a photo still queued is changed in place; a stored one queues a move. */
