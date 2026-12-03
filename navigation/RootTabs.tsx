@@ -1,4 +1,6 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useCallback, useContext, type ReactNode } from "react";
+import { BackHandler } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
 import { createBottomTabNavigator, type BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -22,6 +24,8 @@ export type ShellRender = {
   screen: (key: Exclude<ScreenKey, "repairs">) => ReactNode;
   /** Profile > Repair notifications (AC-33). */
   repairNotifications: (goBack: () => void) => ReactNode;
+  /** Android back on Maintenance: true when the shell sent it somewhere (back to the Inbox). */
+  onMaintenanceBack: () => boolean;
 };
 
 const ShellContext = createContext<ShellRender | null>(null);
@@ -46,7 +50,17 @@ function DashboardHome() {
   return <>{useShellRender().screen("dashboard")}</>;
 }
 function WorkOrdersHome() {
-  return <>{useShellRender().screen("work-orders")}</>;
+  const shell = useShellRender();
+  // Registered here, after the NavigationContainer's own handler, so Android calls it first
+  // (last registered runs first); only while Maintenance is focused.
+  const { onMaintenanceBack } = shell;
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", onMaintenanceBack);
+      return () => sub.remove();
+    }, [onMaintenanceBack]),
+  );
+  return <>{shell.screen("work-orders")}</>;
 }
 
 // The ticket and the screens it opens, registered by name (vrms/screens/index.ts)

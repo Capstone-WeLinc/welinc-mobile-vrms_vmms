@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Animated,
   AppState,
-  BackHandler,
   ActivityIndicator,
   Dimensions,
   Easing,
@@ -284,16 +283,14 @@ export default function App() {
   const focusedTab = useRef<ScreenKey | null>(null);
   // A VMMS work order opened from the Inbox: Android back returns to the Inbox, not the home tab
   const returnToTab = useRef<ScreenKey | null>(null);
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      const back = returnToTab.current;
-      if (focusedTab.current !== "work-orders" || !back || !navigationRef.isReady()) return false;
-      returnToTab.current = null;
-      navigationRef.navigate(back);
-      return true;
-    });
-    return () => sub.remove();
-  }, []);
+  // Stable, so the Maintenance tab's back handler registers once per focus
+  const [onMaintenanceBack] = useState(() => () => {
+    const back = returnToTab.current;
+    if (!back || !navigationRef.isReady()) return false;
+    returnToTab.current = null;
+    navigationRef.navigate(back);
+    return true;
+  });
   // A tab's loading line shows only while that tab is open (every visited tab stays mounted).
   // Stable per tab: VMMS's screens reload when this callback changes.
   const [loadingFor] = useState(() => {
@@ -1358,6 +1355,7 @@ export default function App() {
           value={{
             screen: renderScreen,
             repairNotifications: (goBack) => <RepairNotificationsScreen source={vrmsPreferences} onBack={goBack} />,
+            onMaintenanceBack,
           }}
         >
           <VrmsSessionGate userId={user.id} enabled={holdsVrms} refreshSignal={repairsRefresh}>
