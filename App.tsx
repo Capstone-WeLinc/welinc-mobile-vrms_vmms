@@ -20,7 +20,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardAwareScrollView, KeyboardProvider } from "react-native-keyboard-controller";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
-import { Toaster, toast } from "sonner-native";
+import { toast } from "sonner-native";
 import { NavigationContainer, StackActions, createNavigationContainerRef } from "@react-navigation/native";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 
@@ -95,6 +95,7 @@ import { RootTabs, ShellRenderProvider } from "./navigation/RootTabs";
 import type { RootTabParams } from "./navigation/types";
 import { ShellTabBar, TAB_LABELS } from "./navigation/ShellTabBar";
 import { TabTitle } from "./navigation/TabTitle";
+import { ShellToaster } from "./navigation/ShellToaster";
 import { buildInboxRows, type VrmsInboxGroup } from "./services/inboxRows";
 import { repairsSummary } from "./services/repairNotifications";
 import { RepairNotificationsScreen } from "./screens/RepairNotificationsScreen";
@@ -1394,17 +1395,7 @@ export default function App() {
           <SafeAreaView style={styles.safeArea} edges={user && startupStatus !== "loading" && startupStatus !== "error" && !showSplash ? [] : undefined}>
             {renderContent()}
           </SafeAreaView>
-          <Toaster
-            position="bottom-center"
-            offset={96}
-            toastOptions={{
-              style: { backgroundColor: "#0f1445", borderColor: "#0f1445" },
-              titleStyle: { color: "#ffffff" },
-              descriptionStyle: { color: "#cbd5e1" },
-              actionButtonStyle: { backgroundColor: "#e8b800" },
-              actionButtonTextStyle: { color: "#0f1445", fontWeight: "700" },
-            }}
-          />
+          <ShellToaster />
         </BottomSheetModalProvider>
         <StatusBar style="auto" />
       </SafeAreaProvider>
