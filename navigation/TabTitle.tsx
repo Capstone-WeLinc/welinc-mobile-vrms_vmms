@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Search } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 // VRMS spec 0035 child 0002, AC-1 and AC-3: each tab's big title; Dashboard and Maintenance carry
 // VMMS's global search in this row (the same overlay as before).
@@ -7,8 +8,9 @@ import { Search } from "lucide-react-native";
 type Props = { title: string; onSearch?: () => void; searchLabel?: string };
 
 export function TabTitle({ title, onSearch, searchLabel = "Search" }: Props) {
+  const insets = useSafeAreaInsets();
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, { paddingTop: insets.top + 12 }]}>
       <Text accessibilityRole="header" style={styles.title} numberOfLines={1}>
         {title}
       </Text>
@@ -33,7 +35,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
     paddingHorizontal: 20,
-    paddingTop: 20,
     paddingBottom: 8,
     backgroundColor: "#f1f5f9",
   },

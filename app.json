@@ -47,6 +47,10 @@
     },
     "updates": {
       "url": "https://u.expo.dev/fafef85d-2c75-4e30-907d-31f6a616be9f"
+    },
+    "androidNavigationBar": {
+      "enforceContrast": false,
+      "barStyle": "dark-content"
     }
   }
 }

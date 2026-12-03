@@ -3,6 +3,7 @@ import { BackHandler, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, 
 import { BottomSheetBackdrop, BottomSheetModal, BottomSheetView, type BottomSheetBackdropProps } from "@gorhom/bottom-sheet";
 import { Bell, ChevronLeft, ChevronRight, Mail, RotateCcw, Smartphone } from "lucide-react-native";
 import { toast } from "sonner-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { bellDisabled, bellNote, EMAIL_UNAVAILABLE_TEXT, groupPreferences } from "../vrms/logic/push";
 import {
@@ -29,6 +30,7 @@ type Props = { source: VrmsPreferencesSource; onBack: () => void };
 
 export function RepairNotificationsScreen({ source, onBack }: Props) {
   const { view, pushPermission, save, error, refresh } = source;
+  const insets = useSafeAreaInsets();
   const sheet = useRef<BottomSheetModal>(null);
   const [openType, setOpenType] = useState<string | null>(null);
 
@@ -76,7 +78,7 @@ export function RepairNotificationsScreen({ source, onBack }: Props) {
 
   if (!view) {
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, { paddingTop: insets.top }]}>
         <TitleRow onBack={onBack} />
         {error ? (
           <View style={styles.retryLine}>
@@ -98,7 +100,7 @@ export function RepairNotificationsScreen({ source, onBack }: Props) {
   const position = openType ? sheetPosition(view.types, openType) : null;
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
       <TitleRow
         onBack={onBack}
         onReset={
@@ -107,7 +109,7 @@ export function RepairNotificationsScreen({ source, onBack }: Props) {
             : undefined
         }
       />
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}>
         <View style={styles.legend}>
           {banners.showPush ? <Legend icon="push" label="Push" /> : null}
           <Legend icon="inbox" label="Inbox" />
@@ -153,7 +155,7 @@ export function RepairNotificationsScreen({ source, onBack }: Props) {
       </ScrollView>
 
       <BottomSheetModal ref={sheet} backdropComponent={backdrop} onChange={(index) => index < 0 && setOpenType(null)}>
-        <BottomSheetView style={styles.sheet}>
+        <BottomSheetView style={[styles.sheet, { paddingBottom: insets.bottom + 24 }]}>
           {current ? (
             <>
               <Text style={styles.sheetPos}>{position?.label}</Text>
@@ -336,7 +338,7 @@ const styles = StyleSheet.create({
   switchRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48 },
   switchLabel: { fontSize: 16, color: "#0f172a" },
   note: { fontSize: 12, color: "#64748b", marginTop: 2 },
-  sheetFoot: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 4 },
+  sheetFoot: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 12 },
   navBtn: { width: 44, height: 44, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: "#eef0f6" },
   disabled: { opacity: 0.4 },
   defaultBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 44 },

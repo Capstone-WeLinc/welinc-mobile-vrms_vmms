@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Bell, CircleUserRound, ClipboardCheck, LayoutDashboard, Wrench, type LucideIcon } from "lucide-react-native";
 
 import type { ScreenKey } from "../vrms/logic/audiences";
 
 // VRMS spec 0035 child 0002, AC-1 (K6 board): the bottom tab bar with labels and Lucide outline
-// icons, a soft pill behind the current tab, and the Inbox badge. The app's root safe area
-// already keeps it above the phone's navigation bar.
+// icons, a filled navy-tint pill behind the current tab (Material 3), and the Inbox badge. Its
+// white runs under the phone's navigation bar (edge to edge), so 3-button and gesture
+// navigation read as one surface with it.
 
 export const TAB_LABELS: Record<ScreenKey, string> = {
   dashboard: "Dashboard",
@@ -40,11 +42,12 @@ type Props = {
 };
 
 export function ShellTabBar({ tabs, current, onPress, inboxBadge, above, hidden }: Props) {
+  const insets = useSafeAreaInsets();
   if (hidden) return null;
   return (
     <View>
       {above}
-      <View accessibilityRole="tablist" style={styles.bar}>
+      <View accessibilityRole="tablist" style={[styles.bar, { paddingBottom: insets.bottom + 8 }]}>
         {tabs.map((key) => {
           const on = key === current;
           const Icon = TAB_ICONS[key];
@@ -59,7 +62,7 @@ export function ShellTabBar({ tabs, current, onPress, inboxBadge, above, hidden 
               style={styles.tab}
             >
               <View style={[styles.pill, on && styles.pillOn]}>
-                <Icon size={22} strokeWidth={1.8} color={on ? NAVY : MUTED} />
+                <Icon size={22} strokeWidth={on ? 2.2 : 1.8} color={on ? NAVY : MUTED} />
               </View>
               <Text numberOfLines={1} style={[styles.label, on && styles.labelOn]}>
                 {TAB_LABELS[key]}
@@ -83,15 +86,14 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
     borderTopWidth: 1,
     borderTopColor: "#e6e9f1",
-    paddingTop: 6,
-    paddingBottom: 10,
+    paddingTop: 8,
     paddingHorizontal: 4,
   },
   tab: { flex: 1, minWidth: 0, alignItems: "center", gap: 4, minHeight: 52 },
-  pill: { width: 56, height: 30, borderRadius: 999, alignItems: "center", justifyContent: "center" },
-  pillOn: { backgroundColor: "#e3e6f3" },
+  pill: { width: 64, height: 32, borderRadius: 999, alignItems: "center", justifyContent: "center" },
+  pillOn: { backgroundColor: "#d6dbf5" },
   label: { fontSize: 11, fontWeight: "500", color: MUTED, letterSpacing: -0.1 },
-  labelOn: { color: NAVY, fontWeight: "700" },
+  labelOn: { color: NAVY, fontWeight: "800" },
   badge: {
     position: "absolute",
     top: 0,

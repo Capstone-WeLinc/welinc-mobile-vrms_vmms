@@ -778,7 +778,7 @@ export default function App() {
     const shellOverlays = (
       <>
         {isSearchOpen ? (
-          <View style={styles.searchOverlay}>
+          <SafeAreaView edges={["top", "bottom"]} style={styles.searchOverlay}>
             <View style={styles.searchSheet}>
               <View style={styles.searchHeaderRow}>
                 <Text style={styles.searchTitle}>Global Search</Text>
@@ -919,7 +919,7 @@ export default function App() {
                 ) : null}
               </ScrollView>
             </View>
-          </View>
+          </SafeAreaView>
         ) : null}
 
         <ConfirmationDialog
@@ -1374,7 +1374,11 @@ export default function App() {
       <KeyboardProvider>
       <SafeAreaProvider>
         <BottomSheetModalProvider>
-          <SafeAreaView style={styles.safeArea}>{renderContent()}</SafeAreaView>
+          {/* Signed in, every screen takes its own insets (the tab bar runs under the phone's
+              navigation bar, repairs' screens pad themselves), so the root pads only before that */}
+          <SafeAreaView style={styles.safeArea} edges={user && startupStatus !== "loading" && startupStatus !== "error" && !showSplash ? [] : undefined}>
+            {renderContent()}
+          </SafeAreaView>
           <Toaster
             position="bottom-center"
             offset={96}
