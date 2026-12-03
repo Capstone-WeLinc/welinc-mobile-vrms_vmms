@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { unreadVrmsItemIds, undoMarkAllLocally, type VrmsGroupedInbox, type VrmsGroupItem, type VrmsInboxGroup } from '../../services/inboxRows';
 import { isOfflineError, vrmsApi } from '../api/client';
 import { onTicketsChanged } from '../events';
-import { appendGroups, cachedPageFor, nowTagFor, readTicketLocally, type CachedInboxPage } from '../logic/inboxGroups';
+import { appendGroups, cachedPageFor, nowTagFor, readAllLocally, readTicketLocally, refreshFirstPage, type CachedInboxPage } from '../logic/inboxGroups';
 import { readCachedTickets, readMeta, writeMeta } from '../repositories/ticketCache';
 
 // VRMS spec 0035 child 0002, task 8 (AC-31, AC-32): the VRMS half of the Inbox, one group per
@@ -42,11 +42,16 @@ export function useVrmsInboxGrouped(userId: string | undefined, enabled: boolean
   const [, setStatusVersion] = useState(0);
   const current = useRef(userId);
   const busy = useRef(false);
+  const moreBusy = useRef(false);
+  // Older pages are loaded past the first: a refresh keeps them and their cursor.
+  const olderLoaded = useRef(false);
+  const cursorRef = useRef<string | null>(null);
   const groupsRef = useRef<VrmsInboxGroup[]>([]);
 
   useEffect(() => {
     groupsRef.current = groups;
-  }, [groups]);
+    cursorRef.current = nextCursor;
+  }, [groups, nextCursor]);
 
   const refresh = useCallback(async () => {
     if (!userId || !enabled || busy.current) return;
@@ -55,8 +60,12 @@ export function useVrmsInboxGrouped(userId: string | undefined, enabled: boolean
     try {
       const { data } = await vrmsApi.get<GroupedPage>(URL, { params: { view: 'grouped', filter: 'all', limit: PAGE } });
       if (current.current !== userId) return;
-      setGroups(data.groups);
-      setNextCursor(data.nextCursor);
+      const keepOlder = olderLoaded.current && data.nextCursor !== null;
+      setGroups(refreshFirstPage(groupsRef.current, data.groups, keepOlder));
+      if (!keepOlder) {
+        olderLoaded.current = false;
+        setNextCursor(data.nextCursor);
+      }
       setUnreadGroups(data.counts.unreadGroups);
       setFromCache(false);
       setError(null);
@@ -81,20 +90,25 @@ export function useVrmsInboxGrouped(userId: string | undefined, enabled: boolean
   }, [userId, enabled]);
 
   const loadMore = useCallback(async () => {
-    if (!userId || !enabled || !nextCursor || busy.current || fromCache) return;
-    busy.current = true;
+    const cursor = cursorRef.current ?? nextCursor;
+    if (!userId || !enabled || !cursor || moreBusy.current || fromCache) return;
+    moreBusy.current = true;
     setLoadingMore(true);
     try {
-      const { data } = await vrmsApi.get<GroupedPage>(URL, { params: { view: 'grouped', filter: 'all', limit: PAGE, cursor: nextCursor } });
+      const { data } = await vrmsApi.get<GroupedPage>(URL, { params: { view: 'grouped', filter: 'all', limit: PAGE, cursor } });
       if (current.current !== userId) return;
-      setGroups((loaded) => appendGroups(loaded, data.groups));
+      olderLoaded.current = true;
+      const next = appendGroups(groupsRef.current, data.groups);
+      groupsRef.current = next;
+      cursorRef.current = data.nextCursor;
+      setGroups(next);
       setNextCursor(data.nextCursor);
       setUnreadGroups(data.counts.unreadGroups);
       setError(null);
     } catch {
       if (current.current === userId) setError("Older Repairs notifications couldn't load.");
     } finally {
-      busy.current = false;
+      moreBusy.current = false;
       if (current.current === userId) setLoadingMore(false);
     }
   }, [userId, enabled, nextCursor, fromCache]);
@@ -102,6 +116,8 @@ export function useVrmsInboxGrouped(userId: string | undefined, enabled: boolean
   useEffect(() => {
     current.current = userId;
     busy.current = false;
+    moreBusy.current = false;
+    olderLoaded.current = false;
     // A new person never sees the last person's rows.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setGroups([]);
@@ -138,27 +154,38 @@ export function useVrmsInboxGrouped(userId: string | undefined, enabled: boolean
     [userId],
   );
 
+  // Mark all as read shows at once; a failure puts the rows back and rejects (it needs a connection).
   const markAllRead = useCallback(async () => {
-    const ids = unreadVrmsItemIds(groupsRef.current);
-    await vrmsApi.patch(`${URL}/read-all`);
-    if (current.current === userId) {
-      const at = new Date().toISOString();
-      const read = (item: VrmsGroupItem): VrmsGroupItem => (item.isRead ? item : { ...item, isRead: true, readAt: at });
-      setGroups((loaded) => loaded.map((group) => ({ ...group, unreadCount: 0, latest: read(group.latest), items: group.items.map(read) })));
-      setUnreadGroups(0);
+    const before = groupsRef.current;
+    const unreadBefore = unreadGroups;
+    const ids = unreadVrmsItemIds(before);
+    const read = readAllLocally(before, new Date().toISOString());
+    groupsRef.current = read;
+    setGroups(read);
+    setUnreadGroups(0);
+    try {
+      await vrmsApi.patch(`${URL}/read-all`);
+    } catch (caught) {
+      if (current.current === userId) {
+        groupsRef.current = before;
+        setGroups(before);
+        setUnreadGroups(unreadBefore);
+      }
+      throw caught;
     }
     return ids;
-  }, [userId]);
+  }, [userId, unreadGroups]);
 
+  // Undo shows at once too; the server calls follow.
   const undo = useCallback(
     async (ids: readonly string[]) => {
-      await Promise.all(ids.map((id) => vrmsApi.patch(`${URL}/${id}/unread`)));
-      if (current.current !== userId) return;
       const next = undoMarkAllLocally(groupsRef.current, ids);
+      groupsRef.current = next;
       setGroups(next);
       setUnreadGroups(next.filter((group) => group.unreadCount > 0).length);
+      await Promise.all(ids.map((id) => vrmsApi.patch(`${URL}/${id}/unread`).catch(() => undefined)));
     },
-    [userId],
+    [],
   );
 
   const loadGroupItems = useCallback(async (ticketId: string) => {
