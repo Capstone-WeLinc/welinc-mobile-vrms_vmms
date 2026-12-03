@@ -6,6 +6,7 @@ import {
   checklistPayload,
   closeBody,
   closeErrors,
+  closeFormDirty,
   closeShape,
   distanceLine,
   draftFrom,
@@ -17,6 +18,7 @@ import {
   stepHours,
   tickedLost,
   transferBody,
+  transferNoteError,
   type CloseForm,
 } from "../logic/forms";
 import {
@@ -212,6 +214,13 @@ describe("transfer, return and reject (AC-21, AC-27, AC-29)", () => {
     expect(transferBody({ reasonId: "r1", note: "Back pain", suggestedMechanicId: "m2" })).toEqual({ reasonId: "r1", note: "Back pain", suggestedMechanicId: "m2" });
   });
 
+  it("needs a note only when the reason is Other, as the server does", () => {
+    expect(transferNoteError("Other", "  ")).toBe("Say why when the reason is Other");
+    expect(transferNoteError(" other ", "Family emergency")).toBeNull();
+    expect(transferNoteError("Too much work", "")).toBeNull();
+    expect(transferNoteError(null, "")).toBeNull();
+  });
+
   it("needs 5 to 500 characters for remarks and reasons", () => {
     expect(remarksError("abcd")).toBe("Write at least 5 characters");
     expect(remarksError("Drum still scoring")).toBeNull();
@@ -220,6 +229,14 @@ describe("transfer, return and reject (AC-21, AC-27, AC-29)", () => {
 });
 
 describe("verify and close (AC-28)", () => {
+  it("counts the form as changed only when a value differs from what it opened with", () => {
+    const start = form({ partsCost: "1200" });
+    expect(closeFormDirty(start, { ...start })).toBe(false);
+    expect(closeFormDirty(start, { ...start, partsCost: " 1200 " })).toBe(false);
+    expect(closeFormDirty(start, { ...start, closingOdometer: "5" })).toBe(true);
+    expect(closeFormDirty(start, { ...start, outcome: "BEYOND_REPAIR" })).toBe(true);
+  });
+
   const form = (over: Partial<CloseForm> = {}): CloseForm => ({
     outcome: "REPAIRED",
     beyondRepairReason: "",

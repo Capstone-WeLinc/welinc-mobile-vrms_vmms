@@ -117,6 +117,15 @@ export function transferBody(input: { reasonId: string; note: string; suggestedM
   };
 }
 
+/** The server's reason key for Other is its name lowercased; Other needs a note (spec 0034, AC-2). */
+export function isOtherReason(name: string | null | undefined): boolean {
+  return (name ?? '').trim().toLowerCase() === 'other';
+}
+
+export function transferNoteError(reasonName: string | null | undefined, note: string): string | null {
+  return isOtherReason(reasonName) && note.trim().length === 0 ? 'Say why when the reason is Other' : null;
+}
+
 /** Return remarks and a Reject reason: 5 to 500, required. */
 export function remarksError(text: string): string | null {
   return between(text, 5, 500) ? null : text.trim().length < 5 ? 'Write at least 5 characters' : 'Keep it to 500 characters';
@@ -184,6 +193,11 @@ export function closeErrors(form: CloseForm, shape: CloseShape, openingOdometer:
     if (labour) errors.laborCost = labour;
   }
   return errors;
+}
+
+/** True once anything differs from what the form opened with (asks before discarding). */
+export function closeFormDirty(start: CloseForm, form: CloseForm): boolean {
+  return (Object.keys(start) as (keyof CloseForm)[]).some((key) => start[key].trim() !== form[key].trim());
 }
 
 /** "+38 km since it came in", or null while the reading isn't a number at or above the opening. */

@@ -4,11 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { vrmsApi } from '../api/client';
-import { approveTransfer, failureParts, fetchRoster, rejectTransfer } from '../api/decisions';
+import { approveTransfer, failureParts, fetchRoster } from '../api/decisions';
 import { fetchTransferQueue } from '../api/endpoints';
 import { useTicketList } from '../hooks/useTicketList';
 import { decisionFailure, pickOptional, replacementChoices, workloadText, type RosterRow } from '../logic/decisions';
-import { remarksError } from '../logic/forms';
 import { showsTransferQueue } from '../logic/permissions';
 import type { RepairsScreenProps } from '../navigation';
 import { readTransferQueue } from '../repositories/ticketCache';
@@ -16,7 +15,7 @@ import { useVrmsSession } from '../session';
 import type { TicketDetail, TransferQueue, TransferQueueItem } from '../types';
 import { haptic, showToast } from '../ui/feedback';
 import { Button, Card, Divider, EmptyState, ErrorLine, Plate, Row, SectionHead, SkeletonRows } from '../ui/primitives';
-import { Sheet, SheetInput, type SheetHandle } from '../ui/Sheet';
+import { Sheet, type SheetHandle } from '../ui/Sheet';
 import { TOUCH, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, Q1 (AC-25, AC-29, AC-30): the chief's To check list. Verify rows
@@ -38,7 +37,6 @@ export function ToCheckView({ onCount, navigation }: Props) {
   const [queue, setQueue] = useState<TransferQueue | null>(null);
   const [deciding, setDeciding] = useState<Deciding | null>(null);
   const approveSheet = useRef<SheetHandle>(null);
-  const rejectSheet = useRef<SheetHandle>(null);
   const rows = [...signoff.tickets].sort((a, b) => (a.statusChangedAt ?? a.updatedAt).localeCompare(b.statusChangedAt ?? b.updatedAt));
 
   const loadQueue = useCallback(async () => {
@@ -65,11 +63,11 @@ export function ToCheckView({ onCount, navigation }: Props) {
 
   const startDecision = async (item: TransferQueueItem, kind: 'approve' | 'reject') => {
     if (offline) return showToast('Decisions need a connection');
-    setDeciding({ item, detail: null });
     if (kind === 'reject') {
-      rejectSheet.current?.open();
+      navigation.navigate('RejectTransferForm', { requestId: item.id, plate: item.vehiclePlate, requesterName: item.requesterName });
       return;
     }
+    setDeciding({ item, detail: null });
     approveSheet.current?.open();
     try {
       const { data } = await vrmsApi.get<TicketDetail>(`/vrms/repairs/${item.repairTicketId}`);
@@ -94,7 +92,6 @@ export function ToCheckView({ onCount, navigation }: Props) {
     showToast(outcome.message);
     if (outcome.kind === 'refresh') {
       approveSheet.current?.close();
-      rejectSheet.current?.close();
       void loadQueue();
     }
   };
@@ -173,20 +170,6 @@ export function ToCheckView({ onCount, navigation }: Props) {
           }
         }}
       />
-      <RejectSheet
-        sheetRef={rejectSheet}
-        plate={deciding?.item.vehiclePlate ?? ''}
-        onReject={async (reason) => {
-          if (!deciding) return;
-          try {
-            await rejectTransfer(deciding.item.id, reason);
-            rejectSheet.current?.close();
-            decided('Transfer turned down');
-          } catch (error) {
-            refused(error);
-          }
-        }}
-      />
     </>
   );
 }
@@ -254,38 +237,6 @@ function ApproveSheet({
   );
 }
 
-function RejectSheet({ sheetRef, plate, onReject }: { sheetRef: React.RefObject<SheetHandle | null>; plate: string; onReject: (reason: string) => Promise<void> }) {
-  const [reason, setReason] = useState('');
-  const [tried, setTried] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const error = remarksError(reason);
-  return (
-    <Sheet
-      ref={sheetRef}
-      title={`Turn down the transfer of ${plate}`}
-      onOpened={() => {
-        setReason('');
-        setTried(false);
-      }}
-    >
-      <Text style={type.cap}>The mechanic keeps the ticket and reads your reason.</Text>
-      <SheetInput value={reason} onChangeText={(text) => setReason(text.slice(0, 500))} multiline placeholder="Say why" style={styles.input} accessibilityLabel="Reason" />
-      {tried && error ? <Text style={styles.error}>{error}</Text> : null}
-      <Button
-        label="Turn down"
-        tone="danger"
-        disabled={busy}
-        onPress={() => {
-          setTried(true);
-          if (error) return;
-          setBusy(true);
-          void onReject(reason).finally(() => setBusy(false));
-        }}
-      />
-    </Sheet>
-  );
-}
-
 const styles = StyleSheet.create({
   inset: { marginHorizontal: 16 },
   line: { fontSize: 14, color: ui.body, marginTop: 2 },
@@ -296,6 +247,4 @@ const styles = StyleSheet.create({
   pick: { minHeight: TOUCH + 8, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, backgroundColor: ui.chip, justifyContent: 'center' },
   pickOn: { backgroundColor: ui.navyTint, borderWidth: 2, borderColor: ui.navy },
   suggested: { fontSize: 12, fontWeight: '700', color: ui.navy },
-  input: { minHeight: 88, borderRadius: 14, backgroundColor: ui.chip, padding: 12, fontSize: 15, color: ui.ink, textAlignVertical: 'top' },
-  error: { fontSize: 14, color: ui.lateFg, fontWeight: '600' },
 });
