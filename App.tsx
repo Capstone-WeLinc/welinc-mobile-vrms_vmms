@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Animated,
   AppState,
+  BackHandler,
   ActivityIndicator,
   Dimensions,
   Easing,
@@ -281,6 +282,18 @@ export default function App() {
   const [reloadKeys, setReloadKeys] = useState(NO_RELOADS);
   const reloadTab = (key: ScreenKey) => setReloadKeys((keys) => ({ ...keys, [key]: keys[key] + 1 }));
   const focusedTab = useRef<ScreenKey | null>(null);
+  // A VMMS work order opened from the Inbox: Android back returns to the Inbox, not the home tab
+  const returnToTab = useRef<ScreenKey | null>(null);
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      const back = returnToTab.current;
+      if (focusedTab.current !== "work-orders" || !back || !navigationRef.isReady()) return false;
+      returnToTab.current = null;
+      navigationRef.navigate(back);
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
   // A tab's loading line shows only while that tab is open (every visited tab stays mounted).
   // Stable per tab: VMMS's screens reload when this callback changes.
   const [loadingFor] = useState(() => {
@@ -674,7 +687,10 @@ export default function App() {
       notification.actionTarget?.type === "MAINTENANCE_SCHEDULE"
         ? notification.actionTarget.id
         : notification.scheduleId;
-    if (scheduleId) openWorkOrder(scheduleId);
+    if (scheduleId) {
+      openWorkOrder(scheduleId);
+      returnToTab.current = "notifications";
+    }
   };
 
   const openDashboardWorkOrders = (filter: DashboardWorkOrderFilter) => {
@@ -1331,6 +1347,7 @@ export default function App() {
       const name = root?.routes[root.index]?.name as ScreenKey | undefined;
       if (name && name !== focusedTab.current) {
         focusedTab.current = name;
+        if (name !== "work-orders") returnToTab.current = null;
         setIsPageRefreshing(false);
       }
     };
