@@ -26,7 +26,6 @@ import {
   type DashboardWorkOrderFilter,
 } from "./workOrderDashboardFilter";
 import { formatWorkOrderDate as formatReadableDate } from "../services/workOrderDates";
-import { MobilePageHeader } from "../components/MobilePageHeader";
 import { MaintenanceStatusLegend } from "../components/MaintenanceStatusLegend";
 import { isLaterDateOnly, isValidDateOnly } from "./scheduleExtensionDate";
 import { buildWorkOrderPdfHtml } from "./workOrderPdf";
@@ -3684,14 +3683,6 @@ export function WorkOrderScreen({ accessRole, user, initialOrderId, initialSelec
       refreshControl={refreshControl}
     >
       {refreshFeedback}
-      <View style={styles.pageHeader}>
-        <MobilePageHeader
-          title="Work Orders"
-          subtitle={isChiefMechanicRole
-            ? "Review mechanic submissions and monitor supervised work"
-            : "Your assigned work orders grouped by mechanic"}
-        />
-      </View>
       {!isChiefMechanicRole ? <MaintenanceStatusLegend /> : null}
 
       {isChiefMechanicRole ? (

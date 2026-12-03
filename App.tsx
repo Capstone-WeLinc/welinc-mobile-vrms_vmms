@@ -33,7 +33,6 @@ import {
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { DashboardWithRepairs } from "./screens/DashboardWithRepairs";
 import type { DashboardWorkOrderFilter } from "./screens/workOrderDashboardFilter";
-import { MobilePageHeader } from "./components/MobilePageHeader";
 import { LoginScreen } from "./screens/LoginScreen";
 import { ForgotPasswordScreen } from "./screens/ForgotPasswordScreen";
 import { SplashScreen } from "./screens/SplashScreen";
@@ -96,6 +95,7 @@ import type { RootTabParams } from "./navigation/types";
 import { ShellTabBar, TAB_LABELS } from "./navigation/ShellTabBar";
 import { TabTitle } from "./navigation/TabTitle";
 import { ShellToaster } from "./navigation/ShellToaster";
+import { useNetOffline } from "./services/useNetOffline";
 import { buildInboxRows, type VrmsInboxGroup } from "./services/inboxRows";
 import { repairsSummary } from "./services/repairNotifications";
 import { RepairNotificationsScreen } from "./screens/RepairNotificationsScreen";
@@ -282,6 +282,7 @@ export default function App() {
   const [reloadKeys, setReloadKeys] = useState(NO_RELOADS);
   const reloadTab = (key: ScreenKey) => setReloadKeys((keys) => ({ ...keys, [key]: keys[key] + 1 }));
   const focusedTab = useRef<ScreenKey | null>(null);
+  const netOffline = useNetOffline();
   // A VMMS work order opened from the Inbox: Android back returns to the Inbox, not the home tab
   const returnToTab = useRef<ScreenKey | null>(null);
   // Stable, so the Maintenance tab's back handler registers once per focus
@@ -962,6 +963,7 @@ export default function App() {
         <TabTitle
           title={TAB_LABELS[key]}
           onSearch={holdsVmms && (key === "dashboard" || key === "work-orders") ? openGlobalSearch : undefined}
+          offline={netOffline}
           searchLabel="Search work orders and notifications"
         />
         <NavbarRefreshLine visible={isPageRefreshing && focusedTab.current === key} />
@@ -1044,7 +1046,6 @@ export default function App() {
               />
             }
           >
-            <MobilePageHeader title="Profile" subtitle="Manage your account information and security" />
             <View style={styles.profileTopCard}>
               <View style={styles.profileHeaderRow}>
                 <View style={styles.profileAvatar}>
@@ -1695,15 +1696,10 @@ const styles = StyleSheet.create({
   },
   profileTopCard: {
     backgroundColor: "#ffffff",
-    borderRadius: 8,
+    borderRadius: 14,
     padding: 16,
-    marginTop: 12,
+    marginTop: 4,
     marginBottom: 12,
-    shadowColor: "#0f172a",
-    shadowOpacity: 0.04,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 2,
   },
   profileHeaderRow: {
     flexDirection: "row",

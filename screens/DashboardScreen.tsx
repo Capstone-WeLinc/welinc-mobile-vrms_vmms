@@ -235,7 +235,7 @@ export function DashboardScreen({
   useEffect(() => {
     let wasOffline = false;
     return NetInfo.addEventListener((state) => {
-      const offline = state.isConnected === false || state.isInternetReachable === false;
+      const offline = state?.isConnected === false || state?.isInternetReachable === false;
       setNetOffline(offline);
       // Back online: sync at once instead of waiting for a pull
       if (wasOffline && !offline) void synchronize();
@@ -269,14 +269,11 @@ export function DashboardScreen({
       }
     >
       <View style={styles.header}>
-        {/* AC-35: an Offline pill and "Last synced" replace the sync box */}
+        {/* AC-35: the Offline pill sits in the tab title row (every tab); here "Last synced" and a
+            failed sync while online */}
         <View style={styles.syncLine}>
-          {pill.offline ? (
-            <View style={styles.offlinePill}>
-              <Text style={styles.offlineText}>{!netOffline && syncState === "error" ? "Sync failed" : "Offline"}</Text>
-            </View>
-          ) : null}
           {pill.lastSynced ? <Text style={styles.timestamp}>{pill.lastSynced}</Text> : null}
+          {!netOffline && syncState === "error" ? <Text style={styles.timestamp}>· Sync failed</Text> : null}
         </View>
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <View style={styles.todaySection}>
@@ -595,8 +592,6 @@ function TodayItem({
 const styles = StyleSheet.create({
   flexOne: { flex: 1, minWidth: 0 },
   syncLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 20 },
-  offlinePill: { backgroundColor: "#fef3c7", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
-  offlineText: { color: "#7a4a00", fontSize: 12, fontWeight: "700" },
   todaySection: { gap: 8 },
   todayList: { backgroundColor: "#ffffff", borderRadius: 14, overflow: "hidden" },
   todayItem: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 12, minHeight: 60, borderBottomWidth: 1, borderBottomColor: "#eef0f5" },

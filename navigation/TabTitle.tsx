@@ -2,18 +2,22 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Search } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { OfflinePill } from "../vrms/ui/primitives";
+
 // VRMS spec 0035 child 0002, AC-1 and AC-3: each tab's big title; Dashboard and Maintenance carry
 // VMMS's global search in this row (the same overlay as before).
 
-type Props = { title: string; onSearch?: () => void; searchLabel?: string };
+type Props = { title: string; onSearch?: () => void; searchLabel?: string; offline?: boolean };
 
-export function TabTitle({ title, onSearch, searchLabel = "Search" }: Props) {
+export function TabTitle({ title, onSearch, searchLabel = "Search", offline }: Props) {
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.row, { paddingTop: insets.top + 12 }]}>
       <Text accessibilityRole="header" style={styles.title} numberOfLines={1}>
         {title}
       </Text>
+      {/* The same Offline pill as the Repairs tab, live on every tab */}
+      {offline ? <OfflinePill /> : null}
       {onSearch ? (
         <Pressable
           accessibilityRole="button"
