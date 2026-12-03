@@ -148,6 +148,12 @@ async function sendRow(
   store: OutboxStore,
   api: ReplayApi,
 ): Promise<'done' | 'not_applied'> {
+  // A photo can unblock the next move, so the cached ticket takes the server's fresh moves. The
+  // photo is already stored: a failed read here must not send it again.
+  const refresh = async () => {
+    const current = await api.readTicket(row.target_id).catch(() => null);
+    if (current) await store.saveDetail(owner, current);
+  };
   if (row.kind === 'ticket.status') {
     const payload = JSON.parse(row.payload) as MovePayload;
     // AC-6: read the ticket just before the send, for its status and fresh updatedAt
@@ -193,10 +199,12 @@ async function sendRow(
   }
   if (row.kind === 'photo.move') {
     await api.movePhoto(row.target_id, JSON.parse(row.payload) as PhotoMovePayload);
+    await refresh();
     return 'done';
   }
   if (row.kind === 'photo.remove') {
     await api.removePhoto(row.target_id, JSON.parse(row.payload) as PhotoRemovePayload);
+    await refresh();
     return 'done';
   }
   if (row.kind === 'transfer.request' || row.kind === 'transfer.withdraw') {
@@ -219,5 +227,6 @@ async function sendRow(
     return 'not_applied';
   }
   await api.uploadPhoto(row.target_id, row.file_path, JSON.parse(row.payload) as PhotoPayload);
+  await refresh();
   return 'done';
 }

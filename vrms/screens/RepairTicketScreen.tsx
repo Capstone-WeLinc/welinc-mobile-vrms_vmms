@@ -1,10 +1,11 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { ArrowLeftRight, Camera, ChevronLeft, History, Lightbulb, ListChecks, MoreHorizontal, X, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeftRight, Camera, Check, ChevronLeft, History, Lightbulb, ListChecks, MoreHorizontal, Play, Undo2, X, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AddPhotoSheet, HistoryTab, InfoTab, PhotosTab } from '../components/ticket/OtherTabs';
+import { NotAppliedCard, OfflineStrip, TransferCard } from '../components/ticket/TicketCards';
 import { WorkTab } from '../components/ticket/WorkTab';
 import { useTicket } from '../hooks/useTicket';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
@@ -33,10 +34,7 @@ export type TicketExtras = {
   /** The transfer sheet, the Suggest composer and the Suggest card (task 4). */
   onMenu?: (item: MenuItem, ticket: TicketDetail) => void;
   renderIssueFooter?: (issue: TicketIssue, ticket: TicketDetail) => ReactNode;
-  renderAboveTabs?: (ticket: TicketDetail) => ReactNode;
   suggestableIssues?: (ticket: TicketDetail) => number;
-  /** AC-26: the chief's review (After photos first, steps folded, decisions online only). */
-  review?: boolean;
   /** Takes a move before the screen does (Return and Verify and close open their sheets). */
   onMove?: (to: string, ticket: TicketDetail) => boolean;
   renderSheets?: (ticket: TicketDetail, reload: () => Promise<void>) => ReactNode;
@@ -93,7 +91,11 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   // H3: a sent back job shows "Sent back" in amber on the tracker, with the chief's remark
   const sentBack = Boolean(ticket.lastRejection) && ticket.status === 'IN_PROGRESS';
   const mode = stepsMode(ticket);
-  const moves = phoneMoves(ticket);
+  // A send still on this phone: the old moves are behind it, so the bar only says it waits
+  const sendWaiting = state.waitingMoveTo === 'FOR_VERIFICATION';
+  const moves = sendWaiting ? [] : phoneMoves(ticket);
+  // The chief opened the full ticket: the same two decisions as the review
+  const deciding = ticket.status === 'FOR_VERIFICATION';
   const items = menuItems(ticket, extras.suggestableIssues?.(ticket) ?? 0, permissions);
   const queuedPhotoRows = [...state.waiting, ...state.refused].filter((row) => row.kind === 'ticket.photo');
 
@@ -102,7 +104,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
     const result = await state.move({ status: to, lastUpdatedAt: ticket.updatedAt });
     if (result.ok) {
       haptic.success();
-      showToast(result.waiting ? 'Saved. It sends when you’re back.' : to === 'IN_PROGRESS' ? 'Work started' : 'Done');
+      showToast(result.waiting ? 'Saved. It sends when you’re back.' : to === 'IN_PROGRESS' ? 'Work started. Steps are open.' : 'Done');
     } else {
       haptic.warning();
       setBarError(result.message);
@@ -133,6 +135,9 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               <View style={{ flex: 1 }} />
               <DueChip chip={dueChip(ticket)} />
             </View>
+            <Text style={styles.truck} numberOfLines={1}>
+              {[ticket.vehicleModel, ticket.garageLocation].filter(Boolean).join(' · ')}
+            </Text>
             {tracker.kind === 'path' ? (
               <Tracker
                 steps={TRACKER_STEPS}
@@ -151,35 +156,15 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               </View>
             ) : null}
           </Card>
+          {offline ? <OfflineStrip waiting={state.waiting.length} /> : null}
           {state.refused.length > 0 ? (
-            <Card style={styles.notApplied}>
-              <Text style={[type.h2, { color: ui.lateFg }]}>Not applied</Text>
-              {state.refused.map((row) => (
-                <View key={row.id} style={styles.naRow}>
-                  <Text style={styles.naText}>{row.last_error ?? 'Not applied'}</Text>
-                  {row.kind === 'ticket.photo' ? (
-                    <>
-                      <Pressable onPress={() => void state.retry(row)} style={styles.naButton} accessibilityRole="button">
-                        <Text style={styles.link}>Retry</Text>
-                      </Pressable>
-                      <Pressable onPress={() => void state.dismiss(row)} style={styles.naButton} accessibilityRole="button">
-                        <Text style={styles.link}>Remove</Text>
-                      </Pressable>
-                    </>
-                  ) : (
-                    <Pressable onPress={() => void state.dismiss(row)} style={styles.naButton} accessibilityRole="button">
-                      <Text style={styles.link}>Dismiss</Text>
-                    </Pressable>
-                  )}
-                </View>
-              ))}
-            </Card>
+            <NotAppliedCard ticket={ticket} rows={state.refused} onRetry={(row) => void state.retry(row)} onDismiss={(row) => void state.dismiss(row)} />
           ) : null}
-          {extras.renderAboveTabs?.(ticket)}
+          <TransferCard ticket={ticket} userId={userId} waiting={state.waiting} offline={offline} />
         </View>
         <UnderlineTabs
           tabs={[
-            { key: 'work', label: 'Work' },
+            { key: 'work', label: 'Work', count: progress.total > 0 ? `${progress.ticked}/${progress.total}` : undefined },
             { key: 'photos', label: 'Photos', count: photos.before.length + photos.after.length + queuedPhotoRows.length },
             { key: 'info', label: 'Info' },
             { key: 'history', label: 'History' },
@@ -204,7 +189,6 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             renderIssueFooter={extras.renderIssueFooter ? (issue) => extras.renderIssueFooter!(issue, ticket) : undefined}
             onOpenTicket={(id) => navigation.push('Ticket', { ticketId: id, from: 'Repairs' })}
             onRateComment={(diagnosisId, helpful, rating) => navigation.navigate('AiRatingForm', { diagnosisId, ...(helpful === null ? {} : { helpful }), ...(rating ? { rating } : {}) })}
-            review={extras.review ? { afterPhotos: photos.after.map((photo) => ({ id: photo.id, uri: photo.thumbnailUrl ?? photo.url })) } : undefined}
           />
         ) : null}
         {tab === 'photos' ? <PhotosTab userId={userId} ticket={ticket} photos={photos} queueRows={queuedPhotoRows} offline={offline} addSheet={addSheet} /> : null}
@@ -214,9 +198,10 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
       {moves.length > 0 ? (
         <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
           {barError ? <Text style={styles.barError}>{barError}</Text> : null}
-          {extras.review && offline ? <Text style={styles.barNote}>Decisions need a connection</Text> : null}
+          {deciding && offline ? <Text style={styles.barNote}>Decisions need a connection</Text> : null}
           {moves.map((move) => {
             const blocked = effectiveBlock(move, state.waiting);
+            if (blocked === 'beforePhoto' && photos.canAdd) return null;
             const text = blockedText(blocked);
             return text ? (
               <Text key={`${move.to}-note`} style={styles.barNote}>
@@ -231,8 +216,13 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               </Pressable>
             ) : null}
             {moves.map((move) => {
-              const blocked = Boolean(effectiveBlock(move, state.waiting)) || Boolean(state.waitingMoveTo) || state.moving || (Boolean(extras.review) && offline);
-              const label = extras.review
+              const reason = effectiveBlock(move, state.waiting);
+              // The one thing in the way is a photo: the button takes it instead of going grey
+              if (reason === 'beforePhoto' && photos.canAdd) {
+                return <Button key={move.to} label="Take a Before photo" icon={Camera} style={{ flex: 1 }} onPress={() => void photos.add('camera')} />;
+              }
+              const blocked = Boolean(reason) || Boolean(state.waitingMoveTo) || state.moving || (deciding && offline);
+              const label = deciding
                 ? move.to === 'CLOSED'
                   ? 'Verify and close'
                   : 'Return'
@@ -243,7 +233,8 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                 <Button
                   key={move.to}
                   label={label}
-                  tone={extras.review && move.to === 'IN_PROGRESS' ? 'soft' : 'navy'}
+                  icon={move.to === 'CLOSED' ? Check : deciding ? Undo2 : ticket.status === 'ASSIGNED' ? Play : undefined}
+                  tone={deciding && move.to === 'IN_PROGRESS' ? 'line' : 'navy'}
                   disabled={blocked}
                   style={{ flex: 1 }}
                   onPress={() => {
@@ -256,6 +247,14 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               );
             })}
           </View>
+        </View>
+      ) : null}
+      {moves.length === 0 && deciding ? (
+        <View style={[styles.bar, styles.withChief, { paddingBottom: insets.bottom + 12 }]}>
+          <Check size={18} color={ui.ok} strokeWidth={2.6} />
+          <Text style={styles.withChiefText}>
+            <Text style={{ fontWeight: '600' }}>{sendWaiting ? 'Waiting to send.' : 'With the chief.'}</Text> {sendWaiting ? 'It goes to the chief when you’re back.' : 'Your phone tells you when it’s checked.'}
+          </Text>
         </View>
       ) : null}
       {extras.renderSheets?.(ticket, state.reload)}
@@ -296,15 +295,15 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
           })}
         </View>
       </Sheet>
-      <Sheet ref={startSheet} title="Start work?">
+      <Sheet ref={startSheet} title={`Start work on ${ticket.vehiclePlate}?`}>
         <Text style={type.body}>
-          {ticket.vehiclePlate} moves to In progress and you can tick steps. Photos you take from now on go in After.
+          Steps unlock, and photos from now on count as After. The chief sees it In progress.
         </Text>
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button label="Not yet" tone="soft" style={{ flex: 1 }} onPress={() => startSheet.current?.close()} />
+          <Button label="Cancel" tone="line" style={{ width: 112 }} onPress={() => startSheet.current?.close()} />
           <Button
             label="Start work"
-            tone="gold"
+            icon={Play}
             style={{ flex: 1 }}
             onPress={() => {
               startSheet.current?.close();
@@ -363,15 +362,13 @@ const styles = StyleSheet.create({
   headerWrap: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 14, gap: 10 },
   header: { paddingTop: 14, paddingHorizontal: 14, paddingBottom: 12 },
   headerTop: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  truck: { fontSize: 14, color: ui.body, marginTop: 4 },
+  withChief: { flexDirection: 'row', alignItems: 'center', minHeight: 64 },
+  withChiefText: { flex: 1, fontSize: 15, color: ui.inkSoft },
   offPath: { marginTop: 12, alignSelf: 'flex-start', fontSize: 13, fontWeight: '700', color: ui.body, backgroundColor: ui.soft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' },
   remark: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: '#fff8e1', borderWidth: 1, borderColor: ui.backRing },
   remarkTitle: { fontSize: 13, fontWeight: '600', color: ui.soonFg },
   remarkText: { fontSize: 15, color: '#5c3800', marginTop: 2, lineHeight: 21 },
-  notApplied: { padding: 14, gap: 8 },
-  naRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  naText: { flex: 1, fontSize: 14, color: ui.body },
-  naButton: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 6 },
-  link: { color: ui.navy, fontWeight: '700', fontSize: 14 },
   bar: { paddingHorizontal: 16, paddingTop: 10, backgroundColor: ui.card, borderTopWidth: 1, borderTopColor: ui.chip, gap: 8 },
   barRow: { flexDirection: 'row', gap: 10 },
   barNote: { fontSize: 14, color: ui.body },

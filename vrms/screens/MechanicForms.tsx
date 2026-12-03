@@ -7,6 +7,7 @@ import { isOfflineError, vrmsApi, vrmsErrorMessage } from '../api/client';
 import { rateDiagnosis } from '../api/ticketReads';
 import { useTicket } from '../hooks/useTicket';
 import { NOTE_MAX, isOtherReason, personLoad, rankPeople, rememberPerson, transferBody, transferNoteError, type PickPerson } from '../logic/forms';
+import { initials } from '../logic/format';
 import { composerReason, suggestionDraft, SUGGESTION_MAX, SUGGESTION_MIN, type LocalSuggestions } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
 import { readCachedTickets, readMeta, writeMeta } from '../repositories/ticketCache';
@@ -47,7 +48,7 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
   const [coworkers, setCoworkers] = useState<Set<string>>(() => new Set());
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { cancel, done } = useFormExit(Boolean(reasonId) || note.trim().length > 0);
+  const { cancel, done, guard } = useFormExit(Boolean(reasonId) || note.trim().length > 0);
   const onTicket = ticket?.mechanics.map((one) => one.id).join(',') ?? '';
 
   const load = useCallback(async () => {
@@ -107,6 +108,7 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
       hint="The chief decides who takes it. You keep it until then."
       action={{ label: 'Send', onPress: () => void send(), disabled: busy || !reasonId }}
       onCancel={cancel}
+      guard={guard}
     >
       <FormLabel text="Why" />
       {loadError ? <ErrorLine message={loadError} onRetry={() => void load()} /> : null}
@@ -135,11 +137,6 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
       ) : null}
     </FormScreen>
   );
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
 }
 
 /** AC-21: Suggest someone, type to search by name or email; likely people first. */
@@ -249,7 +246,7 @@ function SuggestFixForm({ navigation, userId, ticket, issueId, permissions }: { 
   const [draft] = useState(() => suggestionDraft(issue, reason, ticket.lastRejection?.remarks ?? null));
   const [body, setBody] = useState(draft);
   const [busy, setBusy] = useState(false);
-  const { cancel, done } = useFormExit(body.trim() !== draft.trim());
+  const { cancel, done, guard } = useFormExit(body.trim() !== draft.trim());
   const length = body.trim().length;
 
   const send = async () => {
@@ -274,6 +271,7 @@ function SuggestFixForm({ navigation, userId, ticket, issueId, permissions }: { 
       hint={issue.description}
       action={{ label: 'Send', onPress: () => void send(), disabled: busy || length < SUGGESTION_MIN }}
       onCancel={cancel}
+      guard={guard}
     >
       <FormLabel text="Your suggestion" />
       <FormText value={body} onChange={setBody} max={SUGGESTION_MAX} minHeight={220} autoFocus accessibilityLabel="Your suggestion" />
@@ -289,7 +287,7 @@ export function AiRatingFormScreen({ navigation, route }: RepairsScreenProps<'Ai
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const { cancel, done } = useFormExit(comment.trim().length > 0);
+  const { cancel, done, guard } = useFormExit(comment.trim().length > 0);
 
   const send = async () => {
     if (helpful === null) return haptic.warning();
@@ -309,7 +307,7 @@ export function AiRatingFormScreen({ navigation, route }: RepairsScreenProps<'Ai
   };
 
   return (
-    <FormScreen title="Rate the AI" hint="Your rating and comment help the next answer." action={{ label: 'Send', onPress: () => void send(), disabled: busy || helpful === null }} onCancel={cancel}>
+    <FormScreen title="Rate the AI" hint="Your rating and comment help the next answer." action={{ label: 'Send', onPress: () => void send(), disabled: busy || helpful === null }} onCancel={cancel} guard={guard}>
       <FormLabel text="Was it right?" />
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Button label="Yes" icon={ThumbsUp} tone={helpful === true ? 'navy' : 'soft'} style={{ flex: 1 }} onPress={() => setHelpful(true)} />

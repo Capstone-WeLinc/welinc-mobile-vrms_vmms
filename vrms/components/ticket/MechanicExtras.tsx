@@ -1,7 +1,6 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { Lightbulb } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { suggestReason, type LocalSuggestions, type MenuItem } from '../../logic/ticketRules';
 import type { RepairsScreenProps } from '../../navigation';
@@ -9,7 +8,7 @@ import { readMeta, writeMeta } from '../../repositories/ticketCache';
 import type { TicketDetail, VrmsPermissions } from '../../types';
 import { showToast } from '../../ui/feedback';
 import { Button, Card } from '../../ui/primitives';
-import { type, ui } from '../../ui/tokens';
+import { TOUCH, ui } from '../../ui/tokens';
 import type { TicketExtras } from '../../screens/RepairTicketScreen';
 
 // VRMS spec 0035 child 0002, the mechanic's extras on the ticket: Ask for a transfer (AC-21) and
@@ -47,18 +46,23 @@ export function useMechanicExtras(navigation: RepairsScreenProps<'Ticket'>['navi
     },
     renderIssueFooter: (issue, row) => {
       const reason = suggestReason(issue, { permissions, review: false, local });
-      if (!reason) return null;
+      if (!reason) {
+        return local[issue.id]?.state === 'sent' ? <Text style={styles.sent}>Suggested to the knowledge base</Text> : null;
+      }
+      const came = issue.knowledgeHint?.recurringCount ?? 0;
       return (
         <Card style={styles.suggestCard}>
-          <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
-            <Lightbulb size={20} color={ui.navy} />
-            <Text style={[type.body, { flex: 1 }]}>
-              {reason.kind === 'CHANGE' ? 'You changed the known fix’s steps. Share them so the next mechanic gets them?' : 'This keeps coming back across the fleet. Suggest it as a known fix?'}
-            </Text>
-          </View>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Button label="Not now" tone="line" style={{ flex: 1 }} onPress={() => remember(issue.id, 'dismissed')} />
-            <Button label="Suggest" tone="navy" style={{ flex: 1 }} onPress={() => navigation.navigate('SuggestFixForm', { ticketId: row.id, issueId: issue.id })} />
+          <Text style={styles.title}>{reason.kind === 'CHANGE' ? 'Your steps worked. Update the known fix?' : 'No known fix for this yet'}</Text>
+          <Text style={styles.text}>
+            {reason.kind === 'CHANGE'
+              ? `You changed ${reason.added.length + reason.reworded.length}. Pass them on so the next mechanic gets them?`
+              : `${came > 1 ? `This came up ${came} times with no known fix. ` : ''}Save what worked for the next mechanic?`}
+          </Text>
+          <View style={styles.actions}>
+            <Button label={reason.kind === 'CHANGE' ? 'Suggest the change' : 'Suggest a fix'} style={styles.button} onPress={() => navigation.navigate('SuggestFixForm', { ticketId: row.id, issueId: issue.id })} />
+            <Pressable onPress={() => remember(issue.id, 'dismissed')} style={styles.notNow} accessibilityRole="button">
+              <Text style={styles.notNowText}>Not now</Text>
+            </Pressable>
           </View>
         </Card>
       );
@@ -69,5 +73,12 @@ export function useMechanicExtras(navigation: RepairsScreenProps<'Ticket'>['navi
 }
 
 const styles = StyleSheet.create({
-  suggestCard: { marginHorizontal: 12, marginTop: 8, padding: 14, gap: 12, backgroundColor: ui.navyTint },
+  suggestCard: { marginHorizontal: 12, marginTop: 10, paddingHorizontal: 14, paddingVertical: 12, gap: 6, borderRadius: 14, borderWidth: 1, borderColor: '#e4defc', backgroundColor: '#f5f3ff', elevation: 0 },
+  title: { fontSize: 15, fontWeight: '600', color: '#3b1d8f' },
+  text: { fontSize: 14, lineHeight: 20, color: '#4c3a8f' },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  button: { minHeight: TOUCH, borderRadius: 12 },
+  notNow: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 10 },
+  notNowText: { fontSize: 14, fontWeight: '600', color: '#4c3a8f' },
+  sent: { marginHorizontal: 16, marginTop: 10, fontSize: 13, fontWeight: '600', color: ui.ok },
 });

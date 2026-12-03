@@ -5,12 +5,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { isOfflineError, vrmsApi } from '../api/client';
 import { doneLine, duePill, mergeServerDone, searchCache, type SearchResult, type SearchTab } from '../logic/myTickets';
+import { statusLabel } from '../logic/moves';
 import type { RepairsScreenProps } from '../navigation';
 import { readCachedTickets } from '../repositories/ticketCache';
 import { useVrmsSession } from '../session';
 import type { TicketPage, TicketView } from '../types';
 import { Card, Divider, DueTag, EmptyState, IconButton, OfflinePill, Plate, Row, SectionHead } from '../ui/primitives';
-import { TOUCH, radius, ui } from '../ui/tokens';
+import { TOUCH, radius, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, AC-12: one field over the cached To do, Waiting and Done (plate,
 // repair number, issue text), grouped by tab; online, older closed tickets from the server's
@@ -104,13 +105,16 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
                   {index > 0 ? <Divider inset={16} /> : null}
                   <Row label={`${ticket.vehiclePlate}, ${ticket.issueDescription}`} onPress={() => open(ticket)}>
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      <Plate plate={ticket.vehiclePlate} />
-                      <Text style={styles.line} numberOfLines={2}>
-                        {ticket.issueDescription}
+                      <View style={styles.top}>
+                        <Plate plate={ticket.vehiclePlate} />
+                        {group.key === 'done' ? null : <Text style={styles.status}>{statusLabel(ticket.status)}</Text>}
+                      </View>
+                      <Text style={styles.line} numberOfLines={1}>
+                        <Marked text={ticket.issueDescription} term={term} />
                       </Text>
                       {group.key === 'done' ? <Text style={styles.done}>{doneLine(ticket)}</Text> : null}
                     </View>
-                    {group.key === 'toDo' ? <DueTag pill={duePill(ticket)} /> : <Text style={styles.number}>{ticket.repairNumber}</Text>}
+                    {group.key === 'toDo' ? <DueTag pill={duePill(ticket)} /> : ticket.closedAt ? <Text style={type.cap}>{new Date(ticket.closedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</Text> : null}
                   </Row>
                 </View>
               ))}
@@ -119,6 +123,20 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
         ))}
       </ScrollView>
     </View>
+  );
+}
+
+/** The issue with the searched words marked. */
+function Marked({ text, term }: { text: string; term: string }) {
+  const query = term.trim().toLowerCase();
+  const at = query ? text.toLowerCase().indexOf(query) : -1;
+  if (at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      <Text style={styles.mark}>{text.slice(at, at + query.length)}</Text>
+      {text.slice(at + query.length)}
+    </>
   );
 }
 
@@ -132,5 +150,7 @@ const styles = StyleSheet.create({
   inset: { marginHorizontal: 16 },
   line: { fontSize: 14, color: ui.body, marginTop: 2 },
   done: { fontSize: 13, color: ui.ok, marginTop: 4, fontWeight: '600' },
-  number: { fontSize: 12, color: ui.mutedStrong, fontFamily: 'monospace' },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  status: { fontSize: 11, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
+  mark: { backgroundColor: ui.soonBg, color: ui.ink },
 });

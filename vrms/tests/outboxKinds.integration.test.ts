@@ -165,7 +165,8 @@ describe("photo.move and photo.remove (AC-15)", () => {
     const { store } = fakeStore(rows);
     const api = fakeApi();
     await replayPass(OWNER, store, api, NOW);
-    expect(api.calls).toEqual(["move a1 VEHICLE_PHOTO"]);
+    // The ticket is read again after it: a photo can unblock the next move
+    expect(api.calls).toEqual(["move a1 VEHICLE_PHOTO", "read"]);
     expect(attachmentKindFor("AFTER")).toBe("PROOF");
   });
 
@@ -276,6 +277,6 @@ describe("the shared rules still hold for the new kinds", () => {
     const { store } = fakeStore(rows);
     const api = fakeApi();
     expect(await replayPass(OWNER, store, api, NOW)).toEqual({ sent: 1, notApplied: 1, waiting: 0 });
-    expect(api.calls).toEqual(["read", "remove a2"]);
+    expect(api.calls).toEqual(["read", "remove a2", "read"]);
   });
 });

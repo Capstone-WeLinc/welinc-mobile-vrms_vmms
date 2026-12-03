@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Camera, ImagePlus, MoreHorizontal, Trash2, X } from 'lucide-react-native';
+import { ArrowLeftRight, ArrowRight, Camera, Circle, History, ImagePlus, ListChecks, MoreHorizontal, Trash2, X, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Animated as RNAnimated, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { queuePhotoMove, queuePhotoRemove } from '../../actions';
 import { fetchTimeline, fetchTruckHistory, type TimelineEvent, type TruckHistoryTicket } from '../../api/ticketReads';
 import { pendingPhotos, type PendingPhoto, type TicketPhoto, type useTicketPhotos } from '../../hooks/useTicketPhotos';
+import { lateText } from '../../logic/myTickets';
 import { priorityLabel } from '../../logic/moves';
 import { photoGroupFor } from '../../logic/photos';
 import { keepPage, pageLabel, viewerPages, type ViewerPage } from '../../logic/photoViewer';
@@ -15,7 +16,8 @@ import { eventTitle, phoneTimeline } from '../../logic/timeline';
 import type { OutboxRow } from '../../sync/replayRules';
 import type { TicketDetail, TicketView } from '../../types';
 import { haptic, showToast } from '../../ui/feedback';
-import { Button, Card, Divider, ErrorLine, SkeletonRows } from '../../ui/primitives';
+import { Button, Card, Divider, EmptyState, ErrorLine, SkeletonRows } from '../../ui/primitives';
+import { PhotoTile } from './pieces';
 import { Sheet, type SheetHandle } from '../../ui/Sheet';
 import { TOUCH, type, ui } from '../../ui/tokens';
 import { ZoomableImage } from '../../ui/ZoomableImage';
@@ -41,6 +43,9 @@ export function PhotosTab({
   addSheet: React.RefObject<SheetHandle | null>;
 }) {
   const [shown, setShown] = useState<string | null>(null);
+  const { width } = useWindowDimensions();
+  const size = Math.floor((width - 32 - 12) / 3);
+  const needsAfter = ticket.status === 'IN_PROGRESS';
   const pending = pendingPhotos(queueRows, photos.progress);
   const pages = viewerPages(photos.before, photos.after, pending);
   const group = photoGroupFor((ticket as TicketDetail).workStartedAt ?? null);
@@ -51,32 +56,37 @@ export function PhotosTab({
   return (
     <View style={styles.stack}>
       {photos.loadError && !offline ? <ErrorLine message={photos.loadError} onRetry={() => void photos.reload()} /> : null}
-      {offline ? <Text style={type.cap}>Offline. Photos you add send when you&apos;re back.</Text> : null}
+      {photos.canAdd ? <Button label="Add a photo" icon={ImagePlus} tone="soft" onPress={() => addSheet.current?.open()} /> : null}
       {sections.map((section) => {
         const queued = pending.filter((photo) => photo.group === section.key);
+        const count = section.stored.length + queued.length;
         return (
-          <Card key={section.key} style={styles.photoCard}>
-            <Text style={type.h2}>
-              {section.title} <Text style={type.cap}>{section.stored.length + queued.length}</Text>
-            </Text>
-            {section.stored.length + queued.length === 0 ? <Text style={type.cap}>{section.empty}</Text> : null}
+          <View key={section.key} style={styles.photoGroup}>
+            <View style={styles.photoHead}>
+              <Text style={type.h2}>{section.title}</Text>
+              <Text style={type.cap}>{count}</Text>
+              {section.key === 'AFTER' && needsAfter && count === 0 ? <Text style={styles.needed}>Needed to send</Text> : null}
+            </View>
+            {count === 0 ? <Text style={type.cap}>{section.empty}</Text> : null}
             <View style={styles.grid}>
               {section.stored.map((photo) => (
-                <Pressable key={photo.id} onPress={() => setShown(photo.id)} accessibilityRole="imagebutton" accessibilityLabel={`${section.title} photo`}>
-                  <Image source={{ uri: photo.thumbnailUrl ?? photo.url }} style={styles.thumb} />
-                </Pressable>
+                <PhotoTile key={photo.id} uri={photo.thumbnailUrl ?? photo.url} at={photo.createdAt} size={size} label={`${section.title} photo`} onPress={() => setShown(photo.id)} />
               ))}
               {queued.map((photo) => (
-                <Pressable key={photo.key} onPress={() => setShown(photo.key)} accessibilityRole="imagebutton" accessibilityLabel="Photo waiting to send">
-                  <Image source={{ uri: photo.uri }} style={[styles.thumb, { opacity: photo.error ? 0.4 : 0.75 }]} />
-                  <Text style={styles.thumbNote}>{photo.error ? 'Not applied' : photo.progress > 0 ? `${Math.round(photo.progress * 100)}%` : 'Waiting'}</Text>
-                </Pressable>
+                <PhotoTile
+                  key={photo.key}
+                  uri={photo.uri}
+                  note={photo.error ? 'Not applied' : photo.progress > 0 ? `${Math.round(photo.progress * 100)}%` : 'Waiting'}
+                  dim
+                  size={size}
+                  label={`${section.title} photo`}
+                  onPress={() => setShown(photo.key)}
+                />
               ))}
             </View>
-          </Card>
+          </View>
         );
       })}
-      {photos.canAdd ? <Button label="Add a photo" icon={ImagePlus} tone="soft" onPress={() => addSheet.current?.open()} /> : null}
       {shown ? <PhotoViewer userId={userId} ticketId={ticket.id} pages={pages} startKey={shown} onClose={() => setShown(null)} /> : null}
     </View>
   );
@@ -103,7 +113,7 @@ function photoWhen(iso: string, now: Date = new Date()): string {
   return `${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`;
 }
 
-function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { userId: string; ticketId: string; pages: Page[]; startKey: string | null; onClose: () => void }) {
+export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { userId: string; ticketId: string; pages: Page[]; startKey: string | null; onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const [frame, setFrame] = useState({ width: window.width, height: window.height });
@@ -257,9 +267,9 @@ function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { userId: s
           <Text style={type.cap}>Only the person who took a photo can move or remove it.</Text>
         </Sheet>
         <Sheet ref={confirm} title="Remove this photo?">
-          <Text style={type.row}>It leaves this ticket for everyone.</Text>
+          <Text style={type.row}>The chief won’t see it. You can’t undo this.</Text>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Button label="Keep it" tone="soft" style={{ flex: 1 }} onPress={() => confirm.current?.close()} />
+            <Button label="Keep" tone="line" style={{ width: 112 }} onPress={() => confirm.current?.close()} />
             <Button label="Remove" tone="danger" style={{ flex: 1 }} onPress={() => void remove()} />
           </View>
         </Sheet>
@@ -268,34 +278,66 @@ function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { userId: s
   );
 }
 
+type InfoRow = { label: string; value: string | null | undefined; note?: string | null; late?: boolean; mono?: boolean };
+
 export function InfoTab({ ticket }: { ticket: TicketView | TicketDetail }) {
-  const rows: [string, string | null][] = [
-    ['Truck', ticket.vehicleModel],
-    ['Garage', ticket.garageLocation],
-    ['Priority', priorityLabel(ticket.priority)],
-    ['Due', ticket.dueAt ? `${new Date(ticket.dueAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${ticket.dueAtSource === 'MANUAL' ? ' · set by hand' : ticket.dueAtSource ? ' · set by priority' : ''}` : null],
-    ['Mechanics', ticket.mechanics.map((mechanic) => mechanic.name).join(', ') || null],
-    ['Repair no.', ticket.repairNumber],
-    ['Driver', ticket.driverName],
-    ['Odometer in', ticket.odometerReading != null ? `${ticket.odometerReading.toLocaleString('en-US')} km` : null],
+  const groups: InfoRow[][] = [
+    [
+      { label: 'Truck', value: ticket.vehicleModel },
+      { label: 'Driver', value: ticket.driverName },
+      { label: 'Garage', value: ticket.garageLocation },
+      { label: 'Odometer', value: ticket.odometerReading != null ? `${ticket.odometerReading.toLocaleString('en-US')} km` : null, note: 'When it came in' },
+    ],
+    [
+      { label: 'Priority', value: priorityLabel(ticket.priority) },
+      {
+        label: 'Due',
+        value: ticket.dueAt ? new Date(ticket.dueAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) : null,
+        note: ticket.dueAtSource === 'MANUAL' ? 'Set by hand' : ticket.dueAtSource ? `Set by priority, ${priorityLabel(ticket.priority)}` : null,
+        late: Boolean(lateText(ticket)),
+      },
+      { label: 'Mechanics', value: ticket.mechanics.map((mechanic) => mechanic.name).join('\n') },
+      { label: 'Repair no.', value: ticket.repairNumber, mono: true },
+    ],
   ];
   return (
     <View style={styles.stack}>
-      <Card>
-        {rows
-          .filter(([, value]) => value)
-          .map(([label, value], index) => (
-            <View key={label}>
-              {index > 0 ? <Divider inset={16} /> : null}
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>{label}</Text>
-                <Text style={[styles.infoValue, label === 'Repair no.' && { fontFamily: 'monospace' }]}>{value}</Text>
+      {groups.map((rows, group) => (
+        <Card key={group}>
+          {rows
+            .filter((row) => row.value)
+            .map((row, index) => (
+              <View key={row.label}>
+                {index > 0 ? <Divider inset={16} /> : null}
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>{row.label}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.infoValue, row.mono && { fontFamily: 'monospace' }, row.late && { color: ui.lateFg, fontWeight: '600' }]}>{row.value}</Text>
+                    {row.note ? <Text style={type.cap}>{row.note}</Text> : null}
+                  </View>
+                </View>
               </View>
-            </View>
-          ))}
-      </Card>
+            ))}
+        </Card>
+      ))}
     </View>
   );
+}
+
+function monthsAgo(iso: string, now: Date = new Date()): string {
+  const days = Math.floor((now.getTime() - new Date(iso).getTime()) / 86_400_000);
+  if (days < 1) return 'today';
+  if (days < 31) return `${days} ${days === 1 ? 'day' : 'days'} ago`;
+  const months = Math.floor(days / 30.4);
+  return months < 12 ? `${months} ${months === 1 ? 'month' : 'months'} ago` : `${Math.floor(months / 12)} y ago`;
+}
+
+function eventIcon(kind: string): LucideIcon {
+  if (kind.startsWith('ATTACHMENT')) return Camera;
+  if (kind.startsWith('STEP')) return ListChecks;
+  if (kind.startsWith('TRANSFER') || kind.startsWith('MECHANIC')) return ArrowLeftRight;
+  if (kind.startsWith('STATUS')) return ArrowRight;
+  return Circle;
 }
 
 export function HistoryTab({ ticket, userId, offline, initial }: { ticket: TicketView | TicketDetail; userId: string; offline: boolean; initial?: 'truck' | 'repair' }) {
@@ -331,50 +373,64 @@ export function HistoryTab({ ticket, userId, offline, initial }: { ticket: Ticke
       {error ? <ErrorLine message={error} onRetry={() => setError(null)} /> : null}
       {!offline && !error && ((view === 'truck' && !truck) || (view === 'repair' && !events)) ? <SkeletonRows count={3} /> : null}
       {view === 'truck' && truck && facts ? (
-        <Card style={{ padding: 16, gap: 14 }}>
-          {facts.lines.map((line) => (
-            <Text key={line} style={[type.body, { fontWeight: '600' }]}>
-              {line}
-            </Text>
-          ))}
-          {truck.length === 0 ? <Text style={type.cap}>No earlier repairs on this truck.</Text> : null}
-          {truck.map((row) => (
-            <View key={row.id} style={styles.rail}>
-              <View style={styles.railDot} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={type.cap}>
-                  {new Date(row.closedAt ?? row.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} · {row.garageName}
-                </Text>
-                {row.issues.map((issue, index) => (
-                  <Text key={index} style={type.body}>
-                    {issue.description}
-                    {issue.categoryName && facts.sameArea({ issues: [issue] }) ? <Text style={styles.same}>  Same area</Text> : null}
-                  </Text>
-                ))}
-                {row.issues.filter((issue) => issue.resolutionNote).map((issue, index) => (
-                  <Text key={`r${index}`} style={type.cap}>
-                    Fixed: {issue.resolutionNote}
-                  </Text>
-                ))}
-              </View>
+        <>
+          {facts.lines.length > 0 ? (
+            <View style={styles.came}>
+              <History size={18} color={ui.soonFg} strokeWidth={2.2} />
+              <Text style={styles.cameText}>{facts.lines.join('. ')}.</Text>
             </View>
-          ))}
-        </Card>
+          ) : null}
+          {truck.length === 0 ? <EmptyState icon={History} title="No earlier repairs" body="This is the first repair on this truck." /> : null}
+          {truck.map((row) => {
+            const same = facts.sameArea(row);
+            const fixes = row.issues.map((issue) => issue.resolutionNote).filter(Boolean);
+            const at = row.closedAt ?? row.createdAt;
+            return (
+              <Card key={row.id} style={styles.past}>
+                <View style={styles.pastHead}>
+                  <Text style={styles.pastDate}>{new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</Text>
+                  <Text style={type.cap}>{monthsAgo(at)}</Text>
+                  {row.issues[0]?.categoryName ? (
+                    <Text style={[styles.area, same && styles.areaSame]}>
+                      {row.issues[0].categoryName}
+                      {same ? ' · same area' : ''}
+                    </Text>
+                  ) : null}
+                </View>
+                {row.issues.map((issue, index) => (
+                  <Text key={index} style={styles.pastIssue}>
+                    {issue.description}
+                  </Text>
+                ))}
+                {fixes.length > 0 ? <Text style={type.row}>{fixes.join('. ')}</Text> : null}
+                <Text style={styles.pastNumber}>
+                  {row.repairNumber} · {row.garageName}
+                </Text>
+              </Card>
+            );
+          })}
+        </>
       ) : null}
       {view === 'repair' && events ? (
-        <Card style={{ padding: 16, gap: 12 }}>
-          {events.map((event) => (
+        <Card style={{ padding: 16 }}>
+          {events.map((event, index) => {
+            const Icon = eventIcon(event.type);
+            return (
             <View key={event.id} style={styles.rail}>
-              <View style={styles.railDot} />
-              <View style={{ flex: 1 }}>
+              {index < events.length - 1 ? <View style={styles.railLine} /> : null}
+              <View style={styles.railDot}>
+                <Icon size={13} color={ui.navy} strokeWidth={2.2} />
+              </View>
+              <View style={{ flex: 1, paddingBottom: 16 }}>
                 <Text style={[type.body, { fontWeight: '600' }]}>{eventTitle(event)}</Text>
                 <Text style={type.cap}>
-                  {event.actor?.name ?? 'System'} · {new Date(event.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  {event.actor?.name ?? 'System'} · {photoWhen(event.at)}
                 </Text>
                 {event.note ? <Text style={styles.note}>“{event.note}”</Text> : null}
               </View>
             </View>
-          ))}
+            );
+          })}
         </Card>
       ) : null}
     </View>
@@ -384,10 +440,23 @@ export function HistoryTab({ ticket, userId, offline, initial }: { ticket: Ticke
 
 const styles = StyleSheet.create({
   stack: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24, gap: 12 },
-  photoCard: { padding: 16, gap: 10 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  thumb: { width: 96, height: 96, borderRadius: 12, backgroundColor: ui.chip },
-  thumbNote: { position: 'absolute', bottom: 6, left: 6, fontSize: 11, fontWeight: '700', color: '#ffffff', backgroundColor: 'rgba(15,20,69,0.7)', paddingHorizontal: 6, borderRadius: 6, overflow: 'hidden' },
+  photoGroup: { gap: 8, marginTop: 4 },
+  photoHead: { flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingHorizontal: 4 },
+  needed: { marginLeft: 'auto', fontSize: 13, fontWeight: '600', color: ui.soonFg },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  infoLabel: { width: 84, fontSize: 14, color: ui.muted },
+  rail: { flexDirection: 'row', gap: 12 },
+  railLine: { position: 'absolute', left: 11, top: 24, bottom: 0, width: 2, backgroundColor: ui.ringTrack },
+  railDot: { width: 24, height: 24, borderRadius: 12, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
+  came: { flexDirection: 'row', gap: 10, padding: 14, borderRadius: 16, borderWidth: 1, borderColor: ui.backRing, backgroundColor: '#fff8e1' },
+  cameText: { flex: 1, fontSize: 14, fontWeight: '600', lineHeight: 20, color: '#5c3800' },
+  past: { padding: 14, gap: 4 },
+  pastHead: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  pastDate: { fontSize: 14, fontWeight: '600', color: ui.ink },
+  pastIssue: { fontSize: 15, fontWeight: '500', color: ui.ink },
+  pastNumber: { fontFamily: 'monospace', fontSize: 12, color: ui.mutedStrong, marginTop: 2 },
+  area: { marginLeft: 'auto', fontSize: 12, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
+  areaSame: { color: ui.soonFg, backgroundColor: ui.soonBg },
   viewer: { flex: 1, backgroundColor: '#05070f' },
   viewerTop: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingBottom: 10, backgroundColor: 'rgba(5,7,15,0.55)' },
   viewerHeading: { flex: 1, alignItems: 'center' },
@@ -407,14 +476,10 @@ const styles = StyleSheet.create({
   sheetIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
   sheetLabel: { fontSize: 16, fontWeight: '600', color: ui.ink },
   infoRow: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: TOUCH, alignItems: 'flex-start' },
-  infoLabel: { width: 104, fontSize: 14, color: ui.muted },
   infoValue: { flex: 1, fontSize: 15, color: ui.ink },
   segment: { flexDirection: 'row', backgroundColor: ui.chip, borderRadius: 999, padding: 4, minHeight: TOUCH },
   segmentButton: { flex: 1, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   segmentOn: { backgroundColor: ui.card },
   segmentText: { fontSize: 14, fontWeight: '600', color: ui.mutedStrong },
-  rail: { flexDirection: 'row', gap: 12 },
-  railDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: ui.navy, marginTop: 6 },
-  same: { fontSize: 12, fontWeight: '700', color: ui.soonFg },
   note: { fontSize: 14, color: ui.body, marginTop: 2 },
 });

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ChevronLeft, GripVertical, Plus, Trash2 } from 'lucide-react-native';
+import { ArrowDown, ArrowUp, Check, ChevronDown, GripVertical, Plus, Trash2, X } from 'lucide-react-native';
 import { useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View, type FlatList } from 'react-native';
 import { KeyboardAvoidingView, KeyboardStickyView } from 'react-native-keyboard-controller';
@@ -11,8 +11,9 @@ import { changeCount, checklistPayload, draftFrom, STEPS_MAX, stepError, tickedL
 import { canEditSteps } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
-import type { TicketDetail } from '../types';
+import type { TicketDetail, TicketStep } from '../types';
 import { haptic, showToast } from '../ui/feedback';
+import { useFormExit } from '../ui/FormScreen';
 import { Button, ErrorLine, IconButton, SkeletonRows } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
 import { TOUCH, type, ui } from '../ui/tokens';
@@ -31,15 +32,21 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
   const ticket = state.ticket as TicketDetail | null;
   const issue = ticket?.issues.find((row) => row.id === issueId) ?? null;
   const [draft, setDraft] = useState<DraftStep[] | null>(null);
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
   const confirm = useRef<SheetHandle>(null);
   const list = useRef<FlatList<DraftStep>>(null);
   const steps = useMemo(() => draft ?? (issue ? draftFrom(issue.steps) : []), [draft, issue]);
+  const { cancel, done, guard } = useFormExit(
+    Boolean(issue && draft) && changeCount(issue!.steps, steps) > 0,
+    'Discard your changes?',
+    'Your step changes on this issue won’t be saved.',
+  );
 
   if (!ticket || !issue) {
     return (
       <View style={[styles.page, { paddingTop: insets.top }]}>
-        <TopBar onBack={() => navigation.goBack()} />
+        <TopBar onBack={cancel} />
         {state.error ? <ErrorLine message={state.error} onRetry={() => void state.reload()} /> : <SkeletonRows count={4} />}
       </View>
     );
@@ -58,11 +65,29 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
     update(next);
   };
 
+  const add = () => {
+    const key = `new-${(nextKey += 1)}`;
+    update([...steps, { key, text: '' }]);
+    setOpenKey(key);
+  };
+  const remove = (index: number) => {
+    const row = steps[index]!;
+    update(steps.filter((one) => one.key !== row.key));
+    if (!row.id && !row.text.trim()) return;
+    showToast('Step removed', {
+      action: {
+        label: 'Undo',
+        // Put back into the list as it is now, so edits made since stay
+        onPress: () => setDraft((now) => (now && !now.some((one) => one.key === row.key) ? [...now.slice(0, index), row, ...now.slice(index)] : now)),
+      },
+    });
+  };
+
   const save = async () => {
     await queueChecklist(userId, ticketId, checklistPayload(issue, steps));
     haptic.success();
     showToast(offline ? 'Saved. It sends when you’re back.' : 'Steps saved');
-    navigation.goBack();
+    done(() => navigation.goBack());
   };
   const trySave = () => {
     setTried(true);
@@ -73,7 +98,7 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
 
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
-      <TopBar onBack={() => navigation.goBack()} />
+      <TopBar onBack={cancel} />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ReorderableList
           ref={list}
@@ -90,28 +115,33 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
           contentContainerStyle={styles.stack}
           ListHeaderComponent={
             <View style={{ gap: 6, marginBottom: 10 }}>
-              <Text style={styles.title}>Edit steps</Text>
-              <Text style={type.cap}>{issue.description}</Text>
-              {editable ? <Text style={type.cap}>Hold the handle to drag a step, or use the arrows.</Text> : <Text style={type.body}>Steps can&apos;t be changed on this ticket now.</Text>}
+              <Text style={styles.title}>{issue.description}</Text>
+              <Text style={type.cap}>
+                {ticket.vehiclePlate} · {steps.length} {steps.length === 1 ? 'step' : 'steps'}
+              </Text>
+              {editable ? <Text style={type.cap}>Drag to reorder. Tap a step to reword or remove it.</Text> : <Text style={type.body}>Steps can&apos;t be changed on this ticket now.</Text>}
             </View>
           }
           renderItem={({ item, index }) => (
             <StepRow
               step={item}
+              original={issue.steps.find((one) => one.id === item.id)}
+              open={openKey === item.key}
+              onOpen={() => setOpenKey(openKey === item.key ? null : item.key)}
               index={index}
               count={steps.length}
               editable={editable}
-              error={tried ? errors[index] : null}
+              error={tried || openKey !== item.key ? errors[index] : null}
               onChange={(text) => update(steps.map((row) => (row.key === item.key ? { ...row, text: text.slice(0, 300) } : row)))}
               onMove={(by) => move(index, by)}
-              onRemove={() => update(steps.filter((row) => row.key !== item.key))}
+              onRemove={() => remove(index)}
               onFocus={() => list.current?.scrollToIndex({ index, viewPosition: 0.2, animated: true })}
             />
           )}
           ListFooterComponent={
             <View style={{ gap: 10, marginTop: 10 }}>
               {editable && steps.length < STEPS_MAX ? (
-                <Button label="Add a step" icon={Plus} tone="soft" onPress={() => update([...steps, { key: `new-${(nextKey += 1)}`, text: '' }])} />
+                <Button label="Add a step" icon={Plus} tone="soft" onPress={add} />
               ) : null}
               {steps.length >= STEPS_MAX ? <Text style={type.cap}>{STEPS_MAX} steps is the most an issue can have.</Text> : null}
               {tried && steps.length === 0 ? <Text style={styles.error}>Keep at least one step</Text> : null}
@@ -121,9 +151,10 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
       </KeyboardAvoidingView>
       {editable ? (
         <KeyboardStickyView offset={{ opened: insets.bottom }} style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
-          <Button label={changes === 0 ? 'No changes' : `Save ${changes} ${changes === 1 ? 'change' : 'changes'}`} tone="navy" disabled={changes === 0} onPress={trySave} />
+          <Button label={changes === 0 ? 'No changes yet' : offline ? 'Save on this phone' : `Save ${changes} ${changes === 1 ? 'change' : 'changes'}`} tone="navy" disabled={changes === 0} onPress={trySave} />
         </KeyboardStickyView>
       ) : null}
+      {guard}
       <Sheet ref={confirm} title="Save these changes?">
         <Text style={type.body}>
           {lost} ticked {lost === 1 ? 'step' : 'steps'} will lose {lost === 1 ? 'its tick' : 'their ticks'}.
@@ -147,6 +178,9 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
 
 function StepRow({
   step,
+  original,
+  open,
+  onOpen,
   index,
   count,
   editable,
@@ -157,6 +191,9 @@ function StepRow({
   onFocus,
 }: {
   step: DraftStep;
+  original: TicketStep | undefined;
+  open: boolean;
+  onOpen: () => void;
   index: number;
   count: number;
   editable: boolean;
@@ -168,6 +205,8 @@ function StepRow({
 }) {
   const drag = useReorderableDrag();
   const active = useIsActive();
+  const edited = Boolean(original) && original!.text.trim() !== step.text.trim();
+  const tag = !original || original.origin === 'ADDED' ? 'Added' : edited || original.editedAt ? 'Edited' : null;
   return (
     <View style={[styles.row, index === 0 && styles.rowFirst, index === count - 1 && styles.rowLast, index > 0 && styles.rowLine, active && styles.rowActive]}>
       {editable ? (
@@ -177,17 +216,29 @@ function StepRow({
       ) : (
         <Text style={styles.number}>{index + 1}</Text>
       )}
-      <View style={{ flex: 1 }}>
-        <TextInput value={step.text} editable={editable} onChangeText={onChange} onFocus={onFocus} multiline style={styles.input} accessibilityLabel={`Step ${index + 1}`} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        {open && editable ? (
+          <>
+            <TextInput value={step.text} onChangeText={onChange} onFocus={onFocus} autoFocus multiline placeholder="What to do" placeholderTextColor={ui.faint} style={styles.input} accessibilityLabel={`Step ${index + 1}`} />
+            <View style={styles.tools}>
+              <IconButton icon={ArrowUp} label={`Move step ${index + 1} up`} tone="plain" disabled={index === 0} onPress={() => onMove(-1)} />
+              <IconButton icon={ArrowDown} label={`Move step ${index + 1} down`} tone="plain" disabled={index === count - 1} onPress={() => onMove(1)} />
+              <IconButton icon={Trash2} label={`Remove step ${index + 1}`} tone="plain" onPress={onRemove} />
+              <Pressable onPress={onOpen} style={styles.doneButton} accessibilityRole="button">
+                <Text style={styles.doneText}>Done</Text>
+              </Pressable>
+            </View>
+          </>
+        ) : (
+          <Pressable onPress={onOpen} disabled={!editable} style={styles.closed} accessibilityRole="button" accessibilityLabel={`Step ${index + 1}, ${step.text}`} accessibilityHint="Reword, move or remove it">
+            <View style={[styles.box, Boolean(original?.checkedAt) && !edited && styles.boxOn]}>{original?.checkedAt && !edited ? <Check size={12} color="#ffffff" strokeWidth={3.2} /> : null}</View>
+            <Text style={[type.body, { flex: 1 }]}>{step.text || 'Empty step'}</Text>
+            {tag ? <Text style={styles.tag}>{tag}</Text> : null}
+            {editable ? <ChevronDown size={16} color={ui.faint} /> : null}
+          </Pressable>
+        )}
         {error ? <Text style={styles.error}>{error}</Text> : null}
       </View>
-      {editable ? (
-        <View style={styles.tools}>
-          <IconButton icon={ArrowUp} label={`Move step ${index + 1} up`} tone="plain" disabled={index === 0} onPress={() => onMove(-1)} />
-          <IconButton icon={ArrowDown} label={`Move step ${index + 1} down`} tone="plain" disabled={index === count - 1} onPress={() => onMove(1)} />
-          <IconButton icon={Trash2} label={`Remove step ${index + 1}`} tone="plain" onPress={onRemove} />
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -195,10 +246,9 @@ function StepRow({
 function TopBar({ onBack }: { onBack: () => void }) {
   return (
     <View style={styles.topbar}>
-      <Pressable onPress={onBack} style={styles.back} accessibilityRole="button" accessibilityLabel="Back to the ticket">
-        <ChevronLeft size={24} color={ui.navy} />
-        <Text style={styles.backText}>Ticket</Text>
-      </Pressable>
+      <IconButton icon={X} label="Close" tone="plain" onPress={onBack} />
+      <Text style={styles.barTitle}>Edit steps</Text>
+      <View style={{ width: TOUCH }} />
     </View>
   );
 }
@@ -206,10 +256,9 @@ function TopBar({ onBack }: { onBack: () => void }) {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: ui.page },
   topbar: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 8 },
-  back: { flexDirection: 'row', alignItems: 'center', minHeight: TOUCH, paddingRight: 12 },
-  backText: { color: ui.navy, fontWeight: '600', fontSize: 16 },
+  barTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '600', color: ui.ink },
   stack: { paddingHorizontal: 16, paddingBottom: 24, gap: 10 },
-  title: { fontSize: 24, fontWeight: '700', color: ui.ink },
+  title: { fontSize: 20, fontWeight: '700', color: ui.ink },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingLeft: 6, paddingRight: 4, paddingVertical: 8, backgroundColor: ui.card },
   rowFirst: { borderTopLeftRadius: 20, borderTopRightRadius: 20 },
   rowLast: { borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
@@ -217,8 +266,14 @@ const styles = StyleSheet.create({
   grip: { width: 36, minHeight: TOUCH, alignItems: 'center', justifyContent: 'center' },
   rowLine: { borderTopWidth: 1, borderTopColor: ui.chip },
   number: { width: 36, textAlign: 'center', paddingTop: 12, fontFamily: 'monospace', fontSize: 13, color: ui.muted },
-  input: { minHeight: TOUCH, fontSize: 15, color: ui.ink, paddingVertical: 10 },
-  tools: { flexDirection: 'row' },
+  input: { minHeight: TOUCH, fontSize: 15, color: ui.ink, padding: 10, borderRadius: 12, borderWidth: 1.5, borderColor: ui.navy, textAlignVertical: 'top' },
+  tools: { flexDirection: 'row', alignItems: 'center' },
+  doneButton: { marginLeft: 'auto', minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 12 },
+  doneText: { fontSize: 14, fontWeight: '600', color: ui.navy },
+  closed: { minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', gap: 10, paddingRight: 8 },
+  box: { width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: '#c3c9d6', alignItems: 'center', justifyContent: 'center' },
+  boxOn: { backgroundColor: ui.navy, borderColor: ui.navy },
+  tag: { fontSize: 11, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   error: { fontSize: 13, color: ui.lateFg, fontWeight: '600' },
   bar: { paddingHorizontal: 16, paddingTop: 10, backgroundColor: ui.card, borderTopWidth: 1, borderTopColor: ui.chip },
 });

@@ -1,10 +1,11 @@
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, type NavigationAction } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Plate } from './primitives';
+import { Button, Plate } from './primitives';
+import { Sheet, type SheetHandle } from './Sheet';
 import { TOUCH, type, ui } from './tokens';
 
 // VRMS spec 0035 child 0002: every place a mechanic or chief types is a pushed full screen form,
@@ -12,11 +13,16 @@ import { TOUCH, type, ui } from './tokens';
 // navy top bar, the field sits at the top, and leaving with typed text asks first: Cancel, the
 // Android back button and any other pop all pass through the same guard.
 
-/** Guards a form against losing typed text. `done` leaves without asking, after a good send. */
-export function useFormExit(dirty: boolean) {
+/**
+ * Guards a form against losing typed text. `done` leaves without asking, after a good send;
+ * `guard` is the confirm sheet, rendered by the screen (AC-5).
+ */
+export function useFormExit(dirty: boolean, title = 'Discard what you typed?', message = 'It isn’t saved anywhere.') {
   const navigation = useNavigation();
   const dirtyRef = useRef(dirty);
   const leaving = useRef(false);
+  const sheet = useRef<SheetHandle>(null);
+  const pending = useRef<NavigationAction | null>(null);
   useEffect(() => {
     dirtyRef.current = dirty;
   }, [dirty]);
@@ -26,10 +32,9 @@ export function useFormExit(dirty: boolean) {
       navigation.addListener('beforeRemove', (event) => {
         if (leaving.current || !dirtyRef.current) return;
         event.preventDefault();
-        Alert.alert('Discard what you typed?', 'It isn’t saved anywhere.', [
-          { text: 'Keep editing', style: 'cancel' },
-          { text: 'Discard', style: 'destructive', onPress: () => navigation.dispatch(event.data.action) },
-        ]);
+        pending.current = event.data.action;
+        Keyboard.dismiss();
+        sheet.current?.open();
       }),
     [navigation],
   );
@@ -39,7 +44,21 @@ export function useFormExit(dirty: boolean) {
     leaving.current = true;
     go();
   }, []);
-  return { cancel, done };
+  const discard = useCallback(() => {
+    leaving.current = true;
+    sheet.current?.close();
+    if (pending.current) navigation.dispatch(pending.current);
+  }, [navigation]);
+  const guard = (
+    <Sheet ref={sheet} title={title}>
+      <Text style={type.row}>{message}</Text>
+      <View style={styles.guardRow}>
+        <Button label="Keep editing" tone="line" style={{ flex: 1 }} onPress={() => sheet.current?.close()} />
+        <Button label="Discard" tone="danger" style={{ flex: 1 }} onPress={discard} />
+      </View>
+    </Sheet>
+  );
+  return { cancel, done, guard };
 }
 
 type Action = { label: string; onPress: () => void; disabled?: boolean; tone?: 'gold' | 'danger' };
@@ -50,6 +69,7 @@ export function FormScreen({
   hint,
   action,
   onCancel,
+  guard,
   children,
 }: {
   title: string;
@@ -57,6 +77,8 @@ export function FormScreen({
   hint?: string;
   action: Action;
   onCancel: () => void;
+  /** The confirm sheet from `useFormExit`. */
+  guard?: ReactNode;
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
@@ -91,12 +113,13 @@ export function FormScreen({
         ) : null}
         {children}
       </KeyboardAwareScrollView>
+      {guard}
     </View>
   );
 }
 
 export function FormLabel({ text }: { text: string }) {
-  return <Text style={styles.label}>{text.toUpperCase()}</Text>;
+  return <Text style={styles.label}>{text}</Text>;
 }
 
 export function FormError({ text }: { text: string | null | undefined }) {
@@ -118,7 +141,7 @@ export function FormText({ value, onChange, max, error, minHeight = 140, ...rest
       <View style={styles.under}>
         <FormError text={error} />
         <Text style={[type.cap, { marginLeft: 'auto' }]}>
-          {value.trim().length}/{max}
+          {value.trim().length} / {max}
         </Text>
       </View>
     </View>
@@ -126,13 +149,13 @@ export function FormText({ value, onChange, max, error, minHeight = 140, ...rest
 }
 
 /** A one line number field with an optional ₱ or km beside it. */
-export function FormNumber({ label, value, onChange, error, prefix, suffix, decimal = false, autoFocus }: { label: string; value: string; onChange: (text: string) => void; error?: string; prefix?: string; suffix?: string; decimal?: boolean; autoFocus?: boolean }) {
+export function FormNumber({ label, value, onChange, error, prefix, suffix, placeholder, decimal = false, autoFocus }: { label: string; value: string; onChange: (text: string) => void; error?: string; prefix?: string; suffix?: string; placeholder?: string; decimal?: boolean; autoFocus?: boolean }) {
   return (
     <View style={{ gap: 6 }}>
       <FormLabel text={label} />
       <View style={[styles.field, error ? { borderColor: ui.lateFg } : null]}>
         {prefix ? <Text style={styles.affix}>{prefix}</Text> : null}
-        <TextInput value={value} onChangeText={onChange} autoFocus={autoFocus} keyboardType={decimal ? 'decimal-pad' : 'number-pad'} style={styles.fieldInput} accessibilityLabel={label} />
+        <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={ui.faint} autoFocus={autoFocus} keyboardType={decimal ? 'decimal-pad' : 'number-pad'} style={styles.fieldInput} accessibilityLabel={label} />
         {suffix ? <Text style={styles.affix}>{suffix}</Text> : null}
       </View>
       <FormError text={error} />
@@ -165,13 +188,14 @@ const styles = StyleSheet.create({
   action: { minHeight: 40, minWidth: 72, paddingHorizontal: 16, borderRadius: 999, backgroundColor: ui.gold, alignItems: 'center', justifyContent: 'center', marginVertical: 4 },
   actionText: { color: ui.navyDeep, fontSize: 15, fontWeight: '700' },
   stack: { paddingHorizontal: 16, paddingTop: 16, gap: 14 },
+  guardRow: { flexDirection: 'row', gap: 10 },
   head: { gap: 6 },
-  label: { fontSize: 12, fontWeight: '700', letterSpacing: 0.3, color: ui.muted },
+  label: { fontSize: 14, fontWeight: '600', color: ui.ink },
   error: { fontSize: 14, color: ui.lateFg, fontWeight: '600', flexShrink: 1 },
-  input: { borderRadius: 14, borderWidth: 1, borderColor: 'transparent', backgroundColor: ui.card, padding: 14, fontSize: 16, lineHeight: 22, color: ui.ink, textAlignVertical: 'top' },
+  input: { borderRadius: 14, borderWidth: 1.5, borderColor: ui.trackerIdle, backgroundColor: ui.card, padding: 14, fontSize: 16, lineHeight: 22, color: ui.ink, textAlignVertical: 'top' },
   under: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  field: { flexDirection: 'row', alignItems: 'center', minHeight: TOUCH + 4, borderRadius: 14, backgroundColor: ui.card, borderWidth: 1, borderColor: 'transparent', paddingHorizontal: 14, gap: 6 },
-  fieldInput: { flex: 1, fontSize: 16, color: ui.ink, paddingVertical: 12 },
+  field: { flexDirection: 'row', alignItems: 'center', minHeight: TOUCH + 4, borderRadius: 14, backgroundColor: ui.card, borderWidth: 1.5, borderColor: ui.trackerIdle, paddingHorizontal: 14, gap: 6 },
+  fieldInput: { flex: 1, fontFamily: 'monospace', fontSize: 16, color: ui.ink, paddingVertical: 12 },
   affix: { fontSize: 15, color: ui.muted },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { minHeight: TOUCH - 4, paddingHorizontal: 14, borderRadius: 999, backgroundColor: ui.card, borderWidth: 1, borderColor: ui.trackerIdle, justifyContent: 'center' },

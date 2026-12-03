@@ -25,12 +25,44 @@ export function stepHours(current: number | null, direction: 1 | -1): number | n
   return Math.min(next, HOURS_MAX);
 }
 
+/** The quick hours beside the stepper: most repairs are one of these. */
+export const HOURS_QUICK = [0.5, 1, 2, 4] as const;
+
+/** A typed hours value, rounded to a quarter hour; null when it is empty or not a number. */
+export function parseHours(text: string): number | null {
+  const value = Number(text.trim().replace(',', '.'));
+  if (!text.trim() || !Number.isFinite(value) || value <= 0) return null;
+  return Math.min(Math.max(Math.round(value * 4) / 4, HOURS_MIN), HOURS_MAX);
+}
+
+/** "What fixed it" written from the ticked steps, whole steps only, up to 500 characters. */
+export function fixedFromSteps(steps: Pick<TicketStep, 'text' | 'checkedAt' | 'position'>[]): string {
+  let text = '';
+  for (const step of [...steps].sort((a, b) => a.position - b.position)) {
+    const part = step.text.trim().replace(/[.;]+$/, '');
+    if (!step.checkedAt || !part) continue;
+    const next = text ? `${text}; ${part.charAt(0).toLowerCase()}${part.slice(1)}` : part;
+    if (next.length > 500) break;
+    text = next;
+  }
+  return text;
+}
+
+/** What an issue's page opens with: what was sent last time, else the ticked steps. */
+export function startSendForm(issue: Pick<TicketIssue, 'steps' | 'resolutionNote' | 'hoursSpent' | 'followedKnownFix'>): SendIssueForm {
+  return {
+    followedKnownFix: Boolean(issue.followedKnownFix),
+    whatFixedIt: issue.resolutionNote?.trim() || fixedFromSteps(issue.steps),
+    hours: issue.hoursSpent ?? null,
+  };
+}
+
 /** "What fixed it" is 5 to 500, required unless the known fix was followed (linked issues only). */
 export function sendIssueError(issue: Pick<TicketIssue, 'knowledgeEntry'>, form: SendIssueForm): string | null {
   const followed = Boolean(issue.knowledgeEntry) && form.followedKnownFix;
   const text = form.whatFixedIt.trim();
   if (!text && followed) return null;
-  if (text.length < 5) return 'Write at least 5 characters';
+  if (text.length < 5) return 'Say what fixed it, in at least 5 characters.';
   if (text.length > 500) return 'Keep it to 500 characters';
   return null;
 }
