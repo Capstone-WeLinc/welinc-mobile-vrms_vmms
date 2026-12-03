@@ -21,6 +21,7 @@ import {
 import Svg, { Circle, Path } from "react-native-svg";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { KeyboardAwareScrollView, KeyboardProvider } from "react-native-keyboard-controller";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { Toaster } from "sonner-native";
 import { NavigationContainer, StackActions, createNavigationContainerRef } from "@react-navigation/native";
@@ -1113,7 +1114,7 @@ export default function App() {
             }
           />
         ) : (
-          <ScrollView
+          <KeyboardAwareScrollView
             key={reloadKeys.profile}
             style={styles.profileScroll}
             contentContainerStyle={styles.profileContent}
@@ -1363,7 +1364,7 @@ export default function App() {
             >
               <Text style={styles.logoutButtonText}>Log out</Text>
             </TouchableOpacity>
-          </ScrollView>
+          </KeyboardAwareScrollView>
         )}
       </>
     );
@@ -1428,6 +1429,8 @@ export default function App() {
   // Child 0002, AC-5: the gesture root, the sheet host and the toaster wrap the whole app
   return (
     <GestureHandlerRootView style={styles.safeArea}>
+      {/* Edge to edge on Android: the window no longer resizes for the keyboard, so this measures it */}
+      <KeyboardProvider>
       <SafeAreaProvider>
         <BottomSheetModalProvider>
           <SafeAreaView style={styles.safeArea}>{renderContent()}</SafeAreaView>
@@ -1435,6 +1438,7 @@ export default function App() {
         </BottomSheetModalProvider>
         <StatusBar style="auto" />
       </SafeAreaProvider>
+      </KeyboardProvider>
     </GestureHandlerRootView>
   );
 }
