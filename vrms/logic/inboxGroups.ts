@@ -69,6 +69,30 @@ export function readTicketLocally(groups: VrmsInboxGroup[], ticketId: string, at
   return groups.map((group) => (group.ticket?.id === ticketId ? { ...group, unreadCount: 0, latest: read(group.latest), items: group.items.map(read) } : group));
 }
 
+/**
+ * AC-32: tickets read on this phone stay read when an answer that left the server before the read
+ * comes back (the Inbox tab's refresh was still loading when the row was tapped). A group whose
+ * newest item is no newer than the read is shown read; a newer item shows unread as it should.
+ * `stillAhead` names the tickets the server hasn't caught up with yet, to keep remembering.
+ */
+export function keepLocalReads(
+  groups: VrmsInboxGroup[],
+  reads: ReadonlyMap<string, string>,
+): { groups: VrmsInboxGroup[]; forcedRead: number; stillAhead: string[] } {
+  let forcedRead = 0;
+  const stillAhead: string[] = [];
+  const shown = groups.map((group) => {
+    const id = group.ticket?.id;
+    const readAt = id ? reads.get(id) : undefined;
+    if (!id || !readAt || group.unreadCount === 0) return group;
+    if (Date.parse(group.latest.createdAt) > Date.parse(readAt)) return group;
+    forcedRead += 1;
+    stillAhead.push(id);
+    return readTicketLocally([group], id, readAt)[0];
+  });
+  return { groups: shown, forcedRead, stillAhead };
+}
+
 /** Appends an older page; a group already loaded keeps its place. */
 export function appendGroups(loaded: VrmsInboxGroup[], page: VrmsInboxGroup[]): VrmsInboxGroup[] {
   const seen = new Set(loaded.map((group) => group.key));

@@ -20,6 +20,7 @@ import type { TicketDetail, TicketIssue } from '../types';
 import { haptic, showToast } from '../ui/feedback';
 import { Button, Card, DueTag, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
+import { ticketOpened } from '../events';
 import { TOUCH, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, T2e with the H3 header (AC-13 to AC-18, AC-20): a pushed screen
@@ -57,6 +58,8 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
 
   useEffect(() => {
     void markLastWorked(ticketId).catch(() => undefined);
+    // AC-32: its notifications read at once, from any way in (Inbox, push, list, Dashboard)
+    ticketOpened(ticketId);
   }, [ticketId]);
 
   useFocusEffect(
