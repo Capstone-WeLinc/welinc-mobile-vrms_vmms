@@ -30,6 +30,7 @@ import {
   showsTruckHistory,
   stepsMode,
   suggestReason,
+  composerReason,
   suggestionDraft,
   trackerFor,
   truckHistoryFacts,
@@ -120,6 +121,12 @@ describe("Suggest a known fix (AC-23)", () => {
   it("not before the last step is ticked, nor for the fix's own steps", () => {
     expect(suggestReason(linked([step("s1", { origin: "ADDED", checkedAt: null })]), input)).toBeNull();
     expect(suggestReason(linked([step("s1"), step("s2")]), input)).toBeNull();
+  });
+
+  it("the form opens with the card's reason, else a change to the fix, else a new entry", () => {
+    expect(composerReason(linked([step("s1", { origin: "ADDED", text: "Torque bolts" })]), input.permissions)).toEqual({ kind: "CHANGE", entryId: "k1", added: ["Torque bolts"], reworded: [] });
+    expect(composerReason(linked([step("s1", { checkedAt: null })]), input.permissions)).toEqual({ kind: "CHANGE", entryId: "k1", added: [], reworded: [] });
+    expect(composerReason({ ...linked([]), knowledgeEntry: null }, input.permissions)).toEqual({ kind: "NEW_ENTRY" });
   });
 
   it("reason 2: an unlinked recurring issue", () => {

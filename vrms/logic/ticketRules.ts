@@ -94,6 +94,14 @@ export function suggestReason(
   return issue.knowledgeHint?.recurring ? { kind: 'NEW_ENTRY' } : null;
 }
 
+/** What the suggestion form opens with: the card's reason, else a change to the known fix, else a new entry. */
+export function composerReason(issue: Pick<TicketIssue, 'id' | 'steps' | 'knowledgeEntry' | 'knowledgeHint'>, permissions: VrmsPermissions | null): SuggestReason {
+  return (
+    suggestReason(issue, { permissions, review: false, local: {} }) ??
+    (issue.knowledgeEntry ? { kind: 'CHANGE', entryId: issue.knowledgeEntry.id, added: [], reworded: [] } : { kind: 'NEW_ENTRY' })
+  );
+}
+
 /** AC-23: the text written for the mechanic, editable before Suggest. */
 export function suggestionDraft(
   issue: Pick<TicketIssue, 'description' | 'steps'>,

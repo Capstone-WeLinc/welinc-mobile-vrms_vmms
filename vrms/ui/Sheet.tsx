@@ -2,7 +2,6 @@ import {
   BottomSheetBackdrop,
   BottomSheetModal,
   BottomSheetScrollView,
-  BottomSheetTextInput,
   type BottomSheetBackdropProps,
 } from '@gorhom/bottom-sheet';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, type ReactNode } from 'react';
@@ -12,13 +11,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ui } from './tokens';
 
 // VRMS spec 0035 child 0002, AC-5: every sheet is a native bottom sheet: drag to close, back
-// closes it, the keyboard pushes it up. One wrapper so every Repairs sheet behaves the same.
-// Under edge to edge the Android window never resizes, so the sheet keeps the default
-// adjustPan input mode and moves itself (keyboardBehavior "interactive"); fields inside a sheet
-// use SheetInput so the sheet knows which one has focus.
-
-/** Every sheet's text field: the library's input, so the keyboard lifts the sheet to it. */
-export const SheetInput = BottomSheetTextInput;
+// closes it. One wrapper so every Repairs sheet behaves the same. Sheets are for taps only: any
+// typing happens in a full screen form (ui/FormScreen.tsx).
 
 /** Open sheets, newest last: Android back closes the top one before the screen goes back. */
 const openSheets: (() => void)[] = [];

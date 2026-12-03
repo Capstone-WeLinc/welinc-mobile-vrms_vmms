@@ -19,6 +19,9 @@ export type RepairsStackParamList = {
   ReturnForm: { ticketId: string };
   VerifyCloseForm: { ticketId: string };
   RejectTransferForm: { requestId: string; plate: string; requesterName?: string };
+  TransferForm: { ticketId: string };
+  SuggestFixForm: { ticketId: string; issueId: string };
+  AiRatingForm: { diagnosisId: string; helpful?: boolean; rating?: number };
 };
 
 export type RepairsScreenProps<Name extends keyof RepairsStackParamList> = NativeStackScreenProps<RepairsStackParamList, Name>;
@@ -28,7 +31,7 @@ export type RepairsScreenProps<Name extends keyof RepairsStackParamList> = Nativ
  * Ticket and Review) with `gestureEnabled: false`, so a swipe can't drop typed text; Cancel and
  * the Android back button ask first.
  */
-export const FORM_ROUTES = ['ReturnForm', 'VerifyCloseForm', 'RejectTransferForm'] as const satisfies readonly (keyof RepairsStackParamList)[];
+export const FORM_ROUTES = ['ReturnForm', 'VerifyCloseForm', 'RejectTransferForm', 'TransferForm', 'SuggestFixForm', 'AiRatingForm'] as const satisfies readonly (keyof RepairsStackParamList)[];
 
 /** Screens that cover the tab bar and the working on bar (AC-10, AC-13). */
 export const FULL_SCREEN_ROUTES: (keyof RepairsStackParamList)[] = ['Ticket', 'Review', 'SendFlow', 'EditSteps', 'Search', 'PhotoViewer', ...FORM_ROUTES];
