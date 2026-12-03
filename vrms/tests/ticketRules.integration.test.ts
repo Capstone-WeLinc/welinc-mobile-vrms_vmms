@@ -18,6 +18,9 @@ import {
   stepHours,
   tickedLost,
   transferBody,
+  personLoad,
+  rankPeople,
+  rememberPerson,
   transferNoteError,
   type CloseForm,
 } from "../logic/forms";
@@ -297,5 +300,32 @@ describe("verify and close (AC-28)", () => {
       beyondRepairReason: "Frame cracked",
       estimatedRepairCost: 250000,
     });
+  });
+});
+
+describe("Suggest someone picker (AC-21)", () => {
+  const people = [
+    { id: "a", name: "Ana Reyes", email: "ana@welinc.com", openCount: 2, busy: true },
+    { id: "b", name: "Ben Cruz", email: "ben.cruz@welinc.com", openCount: 0, busy: false },
+    { id: "c", name: "Carlo Diaz", email: "carlo@welinc.com", openCount: 1, busy: false },
+    { id: "d", name: "Dina Santos", email: "dina@welinc.com", openCount: 0, busy: false },
+  ];
+
+  it("puts people suggested before first, then people sharing your jobs, then the least loaded", () => {
+    const { searching, rows } = rankPeople(people, "", ["c"], new Set(["a"]), 3);
+    expect(searching).toBe(false);
+    expect(rows.map((one) => one.id)).toEqual(["c", "a", "b"]);
+  });
+
+  it("searches everyone by name or email", () => {
+    expect(rankPeople(people, "cruz", [], new Set()).rows.map((one) => one.id)).toEqual(["b"]);
+    expect(rankPeople(people, "DINA@", [], new Set()).rows.map((one) => one.id)).toEqual(["d"]);
+    expect(rankPeople(people, "zzz", [], new Set())).toEqual({ searching: true, rows: [] });
+  });
+
+  it("remembers the newest five suggestions without repeats, and says how loaded someone is", () => {
+    expect(rememberPerson(["a", "b", "c", "d", "e"], "c")).toEqual(["c", "a", "b", "d", "e"]);
+    expect(rememberPerson(["a", "b", "c", "d", "e"], "f")).toEqual(["f", "a", "b", "c", "d"]);
+    expect(people.map(personLoad)).toEqual(["On a job", "Free now", "1 open job", "Free now"]);
   });
 });

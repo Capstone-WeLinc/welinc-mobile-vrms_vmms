@@ -43,7 +43,8 @@ export type VrmsMetaKey =
   | 'vrms_last_worked_ticket'
   | 'vrms_suggestions_local'
   | 'vrms_inbox_page'
-  | 'vrms_transfers_meta';
+  | 'vrms_transfers_meta'
+  | 'vrms_recent_people';
 const META_OWNER = 'vrms_meta_owner';
 const SCHEMA_KEY = 'vrms_schema_version';
 

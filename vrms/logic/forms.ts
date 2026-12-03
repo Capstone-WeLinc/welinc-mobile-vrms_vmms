@@ -221,3 +221,58 @@ export function closeBody(form: CloseForm, shape: CloseShape, updatedAt: string)
     ...(beyond && form.estimatedRepairCost.trim() ? { estimatedRepairCost: money(form.estimatedRepairCost) } : {}),
   };
 }
+
+// --- AC-21: the Suggest someone picker (type to search, likely people first) ---
+
+export type PickPerson = { id: string; name: string; email?: string | null; openCount: number; busy: boolean };
+
+/** "Free now", "On a job" or "3 open jobs": the line under a person in the picker. */
+export function personLoad(person: Pick<PickPerson, 'openCount' | 'busy'>): string {
+  if (person.busy) return 'On a job';
+  if (person.openCount === 0) return 'Free now';
+  return person.openCount === 1 ? '1 open job' : `${person.openCount} open jobs`;
+}
+
+function matches(person: PickPerson, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const name = person.name.toLowerCase();
+  return name.includes(q) || (person.email ?? '').toLowerCase().includes(q);
+}
+
+/**
+ * The picker's rows. With no search: a short "Suggested" list, people you suggested before
+ * first (newest first), then people who share your jobs, then whoever is least loaded. With a
+ * search: everyone whose name or email holds it, in the same order. The server has no garage per
+ * mechanic, so likely people come from this phone's own history.
+ */
+export function rankPeople(
+  people: PickPerson[],
+  query: string,
+  recentIds: readonly string[],
+  coworkerIds: ReadonlySet<string>,
+  limit = 6,
+): { searching: boolean; rows: PickPerson[] } {
+  const searching = query.trim().length > 0;
+  const rank = (person: PickPerson): number => {
+    const recent = recentIds.indexOf(person.id);
+    if (recent >= 0) return recent;
+    if (coworkerIds.has(person.id)) return 100;
+    return 200;
+  };
+  const rows = people
+    .filter((person) => matches(person, query))
+    .sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        Number(a.busy) - Number(b.busy) ||
+        a.openCount - b.openCount ||
+        a.name.localeCompare(b.name),
+    );
+  return { searching, rows: searching ? rows.slice(0, 30) : rows.slice(0, limit) };
+}
+
+/** The suggested people kept on the phone: newest first, at most 5, no repeats. */
+export function rememberPerson(recentIds: readonly string[], id: string): string[] {
+  return [id, ...recentIds.filter((one) => one !== id)].slice(0, 5);
+}

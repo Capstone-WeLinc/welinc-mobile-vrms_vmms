@@ -1,6 +1,7 @@
-import { Camera, ImagePlus, Trash2, X } from 'lucide-react-native';
+import { ArrowLeftRight, Camera, ImagePlus, MoreHorizontal, Trash2, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Animated as RNAnimated, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { queuePhotoMove, queuePhotoRemove } from '../../actions';
@@ -14,9 +15,10 @@ import { eventTitle, phoneTimeline } from '../../logic/timeline';
 import type { OutboxRow } from '../../sync/replayRules';
 import type { TicketDetail, TicketView } from '../../types';
 import { haptic, showToast } from '../../ui/feedback';
-import { Button, Card, Divider, ErrorLine, IconButton, SkeletonRows } from '../../ui/primitives';
+import { Button, Card, Divider, ErrorLine, SkeletonRows } from '../../ui/primitives';
 import { Sheet, type SheetHandle } from '../../ui/Sheet';
 import { TOUCH, type, ui } from '../../ui/tokens';
+import { ZoomableImage } from '../../ui/ZoomableImage';
 
 // VRMS spec 0035 child 0002, T2e Photos, Info and History (AC-15, AC-16).
 
@@ -91,28 +93,52 @@ export function AddPhotoSheet({ sheetRef, group, onPick }: { sheetRef: React.Ref
   );
 }
 
+function photoWhen(iso: string, now: Date = new Date()): string {
+  const at = new Date(iso);
+  const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const day = new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (day === today) return `Today, ${time}`;
+  if (today - day === 86_400_000) return `Yesterday, ${time}`;
+  return `${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`;
+}
+
 function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { userId: string; ticketId: string; pages: Page[]; startKey: string | null; onClose: () => void }) {
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const window = useWindowDimensions();
+  const [frame, setFrame] = useState({ width: window.width, height: window.height });
+  const more = useRef<SheetHandle>(null);
   const confirm = useRef<SheetHandle>(null);
   const list = useRef<FlatList<Page>>(null);
   const strip = useRef<ScrollView>(null);
   const [state, setState] = useState<{ key: string | null; index: number }>({ key: startKey, index: 0 });
+  const [chrome, setChrome] = useState(true);
+  const [zoomed, setZoomed] = useState(false);
+  const [fade] = useState(() => new RNAnimated.Value(1));
   const index = keepPage(pages, state.key ?? startKey, state.index);
   const current = index >= 0 ? pages[index] : undefined;
+  const width = frame.width;
 
   // The list changed under the viewer (a move or a remove): keep the same photo, or close
   useEffect(() => {
     if (startKey && pages.length === 0) onClose();
   }, [onClose, pages.length, startKey]);
 
+  // A tap shows or hides the controls, like Google Photos
+  useEffect(() => {
+    RNAnimated.timing(fade, { toValue: chrome ? 1 : 0, duration: 160, useNativeDriver: true }).start();
+  }, [chrome, fade]);
+
   if (!startKey || !current) return null;
   const target = current.kind === 'stored' ? { attachmentId: current.photo.id } : { queuedRowId: current.photo.row.id };
   const canMove = current.kind === 'queued' || Boolean(current.photo.canMove);
   const canRemove = current.kind === 'queued' || Boolean(current.photo.canRemove);
   const other = current.group === 'BEFORE' ? 'AFTER' : 'BEFORE';
+  const otherWord = other === 'BEFORE' ? 'Before' : 'After';
   const uriOf = (page: Page) => (page.kind === 'stored' ? page.photo.url : page.photo.uri);
   const thumbOf = (page: Page) => (page.kind === 'stored' ? (page.photo.thumbnailUrl ?? page.photo.url) : page.photo.uri);
+  const who = current.kind === 'stored' ? (current.photo.uploadedBy?.name ?? null) : 'You';
+  const when = current.kind === 'stored' ? photoWhen(current.photo.createdAt) : 'Waiting to send';
 
   const goTo = (next: number) => {
     list.current?.scrollToIndex({ index: next, animated: true });
@@ -128,10 +154,11 @@ function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { userId: s
   };
 
   const move = async () => {
+    more.current?.close();
     const ok = await queuePhotoMove(userId, ticketId, target, other);
     if (!ok) return showToast('This photo is sending. Try again in a moment.');
     haptic.tick();
-    showToast(`Moved to ${other === 'BEFORE' ? 'Before' : 'After'}`);
+    showToast(`Moved to ${otherWord}`);
   };
   const remove = async () => {
     confirm.current?.close();
@@ -143,46 +170,100 @@ function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { userId: s
 
   return (
     <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <View style={[styles.viewer, { paddingTop: insets.top, paddingBottom: insets.bottom + 12 }]}>
-        <View style={styles.viewerBar}>
-          <Text style={styles.viewerTitle}>
-            {current.group === 'BEFORE' ? 'Before' : 'After'}
-            {current.kind === 'queued' ? ' · waiting to send' : ''}
-          </Text>
-          <Text style={styles.viewerCount}>{pageLabel(index, pages.length)}</Text>
-          <IconButton icon={X} label="Close the photo" tone="plain" onPress={onClose} />
+      <GestureHandlerRootView style={styles.viewer}>
+        <View style={StyleSheet.absoluteFill} onLayout={(event) => setFrame({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
+          <FlatList
+            ref={list}
+            data={pages}
+            keyExtractor={(page) => page.key}
+            horizontal
+            pagingEnabled
+            scrollEnabled={!zoomed}
+            showsHorizontalScrollIndicator={false}
+            initialScrollIndex={index}
+            getItemLayout={(_, at) => ({ length: width, offset: width * at, index: at })}
+            onMomentumScrollEnd={onSettled}
+            extraData={`${index}:${width}:${frame.height}`}
+            renderItem={({ item, index: at }) => (
+              <ZoomableImage
+                uri={uriOf(item)}
+                width={width}
+                height={frame.height}
+                label={`${item.group === 'BEFORE' ? 'Before' : 'After'} photo`}
+                active={at === index}
+                onTap={() => setChrome((shown) => !shown)}
+                onZoomChange={setZoomed}
+              />
+            )}
+          />
         </View>
-        <FlatList
-          ref={list}
-          data={pages}
-          keyExtractor={(page) => page.key}
-          horizontal
-          pagingEnabled
-          showsHorizontalScrollIndicator={false}
-          initialScrollIndex={index}
-          getItemLayout={(_, at) => ({ length: width, offset: width * at, index: at })}
-          onMomentumScrollEnd={onSettled}
-          renderItem={({ item }) => <Image source={{ uri: uriOf(item) }} style={{ width, flex: 1 }} resizeMode="contain" accessibilityLabel={`${item.group === 'BEFORE' ? 'Before' : 'After'} photo`} />}
-          style={{ flex: 1 }}
-        />
-        <ScrollView ref={strip} horizontal contentContainerStyle={styles.strip} showsHorizontalScrollIndicator={false}>
-          {pages.map((page, at) => (
-            <Pressable key={page.key} onPress={() => goTo(at)} accessibilityRole="imagebutton" accessibilityLabel={`Photo ${pageLabel(at, pages.length)}`}>
-              <Image source={{ uri: thumbOf(page) }} style={[styles.stripThumb, at === index && styles.stripOn]} />
+
+        <RNAnimated.View pointerEvents={chrome ? 'box-none' : 'none'} style={[styles.viewerTop, { paddingTop: insets.top + 6, opacity: fade }]}>
+          <Pressable onPress={onClose} style={styles.roundButton} accessibilityRole="button" accessibilityLabel="Close the photo">
+            <X size={22} color="#ffffff" strokeWidth={2.2} />
+          </Pressable>
+          <View style={styles.viewerHeading}>
+            <Text style={styles.viewerTitle}>{current.group === 'BEFORE' ? 'Before' : 'After'}</Text>
+            <Text style={styles.viewerCount}>{pageLabel(index, pages.length)}</Text>
+          </View>
+          {canMove || canRemove ? (
+            <Pressable onPress={() => more.current?.open()} style={styles.roundButton} accessibilityRole="button" accessibilityLabel="More for this photo">
+              <MoreHorizontal size={22} color="#ffffff" strokeWidth={2.4} />
             </Pressable>
-          ))}
-        </ScrollView>
-        <View style={styles.viewerActions}>
-          {canMove ? <Button label={`Move to ${other === 'BEFORE' ? 'Before' : 'After'}`} tone="soft" style={{ flex: 1 }} onPress={() => void move()} /> : null}
-          {canRemove ? <Button label="Remove" icon={Trash2} tone="line" style={{ flex: 1 }} onPress={() => confirm.current?.open()} /> : null}
-        </View>
+          ) : (
+            <View style={styles.roundSpacer} />
+          )}
+        </RNAnimated.View>
+
+        <RNAnimated.View pointerEvents={chrome ? 'box-none' : 'none'} style={[styles.viewerBottom, { paddingBottom: insets.bottom + 12, opacity: fade }]}>
+          <View style={styles.viewerWho}>
+            {who ? <Text style={styles.viewerName}>{who}</Text> : null}
+            <Text style={styles.viewerWhen}>{when}</Text>
+          </View>
+          <ScrollView ref={strip} horizontal contentContainerStyle={styles.strip} showsHorizontalScrollIndicator={false}>
+            {pages.map((page, at) => (
+              <Pressable key={page.key} onPress={() => goTo(at)} accessibilityRole="imagebutton" accessibilityLabel={`${page.group === 'BEFORE' ? 'Before' : 'After'} photo ${pageLabel(at, pages.length)}`}>
+                <Image source={{ uri: thumbOf(page) }} style={[styles.stripThumb, at === index && styles.stripOn]} />
+                <Text style={styles.stripBadge}>{page.group === 'BEFORE' ? 'B' : 'A'}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </RNAnimated.View>
+
+        <Sheet ref={more}>
+          {canMove ? (
+            <Pressable onPress={() => void move()} style={({ pressed }) => [styles.sheetRow, pressed && { backgroundColor: ui.softPress }]} accessibilityRole="button">
+              <View style={styles.sheetIcon}>
+                <ArrowLeftRight size={20} color={ui.navy} strokeWidth={2} />
+              </View>
+              <Text style={styles.sheetLabel}>Move to {otherWord}</Text>
+            </Pressable>
+          ) : null}
+          {canRemove ? (
+            <Pressable
+              onPress={() => {
+                more.current?.close();
+                confirm.current?.open();
+              }}
+              style={({ pressed }) => [styles.sheetRow, pressed && { backgroundColor: ui.softPress }]}
+              accessibilityRole="button"
+            >
+              <View style={[styles.sheetIcon, { backgroundColor: ui.lateBg }]}>
+                <Trash2 size={20} color={ui.lateFg} strokeWidth={2} />
+              </View>
+              <Text style={[styles.sheetLabel, { color: ui.lateFg }]}>Remove photo</Text>
+            </Pressable>
+          ) : null}
+          <Text style={type.cap}>Only the person who took a photo can move or remove it.</Text>
+        </Sheet>
         <Sheet ref={confirm} title="Remove this photo?">
+          <Text style={type.row}>It leaves this ticket for everyone.</Text>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Button label="Keep it" tone="soft" style={{ flex: 1 }} onPress={() => confirm.current?.close()} />
             <Button label="Remove" tone="danger" style={{ flex: 1 }} onPress={() => void remove()} />
           </View>
         </Sheet>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -307,14 +388,24 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   thumb: { width: 96, height: 96, borderRadius: 12, backgroundColor: ui.chip },
   thumbNote: { position: 'absolute', bottom: 6, left: 6, fontSize: 11, fontWeight: '700', color: '#ffffff', backgroundColor: 'rgba(15,20,69,0.7)', paddingHorizontal: 6, borderRadius: 6, overflow: 'hidden' },
-  viewer: { flex: 1, backgroundColor: '#05071c' },
-  viewerBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 56 },
-  viewerTitle: { flex: 1, color: '#ffffff', fontSize: 17, fontWeight: '700' },
-  viewerCount: { color: 'rgba(255,255,255,0.7)', fontSize: 14, fontFamily: 'monospace', marginRight: 4 },
-  strip: { gap: 8, padding: 12 },
-  stripThumb: { width: 56, height: 56, borderRadius: 8, opacity: 0.6 },
+  viewer: { flex: 1, backgroundColor: '#05070f' },
+  viewerTop: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingBottom: 10, backgroundColor: 'rgba(5,7,15,0.55)' },
+  viewerHeading: { flex: 1, alignItems: 'center' },
+  viewerTitle: { color: '#ffffff', fontSize: 16, fontWeight: '600' },
+  viewerCount: { color: 'rgba(255,255,255,0.7)', fontSize: 12, marginTop: 1 },
+  roundButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
+  roundSpacer: { width: 44, height: 44 },
+  viewerBottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 12, backgroundColor: 'rgba(5,7,15,0.55)' },
+  viewerWho: { paddingHorizontal: 16, gap: 2 },
+  viewerName: { color: '#ffffff', fontSize: 15, fontWeight: '600' },
+  viewerWhen: { color: 'rgba(255,255,255,0.65)', fontSize: 13 },
+  strip: { gap: 8, paddingHorizontal: 16, paddingTop: 12 },
+  stripThumb: { width: 56, height: 56, borderRadius: 10, opacity: 0.6 },
   stripOn: { opacity: 1, borderWidth: 2, borderColor: ui.gold },
-  viewerActions: { flexDirection: 'row', gap: 10, paddingHorizontal: 16 },
+  stripBadge: { position: 'absolute', left: 4, bottom: 4, fontSize: 10, fontWeight: '700', color: '#ffffff', backgroundColor: 'rgba(5,7,15,0.7)', borderRadius: 4, paddingHorizontal: 4, overflow: 'hidden' },
+  sheetRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 14, marginHorizontal: -12, paddingHorizontal: 12, borderRadius: 14 },
+  sheetIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
+  sheetLabel: { fontSize: 16, fontWeight: '600', color: ui.ink },
   infoRow: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: TOUCH, alignItems: 'flex-start' },
   infoLabel: { width: 104, fontSize: 14, color: ui.muted },
   infoValue: { flex: 1, fontSize: 15, color: ui.ink },
