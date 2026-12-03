@@ -40,6 +40,7 @@ import { PhoneNumberField } from "./screens/PhoneNumberField";
 import { NotificationsScreen } from "./screens/NotificationsScreen";
 import { useNotifications } from "./services/useNotifications";
 import { WorkOrderScreen } from "./screens/WorkOrderScreen";
+import { WorkOrderDepsProvider } from "./screens/workOrderDeps";
 import {
   API_BASE_URL,
   AuthService,
@@ -246,8 +247,6 @@ export default function App() {
   const vrmsGrouped = useVrmsInboxGrouped(user?.id, holdsVrms);
   const vrmsPreferences = useVrmsPreferences(Boolean(user) && holdsVrms);
   const globalSearchHistory = useSearchHistory(user?.id, "global");
-  const [notificationOrderId, setNotificationOrderId] = useState<string | null>(null);
-  const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
   const [profileForm, setProfileForm] = useState({
     firstName: "",
     lastName: "",
@@ -283,16 +282,6 @@ export default function App() {
   const reloadTab = (key: ScreenKey) => setReloadKeys((keys) => ({ ...keys, [key]: keys[key] + 1 }));
   const focusedTab = useRef<ScreenKey | null>(null);
   const netOffline = useNetOffline();
-  // A VMMS work order opened from the Inbox: Android back returns to the Inbox, not the home tab
-  const returnToTab = useRef<ScreenKey | null>(null);
-  // Stable, so the Maintenance tab's back handler registers once per focus
-  const [onMaintenanceBack] = useState(() => () => {
-    const back = returnToTab.current;
-    if (!back || !navigationRef.isReady()) return false;
-    returnToTab.current = null;
-    navigationRef.navigate(back);
-    return true;
-  });
   // A tab's loading line shows only while that tab is open (every visited tab stays mounted).
   // Stable per tab: VMMS's screens reload when this callback changes.
   const [loadingFor] = useState(() => {
@@ -615,8 +604,6 @@ export default function App() {
 
   /** Opens a tab from elsewhere in the app; it reloads, as a tab tap did before the navigator. */
   const navigateTo = (screen: ScreenKey, reload = true) => {
-    setNotificationOrderId(null);
-    setSelectedWorkOrderId(null);
     setDashboardWorkOrderFilter(null);
     goToTab(screen);
     if (reload) reloadTab(screen);
@@ -672,12 +659,12 @@ export default function App() {
     ]);
   };
 
-  const openWorkOrder = (scheduleId: string) => {
-    setNotificationOrderId(scheduleId);
-    setSelectedWorkOrderId(scheduleId);
-    setDashboardWorkOrderFilter(null);
-    goToTab("work-orders");
-    reloadTab("work-orders");
+  // Row 76 (qa 2, 21): a work order is a stack screen, pushed onto the tab it is opened from, so
+  // back returns there; from search it opens in Maintenance above the list
+  const openWorkOrder = (scheduleId: string, tab: "dashboard" | "work-orders" | "notifications" = "work-orders") => {
+    if (!navigationRef.isReady()) return;
+    const from = tab === "dashboard" ? "Dashboard" : tab === "notifications" ? "Inbox" : undefined;
+    navigationRef.navigate(tab, { screen: "WorkOrder", params: { workOrderId: scheduleId, from }, initial: false });
   };
 
   const openNotification = (notification: MaintenanceNotification) => {
@@ -686,17 +673,13 @@ export default function App() {
       notification.actionTarget?.type === "MAINTENANCE_SCHEDULE"
         ? notification.actionTarget.id
         : notification.scheduleId;
-    if (scheduleId) {
-      openWorkOrder(scheduleId);
-      returnToTab.current = "notifications";
-    }
+    if (scheduleId) openWorkOrder(scheduleId, "notifications");
   };
 
   const openDashboardWorkOrders = (filter: DashboardWorkOrderFilter) => {
-    setNotificationOrderId(null);
-    setSelectedWorkOrderId(null);
     setDashboardWorkOrderFilter(filter);
-    goToTab("work-orders");
+    // Back to the list itself, above any work order left open in Maintenance
+    if (navigationRef.isReady()) navigationRef.navigate("work-orders", { screen: "WorkOrdersHome" });
     reloadTab("work-orders");
   };
 
@@ -720,11 +703,7 @@ export default function App() {
     closeGlobalSearch();
 
     if (destination.screen === "work-orders") {
-      setNotificationOrderId(destination.workOrderId);
-      setSelectedWorkOrderId(destination.workOrderId);
-      setDashboardWorkOrderFilter(null);
-      goToTab("work-orders");
-      reloadTab("work-orders");
+      openWorkOrder(destination.workOrderId);
     } else {
       navigateTo("notifications");
     }
@@ -975,7 +954,7 @@ export default function App() {
             onLogout={() => logout()}
             onLoadingChange={loadingFor(key)}
             onOpenWorkOrders={openDashboardWorkOrders}
-            onOpenWorkOrder={openWorkOrder}
+            onOpenWorkOrder={(id) => openWorkOrder(id, "dashboard")}
             onOpenTicket={(ticketId) =>
               navigationRef.isReady() &&
               navigationRef.navigate("dashboard", { screen: "Ticket", params: { ticketId, from: "Dashboard" } })
@@ -990,17 +969,14 @@ export default function App() {
             onLogout={() => logout()}
             onLoadingChange={loadingFor(key)}
             onOpenWorkOrders={openDashboardWorkOrders}
-            onOpenWorkOrder={openWorkOrder}
+            onOpenWorkOrder={(id) => openWorkOrder(id, "dashboard")}
           />
         ) : key === "work-orders" ? (
           <WorkOrderScreen
             key={reloadKeys["work-orders"]}
             accessRole={accessRole}
             user={user}
-            initialOrderId={notificationOrderId}
-            initialSelectedOrderId={selectedWorkOrderId}
             initialDashboardFilter={dashboardWorkOrderFilter}
-            onSelectedOrderChange={setSelectedWorkOrderId}
             syncService={syncService}
             onLoadingChange={loadingFor(key)}
           />
@@ -1346,7 +1322,6 @@ export default function App() {
       const name = root?.routes[root.index]?.name as ScreenKey | undefined;
       if (name && name !== focusedTab.current) {
         focusedTab.current = name;
-        if (name !== "work-orders") returnToTab.current = null;
         setIsPageRefreshing(false);
       }
     };
@@ -1357,9 +1332,9 @@ export default function App() {
           value={{
             screen: renderScreen,
             repairNotifications: (goBack) => <RepairNotificationsScreen source={vrmsPreferences} onBack={goBack} />,
-            onMaintenanceBack,
           }}
         >
+          <WorkOrderDepsProvider value={{ accessRole, user, syncService }}>
           <VrmsSessionGate userId={user.id} enabled={holdsVrms} refreshSignal={repairsRefresh}>
           <NavigationContainer
             ref={navigationRef}
@@ -1377,6 +1352,7 @@ export default function App() {
             />
           </NavigationContainer>
           </VrmsSessionGate>
+          </WorkOrderDepsProvider>
         </ShellRenderProvider>
 
         {shellOverlays}

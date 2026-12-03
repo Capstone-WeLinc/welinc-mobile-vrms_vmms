@@ -1,11 +1,10 @@
-import { createContext, useCallback, useContext, type ReactNode } from "react";
-import { BackHandler } from "react-native";
-import { useFocusEffect } from "@react-navigation/native";
+import { createContext, useContext, type ReactNode } from "react";
 import { createBottomTabNavigator, type BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { ScreenKey } from "../vrms/logic/audiences";
 import { FORM_ROUTES, FULL_SCREEN_ROUTES, repairsScreens } from "../vrms/screens";
+import { WorkOrderDetailScreen } from "../screens/WorkOrderDetailScreen";
 import type {
   DashboardStackParams,
   InboxStackParams,
@@ -24,8 +23,6 @@ export type ShellRender = {
   screen: (key: Exclude<ScreenKey, "repairs">) => ReactNode;
   /** Profile > Repair notifications (AC-33). */
   repairNotifications: (goBack: () => void) => ReactNode;
-  /** Android back on Maintenance: true when the shell sent it somewhere (back to the Inbox). */
-  onMaintenanceBack: () => boolean;
 };
 
 const ShellContext = createContext<ShellRender | null>(null);
@@ -50,17 +47,7 @@ function DashboardHome() {
   return <>{useShellRender().screen("dashboard")}</>;
 }
 function WorkOrdersHome() {
-  const shell = useShellRender();
-  // Registered here, after the NavigationContainer's own handler, so Android calls it first
-  // (last registered runs first); only while Maintenance is focused.
-  const { onMaintenanceBack } = shell;
-  useFocusEffect(
-    useCallback(() => {
-      const sub = BackHandler.addEventListener("hardwareBackPress", onMaintenanceBack);
-      return () => sub.remove();
-    }, [onMaintenanceBack]),
-  );
-  return <>{shell.screen("work-orders")}</>;
+  return <>{useShellRender().screen("work-orders")}</>;
 }
 
 // The ticket and the screens it opens, registered by name (vrms/screens/index.ts)
@@ -87,6 +74,7 @@ function DashboardTab() {
   return (
     <DashboardStack.Navigator screenOptions={stackOptions}>
       <DashboardStack.Screen name="DashboardHome" component={DashboardHome} />
+      <DashboardStack.Screen name="WorkOrder" component={WorkOrderDetailScreen} />
       {flowScreens.map(([name, component]) => (
         <DashboardStack.Screen
           key={name}
@@ -102,6 +90,7 @@ function WorkOrdersTab() {
   return (
     <WorkOrdersStack.Navigator screenOptions={stackOptions}>
       <WorkOrdersStack.Screen name="WorkOrdersHome" component={WorkOrdersHome} />
+      <WorkOrdersStack.Screen name="WorkOrder" component={WorkOrderDetailScreen} />
     </WorkOrdersStack.Navigator>
   );
 }
@@ -119,6 +108,7 @@ function InboxTab() {
   return (
     <InboxStack.Navigator screenOptions={stackOptions}>
       <InboxStack.Screen name="InboxHome" component={InboxHome} />
+      <InboxStack.Screen name="WorkOrder" component={WorkOrderDetailScreen} />
       {flowScreens.map(([name, component]) => (
         <InboxStack.Screen
           key={name}
