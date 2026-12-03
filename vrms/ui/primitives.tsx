@@ -121,14 +121,16 @@ export function Row({
   );
 }
 
-export function IconButton({ icon: Icon, label, onPress, tone = 'chip' }: { icon: LucideIcon; label: string; onPress: () => void; tone?: 'chip' | 'plain' }) {
+export function IconButton({ icon: Icon, label, onPress, tone = 'chip', disabled = false }: { icon: LucideIcon; label: string; onPress: () => void; tone?: 'chip' | 'plain'; disabled?: boolean }) {
   return (
     <Pressable
       onPress={onPress}
+      disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled }}
       hitSlop={4}
-      style={({ pressed }) => [styles.iconButton, tone === 'chip' && { backgroundColor: ui.chip }, pressed && { opacity: 0.7 }]}
+      style={({ pressed }) => [styles.iconButton, tone === 'chip' && { backgroundColor: ui.chip }, pressed && { opacity: 0.7 }, disabled && { opacity: 0.3 }]}
     >
       <Icon size={20} color={ui.inkSoft} strokeWidth={2} />
     </Pressable>

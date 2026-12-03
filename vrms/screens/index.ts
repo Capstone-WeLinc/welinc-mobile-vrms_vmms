@@ -1,8 +1,11 @@
 import type { ComponentType } from 'react';
 
 import type { RepairsStackParamList } from '../navigation';
+import { EditStepsScreen } from './EditStepsScreen';
+import { MechanicTicketRoute } from './MechanicTicketRoute';
 import { MyTicketsScreen } from './MyTicketsScreen';
 import { SearchScreen } from './SearchScreen';
+import { SendFlowScreen } from './SendFlowScreen';
 import { TicketRoute } from './TicketRoute';
 
 // VRMS spec 0035 child 0002, the shell contract: the shell registers each entry under its name
@@ -14,7 +17,9 @@ type AnyScreen = ComponentType<any>;
 export const repairsScreens: Partial<Record<keyof RepairsStackParamList, AnyScreen>> = {
   MyTickets: MyTicketsScreen,
   Search: SearchScreen,
-  Ticket: TicketRoute,
+  Ticket: MechanicTicketRoute,
+  SendFlow: SendFlowScreen,
+  EditSteps: EditStepsScreen,
   Review: TicketRoute,
 };
 

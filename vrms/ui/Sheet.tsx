@@ -21,14 +21,19 @@ type Props = {
   /** A fixed height ('80%' for the known fix); content height when left out. */
   snap?: string;
   onClosed?: () => void;
+  /** Runs as the sheet is asked to open (load its lists here). */
+  onOpened?: () => void;
   footer?: ReactNode;
 };
 
-export const Sheet = forwardRef<SheetHandle, Props>(function Sheet({ title, children, snap, onClosed, footer }, ref) {
+export const Sheet = forwardRef<SheetHandle, Props>(function Sheet({ title, children, snap, onClosed, onOpened, footer }, ref) {
   const modal = useRef<BottomSheetModal>(null);
   const insets = useSafeAreaInsets();
   useImperativeHandle(ref, () => ({
-    open: () => modal.current?.present(),
+    open: () => {
+      onOpened?.();
+      modal.current?.present();
+    },
     close: () => modal.current?.dismiss(),
   }));
   const backdrop = useCallback(
