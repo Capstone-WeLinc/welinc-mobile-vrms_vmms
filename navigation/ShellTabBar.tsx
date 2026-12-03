@@ -6,7 +6,7 @@ import { Bell, CircleUserRound, ClipboardCheck, LayoutDashboard, Wrench, type Lu
 import type { ScreenKey } from "../vrms/logic/audiences";
 
 // VRMS spec 0035 child 0002, AC-1 (K6 board): the bottom tab bar with labels and Lucide outline
-// icons, a filled navy-tint pill behind the current tab (Material 3), and the Inbox badge. Its
+// icons, a filled pill in design.md's navy tint (info-bg) behind the current tab, and the Inbox badge. Its
 // white runs under the phone's navigation bar (edge to edge), so 3-button and gesture
 // navigation read as one surface with it.
 
@@ -91,7 +91,7 @@ const styles = StyleSheet.create({
   },
   tab: { flex: 1, minWidth: 0, alignItems: "center", gap: 4, minHeight: 52 },
   pill: { width: 64, height: 32, borderRadius: 999, alignItems: "center", justifyContent: "center" },
-  pillOn: { backgroundColor: "#d6dbf5" },
+  pillOn: { backgroundColor: "#eef0f8" },
   label: { fontSize: 11, fontWeight: "500", color: MUTED, letterSpacing: -0.1 },
   labelOn: { color: NAVY, fontWeight: "800" },
   badge: {
