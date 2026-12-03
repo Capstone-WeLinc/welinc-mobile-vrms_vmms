@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { unreadVrmsItemIds, undoMarkAllLocally, type VrmsGroupedInbox, type VrmsGroupItem, type VrmsInboxGroup } from '../../services/inboxRows';
 import { isOfflineError, vrmsApi } from '../api/client';
-import { onTicketsChanged } from '../events';
-import { appendGroups, cachedPageFor, nowTagFor, readAllLocally, readTicketLocally, refreshFirstPage, type CachedInboxPage } from '../logic/inboxGroups';
+import { onTicketOpened, onTicketsChanged } from '../events';
+import { appendGroups, cachedPageFor, keepLocalReads, nowTagFor, readAllLocally, readTicketLocally, refreshFirstPage, type CachedInboxPage } from '../logic/inboxGroups';
 import { readCachedTickets, readMeta, writeMeta } from '../repositories/ticketCache';
 
 // VRMS spec 0035 child 0002, task 8 (AC-31, AC-32): the VRMS half of the Inbox, one group per
@@ -47,11 +47,26 @@ export function useVrmsInboxGrouped(userId: string | undefined, enabled: boolean
   const olderLoaded = useRef(false);
   const cursorRef = useRef<string | null>(null);
   const groupsRef = useRef<VrmsInboxGroup[]>([]);
+  // AC-32: tickets read on this phone, kept until the server's answers show them read
+  const localReads = useRef(new Map<string, string>());
+  const unreadRef = useRef(0);
+
+  /** A server page with this phone's reads on top; forgets the reads the server caught up with. */
+  const withLocalReads = useCallback((page: VrmsInboxGroup[]) => {
+    const kept = keepLocalReads(page, localReads.current);
+    const ahead = new Set(kept.stillAhead);
+    for (const group of page) {
+      const id = group.ticket?.id;
+      if (id && !ahead.has(id)) localReads.current.delete(id);
+    }
+    return kept;
+  }, []);
 
   useEffect(() => {
     groupsRef.current = groups;
     cursorRef.current = nextCursor;
-  }, [groups, nextCursor]);
+    unreadRef.current = unreadGroups;
+  }, [groups, nextCursor, unreadGroups]);
 
   const refresh = useCallback(async () => {
     if (!userId || !enabled || busy.current) return;
@@ -61,12 +76,15 @@ export function useVrmsInboxGrouped(userId: string | undefined, enabled: boolean
       const { data } = await vrmsApi.get<GroupedPage>(URL, { params: { view: 'grouped', filter: 'all', limit: PAGE } });
       if (current.current !== userId) return;
       const keepOlder = olderLoaded.current && data.nextCursor !== null;
-      setGroups(refreshFirstPage(groupsRef.current, data.groups, keepOlder));
+      const fresh = withLocalReads(data.groups);
+      const next = refreshFirstPage(groupsRef.current, fresh.groups, keepOlder);
+      groupsRef.current = next;
+      setGroups(next);
       if (!keepOlder) {
         olderLoaded.current = false;
         setNextCursor(data.nextCursor);
       }
-      setUnreadGroups(data.counts.unreadGroups);
+      setUnreadGroups(Math.max(0, data.counts.unreadGroups - fresh.forcedRead));
       setFromCache(false);
       setError(null);
       const page: CachedInboxPage = { userId, groups: data.groups, nextCursor: data.nextCursor, unreadGroups: data.counts.unreadGroups, savedAt: new Date().toISOString() };
@@ -87,7 +105,7 @@ export function useVrmsInboxGrouped(userId: string | undefined, enabled: boolean
       busy.current = false;
       if (current.current === userId) setLoading(false);
     }
-  }, [userId, enabled]);
+  }, [userId, enabled, withLocalReads]);
 
   const loadMore = useCallback(async () => {
     const cursor = cursorRef.current ?? nextCursor;
@@ -98,12 +116,13 @@ export function useVrmsInboxGrouped(userId: string | undefined, enabled: boolean
       const { data } = await vrmsApi.get<GroupedPage>(URL, { params: { view: 'grouped', filter: 'all', limit: PAGE, cursor } });
       if (current.current !== userId) return;
       olderLoaded.current = true;
-      const next = appendGroups(groupsRef.current, data.groups);
+      const older = withLocalReads(data.groups);
+      const next = appendGroups(groupsRef.current, older.groups);
       groupsRef.current = next;
       cursorRef.current = data.nextCursor;
       setGroups(next);
       setNextCursor(data.nextCursor);
-      setUnreadGroups(data.counts.unreadGroups);
+      setUnreadGroups(Math.max(0, data.counts.unreadGroups - older.forcedRead));
       setError(null);
     } catch {
       if (current.current === userId) setError("Older Repairs notifications couldn't load.");
@@ -111,13 +130,14 @@ export function useVrmsInboxGrouped(userId: string | undefined, enabled: boolean
       moreBusy.current = false;
       if (current.current === userId) setLoadingMore(false);
     }
-  }, [userId, enabled, nextCursor, fromCache]);
+  }, [userId, enabled, nextCursor, fromCache, withLocalReads]);
 
   useEffect(() => {
     current.current = userId;
     busy.current = false;
     moreBusy.current = false;
     olderLoaded.current = false;
+    localReads.current = new Map();
     // A new person never sees the last person's rows.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setGroups([]);
@@ -139,11 +159,20 @@ export function useVrmsInboxGrouped(userId: string | undefined, enabled: boolean
 
   const markTicketRead = useCallback(
     async (ticketId: string) => {
+      if (!userId || !enabled) return;
+      const at = new Date().toISOString();
       const before = groupsRef.current;
       const group = before.find((one) => one.ticket?.id === ticketId);
-      if (!group || group.unreadCount === 0) return;
-      setGroups(readTicketLocally(before, ticketId, new Date().toISOString()));
-      setUnreadGroups((count) => Math.max(0, count - 1));
+      // Opened from a push or the Repairs list: the group may not be loaded; ask the server only
+      // when something is unread somewhere
+      if (group ? group.unreadCount === 0 : unreadRef.current === 0) return;
+      localReads.current.set(ticketId, at);
+      if (group) {
+        const next = readTicketLocally(before, ticketId, at);
+        groupsRef.current = next;
+        setGroups(next);
+        setUnreadGroups((count) => Math.max(0, count - 1));
+      }
       try {
         const { data } = await vrmsApi.patch<{ counts?: { unreadGroups: number } }>(`${URL}/tickets/${ticketId}/read`);
         if (current.current === userId && data?.counts) setUnreadGroups(data.counts.unreadGroups);
@@ -151,8 +180,11 @@ export function useVrmsInboxGrouped(userId: string | undefined, enabled: boolean
         // The row stays read on screen; the next refresh shows the server's truth.
       }
     },
-    [userId],
+    [userId, enabled],
   );
+
+  // AC-32: opening the ticket screen, however it was opened, marks its notifications read
+  useEffect(() => onTicketOpened((ticketId) => void markTicketRead(ticketId)), [markTicketRead]);
 
   // Mark all as read shows at once; a failure puts the rows back and rejects (it needs a connection).
   const markAllRead = useCallback(async () => {

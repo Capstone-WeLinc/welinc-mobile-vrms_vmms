@@ -32,6 +32,7 @@ export const ui = {
   skeletonHi: '#f3f5f9',
   ringTrack: '#e6e9f1',
   trackerIdle: '#d5dae4',
+  warnDot: '#b7791f',
 } as const;
 
 export const radius = { card: 20, button: 16, pill: 999, tag: 6, field: 14 } as const;

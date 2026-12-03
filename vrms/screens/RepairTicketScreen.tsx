@@ -10,16 +10,17 @@ import { useTicket } from '../hooks/useTicket';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { markLastWorked } from '../hooks/useWorkingOn';
 import { phoneMoves } from '../logic/moves';
-import { duePill, lateText, priorityTag, stepProgress } from '../logic/myTickets';
+import { dueChip, priorityTag, stepProgress } from '../logic/myTickets';
 import { photoGroupFor } from '../logic/photos';
-import { blockedText, canEditSteps, headerLine, menuItems, showsAi, stepsMode, trackerFor, TRACKER_STEPS, type MenuItem } from '../logic/ticketRules';
+import { blockedText, canEditSteps, menuItems, showsAi, stepsMode, trackerFor, TRACKER_STEPS, type MenuItem } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
 import { effectiveBlock } from '../sync/overlay';
 import type { TicketDetail, TicketIssue } from '../types';
 import { haptic, showToast } from '../ui/feedback';
-import { Button, Card, DueTag, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from '../ui/primitives';
+import { Button, Card, DueChip, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
+import { ticketOpened } from '../events';
 import { TOUCH, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, T2e with the H3 header (AC-13 to AC-18, AC-20): a pushed screen
@@ -57,6 +58,8 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
 
   useEffect(() => {
     void markLastWorked(ticketId).catch(() => undefined);
+    // AC-32: its notifications read at once, from any way in (Inbox, push, list, Dashboard)
+    ticketOpened(ticketId);
   }, [ticketId]);
 
   useFocusEffect(
@@ -87,6 +90,8 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
 
   const progress = stepProgress(ticket);
   const tracker = trackerFor(ticket.status);
+  // H3: a sent back job shows "Sent back" in amber on the tracker, with the chief's remark
+  const sentBack = Boolean(ticket.lastRejection) && ticket.status === 'IN_PROGRESS';
   const mode = stepsMode(ticket);
   const moves = phoneMoves(ticket);
   const items = menuItems(ticket, extras.suggestableIssues?.(ticket) ?? 0, permissions);
@@ -126,15 +131,20 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               <Plate plate={ticket.vehiclePlate} size={24} />
               <PriorityTag label={priorityTag(ticket.priority)} />
               <View style={{ flex: 1 }} />
-              <DueTag pill={duePill(ticket)} />
+              <DueChip chip={dueChip(ticket)} />
             </View>
-            <Text style={styles.headerLine}>{headerLine(ticket.status, lateText(ticket))}</Text>
             {tracker.kind === 'path' ? (
-              <Tracker steps={TRACKER_STEPS} current={tracker.current} notes={tracker.current === 1 ? { 1: `${progress.ticked}/${progress.total} steps` } : {}} />
+              <Tracker
+                steps={TRACKER_STEPS}
+                current={tracker.current}
+                notes={tracker.current === 1 ? { 1: `${progress.ticked}/${progress.total} steps` } : {}}
+                nowLabel={sentBack ? 'Sent back' : undefined}
+                warn={sentBack}
+              />
             ) : (
               <Text style={styles.offPath}>{tracker.label}</Text>
             )}
-            {ticket.lastRejection && ticket.status === 'IN_PROGRESS' ? (
+            {sentBack && ticket.lastRejection ? (
               <View style={styles.remark}>
                 <Text style={styles.remarkTitle}>Sent back by {ticket.lastRejection.byName}</Text>
                 <Text style={styles.remarkText}>“{ticket.lastRejection.remarks}”</Text>
@@ -320,13 +330,12 @@ const styles = StyleSheet.create({
   foldTitle: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
   foldCount: { fontFamily: 'monospace', fontSize: 13, fontWeight: '600', color: ui.muted },
   headerWrap: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 14, gap: 10 },
-  header: { padding: 14 },
+  header: { paddingTop: 14, paddingHorizontal: 14, paddingBottom: 12 },
   headerTop: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
-  headerLine: { fontSize: 14, color: ui.body, marginTop: 4 },
   offPath: { marginTop: 12, alignSelf: 'flex-start', fontSize: 13, fontWeight: '700', color: ui.body, backgroundColor: ui.soft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' },
-  remark: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: ui.backRow, borderWidth: 1, borderColor: ui.backRing },
-  remarkTitle: { fontSize: 13, fontWeight: '700', color: ui.soonFg },
-  remarkText: { fontSize: 15, color: ui.ink, marginTop: 2 },
+  remark: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: '#fff8e1', borderWidth: 1, borderColor: ui.backRing },
+  remarkTitle: { fontSize: 13, fontWeight: '600', color: ui.soonFg },
+  remarkText: { fontSize: 15, color: '#5c3800', marginTop: 2, lineHeight: 21 },
   notApplied: { padding: 14, gap: 8 },
   naRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   naText: { flex: 1, fontSize: 14, color: ui.body },

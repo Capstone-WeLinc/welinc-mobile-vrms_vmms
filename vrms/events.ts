@@ -14,3 +14,19 @@ export function onTicketsChanged(listener: Listener): () => void {
 export function ticketsChanged(): void {
   for (const listener of listeners) listener();
 }
+
+// AC-32: a ticket screen opened (from the Inbox, a push, the Repairs list or the Dashboard), so the
+// Inbox marks that ticket's notifications read at once, whichever way it was opened.
+type OpenedListener = (ticketId: string) => void;
+const openedListeners = new Set<OpenedListener>();
+
+export function onTicketOpened(listener: OpenedListener): () => void {
+  openedListeners.add(listener);
+  return () => {
+    openedListeners.delete(listener);
+  };
+}
+
+export function ticketOpened(ticketId: string): void {
+  for (const listener of openedListeners) listener(ticketId);
+}

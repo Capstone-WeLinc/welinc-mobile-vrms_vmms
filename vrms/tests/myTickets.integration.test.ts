@@ -3,6 +3,7 @@
 import {
   doneGroups,
   doneLine,
+  dueChip,
   duePill,
   hoursText,
   mergeServerDone,
@@ -184,5 +185,25 @@ describe("search (AC-12)", () => {
   it("adds the server's older closed tickets under Done without repeats", () => {
     const merged = mergeServerDone(searchCache(entries, "0042"), [t("3", { status: "CLOSED" }), t("9", { status: "CLOSED" })]);
     expect(merged.done.map((x) => x.id)).toEqual(["3", "9"]);
+  });
+});
+
+describe("H3 due chip on the ticket header", () => {
+  // NOW is Thu 3 Dec 2026, 10:00 local
+  const chip = (dueAt: string | null, dueSoonAt: string | null = null, status = "IN_PROGRESS") => dueChip({ dueAt, dueSoonAt, status }, NOW);
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 0, 0).toISOString();
+
+  it("is always shown on an open ticket with a date, with its time", () => {
+    expect(chip(at(1, 17))).toEqual({ tone: "late", text: "1 day late" });
+    expect(chip(at(3, 17))).toEqual({ tone: "soon", text: "Due today, 17:00" });
+    expect(chip(at(4, 17))).toEqual({ tone: "plain", text: "Due tomorrow, 17:00" });
+    expect(chip(at(4, 17), at(3, 9))).toEqual({ tone: "soon", text: "Due tomorrow, 17:00" });
+    expect(chip(at(5, 9))).toEqual({ tone: "plain", text: "Due Sat, 09:00" });
+    expect(chip(at(14, 9))).toEqual({ tone: "plain", text: "Due 14 Dec" });
+  });
+
+  it("is hidden with no date or once the ticket is finished", () => {
+    expect(chip(null)).toBeNull();
+    expect(chip(at(1, 17), null, "CLOSED")).toBeNull();
   });
 });

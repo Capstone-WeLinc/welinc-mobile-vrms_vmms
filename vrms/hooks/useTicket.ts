@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { isOfflineError, vrmsApi, vrmsErrorMessage } from '../api/client';
 import {
@@ -32,6 +32,9 @@ export function useTicket(userId: string, ticketId: string, online = true) {
   const [moving, setMoving] = useState(false);
   const [waiting, setWaiting] = useState<OutboxRow[]>([]);
   const [refused, setRefused] = useState<OutboxRow[]>([]);
+  // Counts queue changes: a detail asked for before a change may answer the old step or status,
+  // so it is read again rather than drawn over the change (a tick undid itself without this)
+  const changes = useRef(0);
 
   const show = useCallback(
     async (detail: TicketDetail) => {
@@ -56,10 +59,15 @@ export function useTicket(userId: string, ticketId: string, online = true) {
     }
   }, [ticketId, userId]);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (): Promise<void> => {
     try {
-      const { data } = await vrmsApi.get<TicketDetail>(`/vrms/repairs/${ticketId}`);
-      await show(data);
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const before = changes.current;
+        const { data } = await vrmsApi.get<TicketDetail>(`/vrms/repairs/${ticketId}`);
+        if (changes.current !== before) continue;
+        await show(data);
+        break;
+      }
     } catch (failure) {
       if (isOfflineError(failure)) setOffline(true);
       else setError(vrmsErrorMessage(failure, 'Unable to load this ticket.'));
@@ -82,6 +90,7 @@ export function useTicket(userId: string, ticketId: string, online = true) {
       if (active) void reload();
     })();
     const stop = onOutboxChange(() => {
+      changes.current += 1;
       if (active) void readQueue().catch(() => undefined);
     });
     return () => {

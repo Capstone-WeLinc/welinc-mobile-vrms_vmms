@@ -34,12 +34,15 @@ export interface OutboxStore {
   retryLater(id: string, attempts: number, at: string, error: string): Promise<void>;
   notApplied(id: string, reason: string): Promise<void>;
   saveDetail(owner: string, detail: TicketDetail): Promise<void>;
+  /** A sent tick goes into the cached ticket before its row goes, so no screen redraws the old step. */
+  applyStep(owner: string, ticketId: string, step: StepPayload, checkedAt: string | null): Promise<void>;
 }
 
 export interface ReplayApi {
   readTicket(ticketId: string): Promise<TicketDetail>;
   move(ticketId: string, body: Record<string, unknown>): Promise<TicketDetail>;
-  tick(ticketId: string, step: StepPayload): Promise<void>;
+  /** Answers the stored step (its `checkedAt`), or nothing in tests. */
+  tick(ticketId: string, step: StepPayload): Promise<{ checkedAt: string | null } | void>;
   /** Resolves on a stored or duplicate answer. */
   uploadPhoto(ticketId: string, filePath: string, photo: PhotoPayload): Promise<void>;
   // Child 0002, AC-38
@@ -164,8 +167,12 @@ async function sendRow(
     return 'done';
   }
   if (row.kind === 'ticket.step') {
-    // AC-7: last write wins
-    await api.tick(row.target_id, JSON.parse(row.payload) as StepPayload);
+    // AC-7: last write wins. The cache takes the server's tick before the row is removed: without
+    // it the screen redrew the old cached copy with no waiting row, and the tick undid itself.
+    const step = JSON.parse(row.payload) as StepPayload;
+    const answer = await api.tick(row.target_id, step);
+    const checkedAt = answer ? answer.checkedAt : step.checked ? row.created_at : null;
+    await store.applyStep(owner, row.target_id, step, checkedAt);
     return 'done';
   }
   if (row.kind === 'ticket.checklist') {

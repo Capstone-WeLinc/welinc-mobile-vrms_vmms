@@ -10,7 +10,8 @@ import {
   type OutboxRow,
   type PhotoPayload,
 } from '../sync/replayRules';
-import { saveDetail, vrmsDb } from './ticketCache';
+import { withStep } from '../logic/resolutions';
+import { patchCachedTicket, saveDetail, vrmsDb } from './ticketCache';
 
 // VRMS spec 0035 child 0001: the `sync_outbox` table and its photo files. A row is written
 // before the screen shows the change and deleted only once the server took it, or the person
@@ -191,6 +192,9 @@ export const outboxStore: OutboxStore = {
       );
       if (row) await recount(database, row.owner_user_id, row.target_id);
     });
+  },
+  async applyStep(owner, ticketId, step, checkedAt) {
+    await patchCachedTicket(owner, ticketId, (ticket) => withStep(ticket, step.issueId, step.stepId, checkedAt));
   },
   async saveDetail(owner, detail) {
     await saveDetail(owner, detail);

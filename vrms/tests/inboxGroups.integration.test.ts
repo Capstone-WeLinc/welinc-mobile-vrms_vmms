@@ -1,7 +1,7 @@
 // VRMS spec 0035 child 0002, task 8 (AC-31, AC-32): the grouped Inbox's names, now tags and local
 // read changes.
 import type { VrmsGroupItem, VrmsInboxGroup } from "../../services/inboxRows";
-import { appendGroups, cachedPageFor, nowTagFor, readAllLocally, readTicketLocally, refreshFirstPage, vrmsEventName } from "../logic/inboxGroups";
+import { appendGroups, cachedPageFor, keepLocalReads, nowTagFor, readAllLocally, readTicketLocally, refreshFirstPage, vrmsEventName } from "../logic/inboxGroups";
 
 const item = (id: string, over: Partial<VrmsGroupItem> = {}): VrmsGroupItem => ({
   id,
@@ -89,5 +89,26 @@ describe("local reads and pages", () => {
     expect(cachedPageFor(page, "u1")).toBe(page);
     expect(cachedPageFor(page, "u2")).toBeNull();
     expect(cachedPageFor(null, "u1")).toBeNull();
+  });
+});
+
+describe("reads made on the phone (AC-32)", () => {
+  const reads = new Map([["t1", "2026-12-03T08:05:00.000Z"]]);
+
+  it("keeps a ticket read when an answer that left before the read comes back unread", () => {
+    const stale = [group("t1", [item("a"), item("b")]), group("t2", [item("c")])];
+    const kept = keepLocalReads(stale, reads);
+    expect(kept.groups[0].unreadCount).toBe(0);
+    expect(kept.groups[0].items.every((one) => one.isRead)).toBe(true);
+    expect(kept.groups[1].unreadCount).toBe(1);
+    expect(kept).toMatchObject({ forcedRead: 1, stillAhead: ["t1"] });
+  });
+
+  it("shows an item newer than the read as unread, and forgets reads the server caught up with", () => {
+    const newer = [group("t1", [item("d", { createdAt: "2026-12-03T08:06:00.000Z" })])];
+    expect(keepLocalReads(newer, reads)).toMatchObject({ forcedRead: 0, stillAhead: [] });
+    expect(keepLocalReads(newer, reads).groups[0].unreadCount).toBe(1);
+    const caughtUp = [group("t1", [item("a", { isRead: true })])];
+    expect(keepLocalReads(caughtUp, reads)).toMatchObject({ forcedRead: 0, stillAhead: [] });
   });
 });

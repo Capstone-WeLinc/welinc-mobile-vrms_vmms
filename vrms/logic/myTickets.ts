@@ -73,6 +73,35 @@ export function duePill(
   return { tone: 'soon', text: due.toLocaleDateString('en-GB', { weekday: 'long' }) };
 }
 
+export type DueChip = { tone: 'late' | 'soon' | 'plain'; text: string };
+
+/**
+ * H3's due chip on the ticket header: always shown while the ticket is open and has a date.
+ * "2 days late" (red), "Due today, 17:00" (amber; amber too once the due soon time passed),
+ * "Due tomorrow, 17:00", "Due Fri, 17:00" within the week, else "Due 12 Dec".
+ */
+export function dueChip(
+  ticket: Pick<TicketView, 'dueAt' | 'dueSoonAt' | 'status'>,
+  now: Date = new Date(),
+): DueChip | null {
+  if (!ticket.dueAt || ticket.status === 'CLOSED' || ticket.status === 'CANCELLED') return null;
+  const due = new Date(ticket.dueAt);
+  if (Number.isNaN(due.getTime())) return null;
+  const pill = duePill(ticket, now);
+  if (pill?.tone === 'late') return { tone: 'late', text: pill.text };
+  const time = due.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const dayDiff = Math.round((localDay(due) - localDay(now)) / DAY_MS);
+  const text =
+    dayDiff <= 0
+      ? `Due today, ${time}`
+      : dayDiff === 1
+        ? `Due tomorrow, ${time}`
+        : dayDiff < 7
+          ? `Due ${due.toLocaleDateString('en-GB', { weekday: 'short' })}, ${time}`
+          : `Due ${due.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+  return { tone: pill || dayDiff <= 0 ? 'soon' : 'plain', text };
+}
+
 /** The header's late text ("2 days late"), or null. */
 export function lateText(ticket: Pick<TicketView, 'dueAt' | 'dueSoonAt' | 'status'>, now: Date = new Date()): string | null {
   const pill = duePill(ticket, now);
