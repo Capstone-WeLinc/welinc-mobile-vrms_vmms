@@ -1,0 +1,239 @@
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { vrmsApi } from '../api/client';
+import { failureParts, rejectTransfer } from '../api/decisions';
+import { useTicket } from '../hooks/useTicket';
+import { closeFieldOf, decisionFailure } from '../logic/decisions';
+import { closeBody, closeErrors, closeFormDirty, closeShape, distanceLine, remarksError, returnBody, type CloseErrors, type CloseForm } from '../logic/forms';
+import type { RepairsScreenProps } from '../navigation';
+import { saveDetail } from '../repositories/ticketCache';
+import { useVrmsSession } from '../session';
+import type { TicketDetail } from '../types';
+import { haptic, showToast } from '../ui/feedback';
+import { FormError, FormLabel, FormNumber, FormScreen, FormText, useFormExit } from '../ui/FormScreen';
+import { ErrorLine, SkeletonRows } from '../ui/primitives';
+import { TOUCH, type, ui } from '../ui/tokens';
+
+// VRMS spec 0035 child 0002, the chief's typed decisions as full screen forms (AC-28 to AC-30):
+// Return with remarks, Verify and close, and turning down a transfer. All three go straight to
+// the server, never queued, so they need a connection. Return and close pop back past the review.
+
+const REMARKS_MAX = 500;
+
+async function sendMove(ticketId: string, body: Record<string, unknown>): Promise<TicketDetail> {
+  const { data } = await vrmsApi.patch<TicketDetail>(`/vrms/repairs/${ticketId}/status`, body);
+  return data;
+}
+
+/** Leaves the form and the review under it, back to where the chief opened the review from. */
+function popPastReview(navigation: { getState: () => { index: number; routes: { name: string }[] }; pop: (count: number) => void; goBack: () => void }) {
+  const { index, routes } = navigation.getState();
+  if (index >= 2 && routes[index - 1]?.name === 'Review') navigation.pop(2);
+  else navigation.goBack();
+}
+
+function Loading({ title, error, onRetry, onCancel }: { title: string; error: string | null; onRetry: () => void; onCancel: () => void }) {
+  return (
+    <FormScreen title={title} action={{ label: '…', onPress: () => undefined, disabled: true }} onCancel={onCancel}>
+      {error ? <ErrorLine message={error} onRetry={onRetry} /> : <SkeletonRows count={2} />}
+    </FormScreen>
+  );
+}
+
+export function ReturnFormScreen({ navigation, route }: RepairsScreenProps<'ReturnForm'>) {
+  const { userId, offline } = useVrmsSession();
+  const state = useTicket(userId, route.params.ticketId, !offline);
+  const [remarks, setRemarks] = useState('');
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const { cancel, done } = useFormExit(remarks.trim().length > 0);
+  const ticket = state.ticket as TicketDetail | null;
+  const error = remarksError(remarks);
+
+  if (!ticket) return <Loading title="Return" error={state.error} onRetry={() => void state.reload()} onCancel={cancel} />;
+
+  const send = async () => {
+    setTried(true);
+    if (error) return haptic.warning();
+    if (offline) return setFailure('Decisions need a connection');
+    setBusy(true);
+    setFailure(null);
+    try {
+      const detail = await sendMove(ticket.id, returnBody(remarks, ticket.updatedAt));
+      await saveDetail(userId, detail).catch(() => undefined);
+      haptic.success();
+      showToast(`${ticket.vehiclePlate} returned to the mechanic`);
+      done(() => popPastReview(navigation));
+    } catch (caught) {
+      const parts = failureParts(caught);
+      const outcome = decisionFailure(parts.status, parts.code, parts.message);
+      haptic.warning();
+      setFailure(outcome.message);
+      if (outcome.kind === 'refresh') void state.reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <FormScreen title="Return" plate={ticket.vehiclePlate} hint="The mechanic sees your remarks on the ticket and fixes it." action={{ label: 'Return', onPress: () => void send(), disabled: busy }} onCancel={cancel}>
+      <FormLabel text="What needs another look" />
+      <FormText value={remarks} onChange={setRemarks} max={REMARKS_MAX} error={tried ? error : null} autoFocus placeholder="The brake pedal still feels soft" accessibilityLabel="Remarks" />
+      <FormError text={failure} />
+    </FormScreen>
+  );
+}
+
+const EMPTY_CLOSE: CloseForm = { outcome: 'REPAIRED', beyondRepairReason: '', estimatedRepairCost: '', closingOdometer: '', partsCost: '', laborCost: '' };
+
+export function VerifyCloseFormScreen({ navigation, route }: RepairsScreenProps<'VerifyCloseForm'>) {
+  const { userId, offline } = useVrmsSession();
+  const state = useTicket(userId, route.params.ticketId, !offline);
+  const ticket = state.hasDetail ? (state.ticket as TicketDetail | null) : null;
+  if (!ticket) return <Loading title="Verify and close" error={state.error} onRetry={() => void state.reload()} onCancel={() => navigation.goBack()} />;
+  return <VerifyCloseForm navigation={navigation} ticket={ticket} reload={state.reload} />;
+}
+
+function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsScreenProps<'VerifyCloseForm'>['navigation']; ticket: TicketDetail; reload: () => Promise<void> }) {
+  const { userId, offline } = useVrmsSession();
+  const [start] = useState<CloseForm>(() => ({ ...EMPTY_CLOSE, partsCost: ticket.partsCost != null ? String(ticket.partsCost) : '', laborCost: ticket.laborCost != null ? String(ticket.laborCost) : '' }));
+  const [form, setForm] = useState<CloseForm>(start);
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [serverErrors, setServerErrors] = useState<CloseErrors>({});
+  const [failure, setFailure] = useState<string | null>(null);
+  const { cancel, done } = useFormExit(closeFormDirty(start, form));
+
+  const shape = closeShape(ticket);
+  const opening = ticket.odometerReading ?? 0;
+  const errors = { ...closeErrors(form, shape, opening), ...serverErrors };
+  const shown = tried ? errors : serverErrors;
+  const set = (change: Partial<CloseForm>) => {
+    setServerErrors({});
+    setForm((current) => ({ ...current, ...change }));
+  };
+  const total = (Number(form.partsCost.replace(/,/g, '')) || 0) + (Number(form.laborCost.replace(/,/g, '')) || 0);
+
+  const send = async () => {
+    setTried(true);
+    setFailure(null);
+    if (Object.keys(closeErrors(form, shape, opening)).length > 0) return haptic.warning();
+    if (offline) return setFailure('Decisions need a connection');
+    setBusy(true);
+    try {
+      const detail = await sendMove(ticket.id, closeBody(form, shape, ticket.updatedAt));
+      await saveDetail(userId, detail).catch(() => undefined);
+      haptic.success();
+      showToast(`${ticket.vehiclePlate} verified and closed`);
+      done(() => popPastReview(navigation));
+    } catch (caught) {
+      const parts = failureParts(caught);
+      haptic.warning();
+      const field = closeFieldOf(parts.code);
+      if (field) {
+        setServerErrors({ [field]: parts.message ?? 'Check this reading' });
+        return;
+      }
+      const outcome = decisionFailure(parts.status, parts.code, parts.message);
+      setFailure(outcome.message);
+      if (outcome.kind === 'refresh') void reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <FormScreen title="Verify and close" plate={ticket.vehiclePlate} action={{ label: 'Close', onPress: () => void send(), disabled: busy || shape.costs === 'blocked' }} onCancel={cancel}>
+      {shape.showsOutcome ? (
+        <>
+          <FormLabel text="How did it end?" />
+          <View style={styles.segment} accessibilityRole="radiogroup">
+            {(['REPAIRED', 'BEYOND_REPAIR'] as const).map((outcome) => (
+              <Pressable key={outcome} onPress={() => set({ outcome })} style={[styles.segmentButton, form.outcome === outcome && styles.segmentOn]} accessibilityRole="radio" accessibilityState={{ selected: form.outcome === outcome }}>
+                <Text style={[styles.segmentText, form.outcome === outcome && { color: ui.ink }]}>{outcome === 'REPAIRED' ? 'Repaired' : 'Can’t be repaired'}</Text>
+              </Pressable>
+            ))}
+          </View>
+          {form.outcome === 'BEYOND_REPAIR' ? (
+            <>
+              <FormLabel text="Why it can’t be repaired" />
+              <FormText value={form.beyondRepairReason} onChange={(text) => set({ beyondRepairReason: text })} max={REMARKS_MAX} minHeight={100} error={shown.beyondRepairReason} accessibilityLabel="Why it can't be repaired" />
+              <FormNumber label="Fixing it would cost (optional)" value={form.estimatedRepairCost} onChange={(text) => set({ estimatedRepairCost: text })} error={shown.estimatedRepairCost} prefix="₱" decimal />
+            </>
+          ) : null}
+        </>
+      ) : null}
+      <FormNumber label="Closing odometer" value={form.closingOdometer} onChange={(text) => set({ closingOdometer: text })} error={shown.closingOdometer} suffix="km" autoFocus={!shape.showsOutcome} />
+      <Text style={type.cap}>{distanceLine(form.closingOdometer, opening) ?? `It came in at ${opening.toLocaleString('en-US')} km`}</Text>
+      {shape.costs === 'edit' ? (
+        <>
+          <FormNumber label="Parts" value={form.partsCost} onChange={(text) => set({ partsCost: text })} error={shown.partsCost} prefix="₱" decimal />
+          <FormNumber label="Labour" value={form.laborCost} onChange={(text) => set({ laborCost: text })} error={shown.laborCost} prefix="₱" decimal />
+          <Text style={[type.body, { fontWeight: '600' }]}>Total ₱{total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+        </>
+      ) : null}
+      {shape.costs === 'blocked' ? <FormError text="Costs are needed to close. Ask the Admin to add them." /> : null}
+      <FormError text={failure} />
+    </FormScreen>
+  );
+}
+
+export function RejectTransferFormScreen({ navigation, route }: RepairsScreenProps<'RejectTransferForm'>) {
+  const { offline } = useVrmsSession();
+  const { requestId, plate, requesterName } = route.params;
+  const [reason, setReason] = useState('');
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const { cancel, done } = useFormExit(reason.trim().length > 0);
+  const error = remarksError(reason);
+
+  const send = async () => {
+    setTried(true);
+    if (error) return haptic.warning();
+    if (offline) return setFailure('Decisions need a connection');
+    setBusy(true);
+    setFailure(null);
+    try {
+      await rejectTransfer(requestId, reason);
+      haptic.success();
+      showToast('Transfer turned down');
+      done(() => navigation.goBack());
+    } catch (caught) {
+      const parts = failureParts(caught);
+      const outcome = decisionFailure(parts.status, parts.code, parts.message);
+      haptic.warning();
+      if (outcome.kind === 'refresh') {
+        showToast(outcome.message);
+        done(() => navigation.goBack());
+        return;
+      }
+      setFailure(outcome.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <FormScreen
+      title="Turn down"
+      plate={plate}
+      hint={`${requesterName ?? 'The mechanic'} keeps the ticket and reads your reason.`}
+      action={{ label: 'Turn down', tone: 'danger', onPress: () => void send(), disabled: busy }}
+      onCancel={cancel}
+    >
+      <FormLabel text="Why" />
+      <FormText value={reason} onChange={setReason} max={REMARKS_MAX} error={tried ? error : null} autoFocus placeholder="Say why" accessibilityLabel="Reason" />
+      <FormError text={failure} />
+    </FormScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  segment: { flexDirection: 'row', backgroundColor: ui.chip, borderRadius: 999, padding: 4, minHeight: TOUCH },
+  segmentButton: { flex: 1, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  segmentOn: { backgroundColor: ui.card },
+  segmentText: { fontSize: 14, fontWeight: '600', color: ui.mutedStrong },
+});

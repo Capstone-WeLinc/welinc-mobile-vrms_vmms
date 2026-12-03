@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 
 import type { RepairsStackParamList } from '../navigation';
 import { ChiefReviewRoute } from './ChiefReviewRoute';
+import { RejectTransferFormScreen, ReturnFormScreen, VerifyCloseFormScreen } from './ChiefForms';
 import { EditStepsScreen } from './EditStepsScreen';
 import { MechanicTicketRoute } from './MechanicTicketRoute';
 import { MyTicketsScreen } from './MyTicketsScreen';
@@ -21,9 +22,12 @@ export const repairsScreens: Partial<Record<keyof RepairsStackParamList, AnyScre
   SendFlow: SendFlowScreen,
   EditSteps: EditStepsScreen,
   Review: ChiefReviewRoute,
+  ReturnForm: ReturnFormScreen,
+  VerifyCloseForm: VerifyCloseFormScreen,
+  RejectTransferForm: RejectTransferFormScreen,
 };
 
 export { WorkingOnBar } from '../components/WorkingOnBar';
 export { useWorkingOn, markLastWorked } from '../hooks/useWorkingOn';
 export { VrmsSessionProvider } from '../session';
-export { FULL_SCREEN_ROUTES, type RepairsStackParamList, type BackLabel } from '../navigation';
+export { FORM_ROUTES, FULL_SCREEN_ROUTES, type RepairsStackParamList, type BackLabel } from '../navigation';
