@@ -193,6 +193,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             onSuggestChange={(issue) => extras.onMenu?.('suggest', { ...ticket, issues: [issue] })}
             renderIssueFooter={extras.renderIssueFooter ? (issue) => extras.renderIssueFooter!(issue, ticket) : undefined}
             onOpenTicket={(id) => navigation.push('Ticket', { ticketId: id, from: 'Repairs' })}
+            onRateComment={(diagnosisId, helpful, rating) => navigation.navigate('AiRatingForm', { diagnosisId, ...(helpful === null ? {} : { helpful }), ...(rating ? { rating } : {}) })}
             review={extras.review ? { afterPhotos: photos.after.map((photo) => ({ id: photo.id, uri: photo.thumbnailUrl ?? photo.url })) } : undefined}
           />
         ) : null}

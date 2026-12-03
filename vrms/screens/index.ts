@@ -4,6 +4,7 @@ import type { RepairsStackParamList } from '../navigation';
 import { ChiefReviewRoute } from './ChiefReviewRoute';
 import { RejectTransferFormScreen, ReturnFormScreen, VerifyCloseFormScreen } from './ChiefForms';
 import { EditStepsScreen } from './EditStepsScreen';
+import { AiRatingFormScreen, SuggestFixFormScreen, TransferFormScreen } from './MechanicForms';
 import { MechanicTicketRoute } from './MechanicTicketRoute';
 import { MyTicketsScreen } from './MyTicketsScreen';
 import { SearchScreen } from './SearchScreen';
@@ -25,9 +26,16 @@ export const repairsScreens: Partial<Record<keyof RepairsStackParamList, AnyScre
   ReturnForm: ReturnFormScreen,
   VerifyCloseForm: VerifyCloseFormScreen,
   RejectTransferForm: RejectTransferFormScreen,
+  TransferForm: TransferFormScreen,
+  SuggestFixForm: SuggestFixFormScreen,
+  AiRatingForm: AiRatingFormScreen,
 };
 
 export { WorkingOnBar } from '../components/WorkingOnBar';
 export { useWorkingOn, markLastWorked } from '../hooks/useWorkingOn';
 export { VrmsSessionProvider } from '../session';
 export { FORM_ROUTES, FULL_SCREEN_ROUTES, type RepairsStackParamList, type BackLabel } from '../navigation';
+export { useVrmsInboxGrouped, vrmsNowTag } from '../hooks/useVrmsInboxGrouped';
+export { vrmsEventName } from '../logic/inboxGroups';
+export { useVrmsToday } from '../hooks/useVrmsToday';
+export { clearVrmsPreferences, useVrmsPreferences } from '../hooks/useVrmsPreferences';

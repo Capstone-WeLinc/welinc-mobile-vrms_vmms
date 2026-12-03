@@ -11,7 +11,7 @@ import { readKnowledgeEntry } from '../../repositories/ticketCache';
 import type { KnowledgeEntryDetail, TicketDetail, TicketIssue, TicketView } from '../../types';
 import { haptic, showToast } from '../../ui/feedback';
 import { Button, Card, IconButton } from '../../ui/primitives';
-import { Sheet, SheetInput, type SheetHandle } from '../../ui/Sheet';
+import { Sheet, type SheetHandle } from '../../ui/Sheet';
 import { TOUCH, type, ui } from '../../ui/tokens';
 
 // VRMS spec 0035 child 0002, T2e Work (AC-14, AC-17, AC-24): the AI row first, then each issue
@@ -31,6 +31,8 @@ type Props = {
   /** Rendered under an issue's steps (the Suggest card, AC-23). */
   renderIssueFooter?: (issue: TicketIssue) => React.ReactNode;
   onOpenTicket: (ticketId: string) => void;
+  /** Opens the AI rating form for a comment (typing never happens in a sheet). */
+  onRateComment: (diagnosisId: string, helpful: boolean | null, rating: number) => void;
   /** AC-26: the chief's review leads with the After photos, steps folded. */
   review?: { afterPhotos: { id: string; uri: string }[] };
 };
@@ -39,7 +41,7 @@ export function WorkTab(props: Props) {
   const { ticket, mode } = props;
   return (
     <View style={styles.stack}>
-      {props.showAi ? <AiRow ticketId={ticket.id} offline={props.offline} onOpenTicket={props.onOpenTicket} /> : null}
+      {props.showAi ? <AiRow ticketId={ticket.id} offline={props.offline} onOpenTicket={props.onOpenTicket} onRateComment={props.onRateComment} /> : null}
       {props.review ? (
         <Card style={{ padding: 14, gap: 8 }}>
           <Text style={[type.cap, { fontWeight: '700', letterSpacing: 0.3 }]}>AFTER PHOTOS · {props.review.afterPhotos.length}</Text>
@@ -264,7 +266,7 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-function AiRow({ ticketId, offline, onOpenTicket }: { ticketId: string; offline: boolean; onOpenTicket: (id: string) => void }) {
+function AiRow({ ticketId, offline, onOpenTicket, onRateComment }: { ticketId: string; offline: boolean; onOpenTicket: (id: string) => void; onRateComment: Props['onRateComment'] }) {
   const [diagnosis, setDiagnosis] = useState<Diagnosis | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -322,19 +324,26 @@ function AiRow({ ticketId, offline, onOpenTicket }: { ticketId: string; offline:
           </Text>
         ) : null}
       </Pressable>
-      {diagnosis ? <AiSheet ref={sheet} diagnosis={diagnosis} onOpenTicket={onOpenTicket} /> : null}
+      {diagnosis ? <AiSheet
+          ref={sheet}
+          diagnosis={diagnosis}
+          onOpenTicket={onOpenTicket}
+          onComment={(helpful, rating) => {
+            sheet.current?.close();
+            onRateComment(diagnosis.id, helpful, rating);
+          }}
+        /> : null}
     </>
   );
 }
 
-const AiSheet = ({ ref, diagnosis, onOpenTicket }: { ref: React.Ref<SheetHandle>; diagnosis: Diagnosis; onOpenTicket: (id: string) => void }) => {
+const AiSheet = ({ ref, diagnosis, onOpenTicket, onComment }: { ref: React.Ref<SheetHandle>; diagnosis: Diagnosis; onOpenTicket: (id: string) => void; onComment: (helpful: boolean | null, rating: number) => void }) => {
   const [helpful, setHelpful] = useState<boolean | null>(null);
   const [rating, setRating] = useState(0);
-  const [comment, setComment] = useState('');
   const send = async () => {
     if (helpful === null) return;
     try {
-      await rateDiagnosis(diagnosis.id, { helpful, ...(rating ? { rating } : {}), ...(comment.trim() ? { comment: comment.trim() } : {}) });
+      await rateDiagnosis(diagnosis.id, { helpful, ...(rating ? { rating } : {}) });
       haptic.success();
       showToast('Thanks, that helps the next answer');
     } catch (failure) {
@@ -394,8 +403,10 @@ const AiSheet = ({ ref, diagnosis, onOpenTicket }: { ref: React.Ref<SheetHandle>
             </Pressable>
           ))}
         </View>
-        <SheetInput value={comment} onChangeText={(text) => setComment(text.slice(0, 500))} placeholder="Anything to add? (optional)" style={styles.input} multiline />
-        <Button label="Send rating" disabled={helpful === null} onPress={() => void send()} />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Button label="Add a comment" tone="line" style={{ flex: 1 }} onPress={() => onComment(helpful, rating)} />
+          <Button label="Send rating" style={{ flex: 1 }} disabled={helpful === null} onPress={() => void send()} />
+        </View>
       </Block>
     </Sheet>
   );
@@ -426,5 +437,4 @@ const styles = StyleSheet.create({
   fold: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 16 },
   similar: { paddingVertical: 8, minHeight: TOUCH },
   star: { minWidth: TOUCH - 8, minHeight: TOUCH - 8, alignItems: 'center', justifyContent: 'center' },
-  input: { minHeight: 64, borderRadius: 14, backgroundColor: ui.chip, padding: 12, fontSize: 15, color: ui.ink, textAlignVertical: 'top', marginVertical: 6 },
 });
