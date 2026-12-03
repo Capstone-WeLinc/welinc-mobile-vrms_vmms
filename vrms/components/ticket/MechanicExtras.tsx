@@ -6,7 +6,6 @@ import { suggestedIssue, suggestionMark, suggestReason, type LocalSuggestions, t
 import type { RepairsScreenProps } from '../../navigation';
 import { readMeta, writeMeta } from '../../repositories/ticketCache';
 import type { TicketDetail, VrmsPermissions } from '../../types';
-import { showToast } from '../../ui/feedback';
 import { Button, Card } from '../../ui/primitives';
 import { TOUCH } from '../../ui/tokens';
 import type { TicketExtras } from '../../screens/RepairTicketScreen';
@@ -14,7 +13,7 @@ import type { TicketExtras } from '../../screens/RepairTicketScreen';
 // VRMS spec 0035 child 0002, the mechanic's extras on the ticket: Ask for a transfer (AC-21) and
 // the Suggest card (AC-23). Both open full screen forms (screens/MechanicForms.tsx).
 
-export function useMechanicExtras(navigation: RepairsScreenProps<'Ticket'>['navigation'], offline: boolean, permissions: VrmsPermissions | null): TicketExtras {
+export function useMechanicExtras(navigation: RepairsScreenProps<'Ticket'>['navigation'], permissions: VrmsPermissions | null): TicketExtras {
   const [local, setLocal] = useState<LocalSuggestions>({});
 
   // Re-read on focus: the suggestion form marks the issue as sent before it pops back.
@@ -37,7 +36,6 @@ export function useMechanicExtras(navigation: RepairsScreenProps<'Ticket'>['navi
     suggestableIssues: (row) => row.issues.filter((issue) => suggestReason(issue, { permissions, review: false, local })).length,
     onMenu: (item: MenuItem, row: TicketDetail) => {
       if (item === 'transfer') {
-        if (offline) return showToast('Asking for a transfer needs a connection to load the reasons');
         navigation.navigate('TransferForm', { ticketId: row.id });
       } else if (item === 'suggest') {
         const issue = row.issues.find((one) => suggestReason(one, { permissions, review: false, local })) ?? row.issues[0];

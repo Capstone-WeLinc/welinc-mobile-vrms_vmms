@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { queueSuggestion, queueTransferRequest } from '../actions';
-import { isOfflineError, vrmsApi, vrmsErrorMessage } from '../api/client';
+import { isOfflineError, vrmsErrorMessage } from '../api/client';
+import { fetchTransferOptions, readTransferOptions, type TransferOptions } from '../api/endpoints';
 import { rateDiagnosis } from '../api/ticketReads';
 import { useTicket } from '../hooks/useTicket';
 import { NOTE_MAX, isOtherReason, personLoad, rankPeople, rememberPerson, transferBody, transferNoteError, type PickPerson } from '../logic/forms';
@@ -23,7 +24,6 @@ import { TOUCH, type, ui } from '../ui/tokens';
 // Ask for a transfer (the server's reasons as chips; text only for Other), Suggest a known fix,
 // and the AI rating comment. Transfer and suggestion go through the outbox like before.
 
-type Option = { id: string; name: string };
 type Mechanic = PickPerson;
 
 function Loading({ title, error, onRetry, onCancel }: { title: string; error: string | null; onRetry: () => void; onCancel: () => void }) {
@@ -38,7 +38,7 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
   const { userId, offline } = useVrmsSession();
   const state = useTicket(userId, route.params.ticketId, !offline);
   const ticket = state.ticket as TicketDetail | null;
-  const [reasons, setReasons] = useState<Option[] | null>(null);
+  const [reasons, setReasons] = useState<TransferOptions['reasons'] | null>(null);
   const [mechanics, setMechanics] = useState<Mechanic[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reasonId, setReasonId] = useState<string | null>(null);
@@ -54,18 +54,21 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
 
   const load = useCallback(async () => {
     setLoadError(null);
+    const taken = new Set(onTicket.split(','));
+    const show = (options: TransferOptions) => {
+      setReasons(options.reasons);
+      setMechanics(options.people.filter((row) => !taken.has(row.id)));
+    };
+    // The saved copy first, so the form works offline
+    const saved = await readTransferOptions();
+    if (saved) show(saved);
+    if (offline && saved) return;
     try {
-      const [reasonRows, mechanicRows] = await Promise.all([
-        vrmsApi.get<Option[]>('/vrms/lookups/transfer_reason').then((res) => res.data),
-        vrmsApi.get<Mechanic[]>('/vrms/mechanics/available').then((res) => res.data).catch(() => [] as Mechanic[]),
-      ]);
-      const taken = new Set(onTicket.split(','));
-      setReasons(reasonRows);
-      setMechanics(mechanicRows.filter((row) => !taken.has(row.id)));
+      show(await fetchTransferOptions());
     } catch {
-      setLoadError("The reasons couldn't load. Try again.");
+      if (!saved) setLoadError(offline ? 'The reasons need a connection the first time.' : "The reasons couldn't load. Try again.");
     }
-  }, [onTicket]);
+  }, [offline, onTicket]);
 
   useEffect(() => {
     // The reasons come from the server; the form loads them once it opens.
@@ -95,7 +98,7 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
       await queueTransferRequest(userId, ticket.id, transferBody({ reasonId, note, suggestedMechanicId: mechanicId }));
       if (mechanicId) await writeMeta('vrms_recent_people', rememberPerson(recentIds, mechanicId)).catch(() => undefined);
       haptic.success();
-      showToast('Transfer asked. The chief decides.');
+      showToast(offline ? 'Saved. It sends when you’re back.' : 'Transfer asked. The chief decides.');
       done(() => navigation.goBack());
     } finally {
       setBusy(false);

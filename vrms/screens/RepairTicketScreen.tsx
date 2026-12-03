@@ -101,7 +101,9 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   const moves = sendWaiting ? [] : phoneMoves(ticket);
   // The chief opened the full ticket: the same two decisions as the review
   const deciding = ticket.status === 'FOR_VERIFICATION';
-  const items = menuItems(ticket, extras.suggestableIssues?.(ticket) ?? 0, permissions);
+  // A request still on this phone: a second one would only be refused
+  const asked = state.waiting.some((row) => row.kind === 'transfer.request');
+  const items = menuItems({ ...ticket, canRequestTransfer: ticket.canRequestTransfer && !asked }, extras.suggestableIssues?.(ticket) ?? 0, permissions);
   // A step edit that lost to someone else's shows on its issue, with Edit steps again (AC-22)
   const onIssue = new Set(ticket.issues.flatMap((issue) => staleStepEdits(state.refused, issue.id)));
   const refused = state.refused.filter((row) => !onIssue.has(row));
