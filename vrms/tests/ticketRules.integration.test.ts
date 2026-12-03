@@ -13,6 +13,9 @@ import {
   remarksError,
   returnBody,
   sendBody,
+  fixedFromSteps,
+  parseHours,
+  startSendForm,
   sendIssueError,
   stepError,
   stepHours,
@@ -170,7 +173,7 @@ describe("send for verification (AC-19)", () => {
 
   it("needs 5 to 500 characters unless the known fix was followed", () => {
     expect(sendIssueError({ knowledgeEntry: { id: "k1" } }, { followedKnownFix: true, whatFixedIt: "", hours: null })).toBeNull();
-    expect(sendIssueError({ knowledgeEntry: null }, { followedKnownFix: true, whatFixedIt: "", hours: null })).toBe("Write at least 5 characters");
+    expect(sendIssueError({ knowledgeEntry: null }, { followedKnownFix: true, whatFixedIt: "", hours: null })).toBe("Say what fixed it, in at least 5 characters.");
     expect(sendIssueError({ knowledgeEntry: null }, { followedKnownFix: false, whatFixedIt: "x".repeat(501), hours: null })).toBe("Keep it to 500 characters");
   });
 
@@ -327,5 +330,27 @@ describe("Suggest someone picker (AC-21)", () => {
     expect(rememberPerson(["a", "b", "c", "d", "e"], "c")).toEqual(["c", "a", "b", "d", "e"]);
     expect(rememberPerson(["a", "b", "c", "d", "e"], "f")).toEqual(["f", "a", "b", "c", "d"]);
     expect(people.map(personLoad)).toEqual(["On a job", "Free now", "1 open job", "Free now"]);
+  });
+});
+
+describe("the send flow's start (AC-19)", () => {
+  const step = (position: number, text: string, done = true) => ({ id: `s${position}`, position, text, checkedAt: done ? "2026-12-03T00:00:00.000Z" : null });
+
+  it("writes What fixed it from the ticked steps, in order, whole steps up to 500", () => {
+    expect(fixedFromSteps([step(2, "Bleed the brake lines."), step(1, "Replace the pads"), step(3, "Road test", false)])).toBe("Replace the pads; bleed the brake lines");
+    const long = fixedFromSteps([step(1, "a".repeat(300)), step(2, "b".repeat(300))]);
+    expect(long).toBe("a".repeat(300));
+  });
+
+  it("opens a sent back issue with what was sent before", () => {
+    expect(startSendForm({ steps: [step(1, "Replace the pads")], resolutionNote: "New pads", hoursSpent: 2, followedKnownFix: null })).toEqual({
+      followedKnownFix: false,
+      whatFixedIt: "New pads",
+      hours: 2,
+    });
+  });
+
+  it("rounds typed hours to a quarter and empties a bad value", () => {
+    expect([parseHours("1.3"), parseHours("2,5"), parseHours("0.05"), parseHours(""), parseHours("abc"), parseHours("999")]).toEqual([1.25, 2.5, 0.25, null, null, 200]);
   });
 });

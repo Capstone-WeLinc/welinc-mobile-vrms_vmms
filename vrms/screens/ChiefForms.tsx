@@ -48,7 +48,7 @@ export function ReturnFormScreen({ navigation, route }: RepairsScreenProps<'Retu
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const { cancel, done } = useFormExit(remarks.trim().length > 0);
+  const { cancel, done, guard } = useFormExit(remarks.trim().length > 0);
   const ticket = state.ticket as TicketDetail | null;
   const error = remarksError(remarks);
 
@@ -78,7 +78,7 @@ export function ReturnFormScreen({ navigation, route }: RepairsScreenProps<'Retu
   };
 
   return (
-    <FormScreen title="Return" plate={ticket.vehiclePlate} hint="The mechanic sees your remarks on the ticket and fixes it." action={{ label: 'Return', onPress: () => void send(), disabled: busy }} onCancel={cancel}>
+    <FormScreen title="Return" plate={ticket.vehiclePlate} hint="The mechanic sees your remarks on the ticket and fixes it." action={{ label: 'Return', onPress: () => void send(), disabled: busy }} onCancel={cancel} guard={guard}>
       <FormLabel text="What needs another look" />
       <FormText value={remarks} onChange={setRemarks} max={REMARKS_MAX} error={tried ? error : null} autoFocus placeholder="The brake pedal still feels soft" accessibilityLabel="Remarks" />
       <FormError text={failure} />
@@ -104,7 +104,7 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
   const [busy, setBusy] = useState(false);
   const [serverErrors, setServerErrors] = useState<CloseErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
-  const { cancel, done } = useFormExit(closeFormDirty(start, form));
+  const { cancel, done, guard } = useFormExit(closeFormDirty(start, form));
 
   const shape = closeShape(ticket);
   const opening = ticket.odometerReading ?? 0;
@@ -145,7 +145,7 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
   };
 
   return (
-    <FormScreen title="Verify and close" plate={ticket.vehiclePlate} action={{ label: 'Close', onPress: () => void send(), disabled: busy || shape.costs === 'blocked' }} onCancel={cancel}>
+    <FormScreen title="Verify and close" plate={ticket.vehiclePlate} action={{ label: 'Close ticket', onPress: () => void send(), disabled: busy || shape.costs === 'blocked' }} onCancel={cancel} guard={guard}>
       {shape.showsOutcome ? (
         <>
           <FormLabel text="How did it end?" />
@@ -187,7 +187,7 @@ export function RejectTransferFormScreen({ navigation, route }: RepairsScreenPro
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const { cancel, done } = useFormExit(reason.trim().length > 0);
+  const { cancel, done, guard } = useFormExit(reason.trim().length > 0);
   const error = remarksError(reason);
 
   const send = async () => {
@@ -223,6 +223,7 @@ export function RejectTransferFormScreen({ navigation, route }: RepairsScreenPro
       hint={`${requesterName ?? 'The mechanic'} keeps the ticket and reads your reason.`}
       action={{ label: 'Turn down', tone: 'danger', onPress: () => void send(), disabled: busy }}
       onCancel={cancel}
+      guard={guard}
     >
       <FormLabel text="Why" />
       <FormText value={reason} onChange={setReason} max={REMARKS_MAX} error={tried ? error : null} autoFocus placeholder="Say why" accessibilityLabel="Reason" />

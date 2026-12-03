@@ -217,6 +217,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
           {extras.review && offline ? <Text style={styles.barNote}>Decisions need a connection</Text> : null}
           {moves.map((move) => {
             const blocked = effectiveBlock(move, state.waiting);
+            if (blocked === 'beforePhoto' && photos.canAdd) return null;
             const text = blockedText(blocked);
             return text ? (
               <Text key={`${move.to}-note`} style={styles.barNote}>
@@ -231,7 +232,12 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               </Pressable>
             ) : null}
             {moves.map((move) => {
-              const blocked = Boolean(effectiveBlock(move, state.waiting)) || Boolean(state.waitingMoveTo) || state.moving || (Boolean(extras.review) && offline);
+              const reason = effectiveBlock(move, state.waiting);
+              // The one thing in the way is a photo: the button takes it instead of going grey
+              if (reason === 'beforePhoto' && photos.canAdd) {
+                return <Button key={move.to} label="Take a Before photo" icon={Camera} style={{ flex: 1 }} onPress={() => void photos.add('camera')} />;
+              }
+              const blocked = Boolean(reason) || Boolean(state.waitingMoveTo) || state.moving || (Boolean(extras.review) && offline);
               const label = extras.review
                 ? move.to === 'CLOSED'
                   ? 'Verify and close'

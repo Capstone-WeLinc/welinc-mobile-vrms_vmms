@@ -13,6 +13,7 @@ import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
 import type { TicketDetail } from '../types';
 import { haptic, showToast } from '../ui/feedback';
+import { useFormExit } from '../ui/FormScreen';
 import { Button, ErrorLine, IconButton, SkeletonRows } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
 import { TOUCH, type, ui } from '../ui/tokens';
@@ -35,11 +36,16 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
   const confirm = useRef<SheetHandle>(null);
   const list = useRef<FlatList<DraftStep>>(null);
   const steps = useMemo(() => draft ?? (issue ? draftFrom(issue.steps) : []), [draft, issue]);
+  const { cancel, done, guard } = useFormExit(
+    Boolean(issue && draft) && changeCount(issue!.steps, steps) > 0,
+    'Discard your changes?',
+    'Your step changes on this issue won’t be saved.',
+  );
 
   if (!ticket || !issue) {
     return (
       <View style={[styles.page, { paddingTop: insets.top }]}>
-        <TopBar onBack={() => navigation.goBack()} />
+        <TopBar onBack={cancel} />
         {state.error ? <ErrorLine message={state.error} onRetry={() => void state.reload()} /> : <SkeletonRows count={4} />}
       </View>
     );
@@ -62,7 +68,7 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
     await queueChecklist(userId, ticketId, checklistPayload(issue, steps));
     haptic.success();
     showToast(offline ? 'Saved. It sends when you’re back.' : 'Steps saved');
-    navigation.goBack();
+    done(() => navigation.goBack());
   };
   const trySave = () => {
     setTried(true);
@@ -73,7 +79,7 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
 
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
-      <TopBar onBack={() => navigation.goBack()} />
+      <TopBar onBack={cancel} />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ReorderableList
           ref={list}
@@ -124,6 +130,7 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
           <Button label={changes === 0 ? 'No changes' : `Save ${changes} ${changes === 1 ? 'change' : 'changes'}`} tone="navy" disabled={changes === 0} onPress={trySave} />
         </KeyboardStickyView>
       ) : null}
+      {guard}
       <Sheet ref={confirm} title="Save these changes?">
         <Text style={type.body}>
           {lost} ticked {lost === 1 ? 'step' : 'steps'} will lose {lost === 1 ? 'its tick' : 'their ticks'}.

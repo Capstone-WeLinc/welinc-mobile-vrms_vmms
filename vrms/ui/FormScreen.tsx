@@ -1,10 +1,11 @@
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, type NavigationAction } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Plate } from './primitives';
+import { Button, Plate } from './primitives';
+import { Sheet, type SheetHandle } from './Sheet';
 import { TOUCH, type, ui } from './tokens';
 
 // VRMS spec 0035 child 0002: every place a mechanic or chief types is a pushed full screen form,
@@ -12,11 +13,16 @@ import { TOUCH, type, ui } from './tokens';
 // navy top bar, the field sits at the top, and leaving with typed text asks first: Cancel, the
 // Android back button and any other pop all pass through the same guard.
 
-/** Guards a form against losing typed text. `done` leaves without asking, after a good send. */
-export function useFormExit(dirty: boolean) {
+/**
+ * Guards a form against losing typed text. `done` leaves without asking, after a good send;
+ * `guard` is the confirm sheet, rendered by the screen (AC-5).
+ */
+export function useFormExit(dirty: boolean, title = 'Discard what you typed?', message = 'It isn’t saved anywhere.') {
   const navigation = useNavigation();
   const dirtyRef = useRef(dirty);
   const leaving = useRef(false);
+  const sheet = useRef<SheetHandle>(null);
+  const pending = useRef<NavigationAction | null>(null);
   useEffect(() => {
     dirtyRef.current = dirty;
   }, [dirty]);
@@ -26,10 +32,9 @@ export function useFormExit(dirty: boolean) {
       navigation.addListener('beforeRemove', (event) => {
         if (leaving.current || !dirtyRef.current) return;
         event.preventDefault();
-        Alert.alert('Discard what you typed?', 'It isn’t saved anywhere.', [
-          { text: 'Keep editing', style: 'cancel' },
-          { text: 'Discard', style: 'destructive', onPress: () => navigation.dispatch(event.data.action) },
-        ]);
+        pending.current = event.data.action;
+        Keyboard.dismiss();
+        sheet.current?.open();
       }),
     [navigation],
   );
@@ -39,7 +44,21 @@ export function useFormExit(dirty: boolean) {
     leaving.current = true;
     go();
   }, []);
-  return { cancel, done };
+  const discard = useCallback(() => {
+    leaving.current = true;
+    sheet.current?.close();
+    if (pending.current) navigation.dispatch(pending.current);
+  }, [navigation]);
+  const guard = (
+    <Sheet ref={sheet} title={title}>
+      <Text style={type.row}>{message}</Text>
+      <View style={styles.guardRow}>
+        <Button label="Keep editing" tone="line" style={{ flex: 1 }} onPress={() => sheet.current?.close()} />
+        <Button label="Discard" tone="danger" style={{ flex: 1 }} onPress={discard} />
+      </View>
+    </Sheet>
+  );
+  return { cancel, done, guard };
 }
 
 type Action = { label: string; onPress: () => void; disabled?: boolean; tone?: 'gold' | 'danger' };
@@ -50,6 +69,7 @@ export function FormScreen({
   hint,
   action,
   onCancel,
+  guard,
   children,
 }: {
   title: string;
@@ -57,6 +77,8 @@ export function FormScreen({
   hint?: string;
   action: Action;
   onCancel: () => void;
+  /** The confirm sheet from `useFormExit`. */
+  guard?: ReactNode;
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
@@ -91,6 +113,7 @@ export function FormScreen({
         ) : null}
         {children}
       </KeyboardAwareScrollView>
+      {guard}
     </View>
   );
 }
@@ -165,6 +188,7 @@ const styles = StyleSheet.create({
   action: { minHeight: 40, minWidth: 72, paddingHorizontal: 16, borderRadius: 999, backgroundColor: ui.gold, alignItems: 'center', justifyContent: 'center', marginVertical: 4 },
   actionText: { color: ui.navyDeep, fontSize: 15, fontWeight: '700' },
   stack: { paddingHorizontal: 16, paddingTop: 16, gap: 14 },
+  guardRow: { flexDirection: 'row', gap: 10 },
   head: { gap: 6 },
   label: { fontSize: 12, fontWeight: '700', letterSpacing: 0.3, color: ui.muted },
   error: { fontSize: 14, color: ui.lateFg, fontWeight: '600', flexShrink: 1 },
