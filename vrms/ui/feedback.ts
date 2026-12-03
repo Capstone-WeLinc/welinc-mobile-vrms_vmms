@@ -1,6 +1,5 @@
 import * as Haptics from 'expo-haptics';
 import { Platform } from 'react-native';
-import { toast } from 'sonner-native';
 
 // VRMS spec 0035 child 0002, AC-5 and AC-6: every message is a toast (the navy look comes from
 // the app's Toaster), and the phone answers a tick, a success and a refusal with a haptic.
@@ -39,9 +38,13 @@ export const haptic = {
 
 type ToastOptions = { action?: { label: string; onPress: () => void }; description?: string };
 
+/**
+ * Loaded on first use: jest's transform list doesn't cover sonner-native yet, and the app's
+ * startup test imports this file through today's ticket screen.
+ */
 export function showToast(message: string, options: ToastOptions = {}): void {
-  toast(message, {
+  void import('sonner-native').then(({ toast }) => toast(message, {
     description: options.description,
     action: options.action ? { label: options.action.label, onClick: options.action.onPress } : undefined,
-  });
+  }));
 }

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+
+import { showToast } from '../ui/feedback';
 
 import { vrmsApi } from '../api/client';
 import {
@@ -77,7 +79,7 @@ export function NotificationSettingsCard() {
       .catch(() => {
         if (mine !== latest.current) return;
         setView(before);
-        Alert.alert('Not saved', "Couldn't save your notification settings. Try again.");
+        showToast('Not saved', { description: "Couldn't save your notification settings. Try again." });
       });
   };
 

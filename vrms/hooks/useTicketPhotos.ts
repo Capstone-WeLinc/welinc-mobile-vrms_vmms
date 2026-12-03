@@ -1,7 +1,9 @@
 import { SaveFormat, ImageManipulator } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Linking } from 'react-native';
+import { Linking } from 'react-native';
+
+import { haptic, showToast } from '../ui/feedback';
 
 import { vrmsApi, vrmsErrorMessage } from '../api/client';
 import { PHOTO_QUALITY, photoGroupFor, photoResize, photoTakenAt, type PhotoGroup } from '../logic/photos';
@@ -19,6 +21,9 @@ export type TicketPhoto = {
   url: string;
   thumbnailUrl: string | null;
   createdAt: string;
+  /** Child 0002, AC-15: your own photo may move between Before and After, or go. */
+  canMove?: boolean;
+  canRemove?: boolean;
 };
 
 type AttachmentList = {
@@ -59,14 +64,11 @@ const AFTER_KINDS = ['PROOF'];
 
 function explainPermission(source: PhotoSource): void {
   const what = source === 'camera' ? 'the camera' : 'your photos';
-  Alert.alert(
-    `Allow ${what}`,
-    `Photos of the truck are proof of the repair. Allow ${what} for this app in your phone's settings.`,
-    [
-      { text: 'Not now', style: 'cancel' },
-      { text: 'Open settings', onPress: () => void Linking.openSettings() },
-    ],
-  );
+  // Child 0002, AC-5: a toast, never a system alert
+  showToast(`Allow ${what}`, {
+    description: `Photos of the truck are proof of the repair. Allow ${what} for this app in your phone's settings.`,
+    action: { label: 'Open settings', onPress: () => void Linking.openSettings() },
+  });
 }
 
 async function allowed(source: PhotoSource): Promise<boolean> {
@@ -153,7 +155,8 @@ export function useTicketPhotos(
         outboxChanged();
         if (online) await syncNow(userId).catch(() => undefined);
       } catch (error) {
-        Alert.alert("Couldn't add the photo", error instanceof Error ? error.message : 'Try again.');
+        haptic.warning();
+        showToast("Couldn't add the photo", { description: error instanceof Error ? error.message : 'Try again.' });
       }
     },
     [online, ticketId, userId, workStartedAt],
