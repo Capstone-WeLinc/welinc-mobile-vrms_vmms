@@ -3,7 +3,7 @@ import { createBottomTabNavigator, type BottomTabBarProps } from "@react-navigat
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { ScreenKey } from "../vrms/logic/audiences";
-import { repairsScreens } from "../vrms/screens";
+import { FORM_ROUTES, FULL_SCREEN_ROUTES, repairsScreens } from "../vrms/screens";
 import type {
   DashboardStackParams,
   InboxStackParams,
@@ -54,6 +54,11 @@ const flowScreens = Object.entries(repairsScreens).filter(([name, component]) =>
   keyof RepairsStackParams,
   NonNullable<(typeof repairsScreens)[keyof RepairsStackParams]>,
 ][];
+// Full screen forms (Return, Verify and close, Turn down a transfer, and the mechanic ones as they
+// ship): no swipe back, so typed text only leaves through the form's own guard
+const formRoutes = new Set<string>(FORM_ROUTES);
+const formOptions = { gestureEnabled: false, headerShown: false } as const;
+const flowOptions = (name: string) => (formRoutes.has(name) ? formOptions : undefined);
 function InboxHome() {
   return <>{useShellRender().screen("notifications")}</>;
 }
@@ -69,7 +74,12 @@ function DashboardTab() {
     <DashboardStack.Navigator screenOptions={stackOptions}>
       <DashboardStack.Screen name="DashboardHome" component={DashboardHome} />
       {flowScreens.map(([name, component]) => (
-        <DashboardStack.Screen key={name} name={name as Exclude<keyof RepairsStackParams, "MyTickets">} component={component} />
+        <DashboardStack.Screen
+          key={name}
+          name={name as Exclude<keyof RepairsStackParams, "MyTickets">}
+          component={component}
+          options={flowOptions(name)}
+        />
       ))}
     </DashboardStack.Navigator>
   );
@@ -86,7 +96,7 @@ function RepairsTab() {
     <RepairsStack.Navigator screenOptions={stackOptions}>
       {repairsScreens.MyTickets ? <RepairsStack.Screen name="MyTickets" component={repairsScreens.MyTickets} /> : null}
       {flowScreens.map(([name, component]) => (
-        <RepairsStack.Screen key={name} name={name} component={component} />
+        <RepairsStack.Screen key={name} name={name} component={component} options={flowOptions(name)} />
       ))}
     </RepairsStack.Navigator>
   );
@@ -96,7 +106,12 @@ function InboxTab() {
     <InboxStack.Navigator screenOptions={stackOptions}>
       <InboxStack.Screen name="InboxHome" component={InboxHome} />
       {flowScreens.map(([name, component]) => (
-        <InboxStack.Screen key={name} name={name as Exclude<keyof RepairsStackParams, "MyTickets">} component={component} />
+        <InboxStack.Screen
+          key={name}
+          name={name as Exclude<keyof RepairsStackParams, "MyTickets">}
+          component={component}
+          options={flowOptions(name)}
+        />
       ))}
     </InboxStack.Navigator>
   );
@@ -140,4 +155,9 @@ export function RootTabs({ tabs, home, tabBar }: Props) {
       ))}
     </Tab.Navigator>
   );
+}
+
+/** Every form is drawn full screen (no tab bar, no working on bar) and is in each ticket stack. */
+export function formsAreFullScreen(): boolean {
+  return FORM_ROUTES.every((name) => FULL_SCREEN_ROUTES.includes(name) && flowScreens.some(([flow]) => flow === name));
 }
