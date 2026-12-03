@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, ClipboardCheck, Wrench } from "lucide-react-native";
+import { ChevronDown, ChevronRight } from "lucide-react-native";
 import { toast } from "sonner-native";
 import { workOrderStatusTextColor } from "./workOrderStatusColors";
-import { MaintenanceStatusLegend } from "../components/MaintenanceStatusLegend";
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { acknowledgeFuelAnomaly, getFuelAnomalyApprovals, type FuelAnomalyApproval, type MaintenanceNotification } from "../services/NotificationService";
 import { getPendingCriticalFuelApprovals, shouldShowFuelAnomalyApprovalPanel } from "../services/fuelAnomalyApprovalVisibility";
@@ -178,7 +177,7 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
           accessibilityLabel={`${unread ? "Unread" : "Read"}. ${item.kind === "CRITICAL_ESCALATION" ? "Critical alert. " : ""}${labels[item.kind]}. ${item.message}${item.scheduleId ? ". Open work order." : ""}`}
           onPress={() => onOpen(item)}
         >
-          <EventIcon system="VMMS" unread={unread} />
+          <UnreadDot unread={unread} />
           <View style={styles.flex}>
             <View style={styles.titleLine}>
               <Text numberOfLines={1} style={[styles.event, unread && styles.eventUnread, !inNew && styles.muted, item.kind === "CRITICAL_ESCALATION" && styles.criticalLabel]}>
@@ -206,7 +205,7 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
           accessibilityLabel={`${unread ? "Unread" : "Read"}. Repairs. ${group.ticket?.plate ?? ""} ${name}. ${latest.message}`}
           onPress={() => vrms?.onOpen(group)}
         >
-          <EventIcon system="VRMS" unread={unread} />
+          <UnreadDot unread={unread} />
           <View style={styles.flex}>
             <View style={styles.titleLine}>
               {group.ticket?.plate ? <Text style={styles.plate}>{group.ticket.plate}</Text> : null}
@@ -237,7 +236,6 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
 
   return (
     <ScrollView testID="notifications-scroll-view" contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={pullRefreshing} onRefresh={() => { void handlePullRefresh().catch(() => undefined); }} colors={["#1a1f6e", "#d4a93f"]} tintColor="#1a1f6e" progressBackgroundColor="#ffffff" />}>
-      {showVmms ? <MaintenanceStatusLegend /> : null}
       <View style={styles.inboxActions}>
         <Text style={styles.inboxCount}>{unreadCount} unread · {totalCount} total</Text>
         {/* Unread items on pages not loaded yet: Mark all sits here when New is empty */}
@@ -313,14 +311,9 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
   );
 }
 
-function EventIcon({ system, unread }: { system: "VMMS" | "VRMS"; unread: boolean }) {
-  const Icon = system === "VRMS" ? Wrench : ClipboardCheck;
-  return (
-    <View style={styles.icon}>
-      <Icon size={20} strokeWidth={1.8} color="#1a1f6e" />
-      {unread ? <View style={styles.badge} /> : null}
-    </View>
-  );
+/** Unread: one small navy dot beside a bold title; read rows keep the space so titles line up. */
+function UnreadDot({ unread }: { unread: boolean }) {
+  return <View style={[styles.dot, unread && styles.dotOn]} accessibilityElementsHidden importantForAccessibility="no" />;
 }
 
 const styles = StyleSheet.create({
@@ -330,21 +323,21 @@ const styles = StyleSheet.create({
   sectionLabel: { fontSize: 13, fontWeight: "700", color: "#475569", textTransform: "uppercase", letterSpacing: 0.4 },
   markAll: { fontSize: 14, fontWeight: "700", color: "#1a1f6e" },
   list: { backgroundColor: "#fff", borderRadius: 14, overflow: "hidden" },
-  divider: { height: 1, backgroundColor: "#eef0f5", marginLeft: 68 },
-  item: { flexDirection: "row", gap: 12, paddingHorizontal: 14, paddingVertical: 12, minHeight: 64 },
-  icon: { width: 40, height: 40, borderRadius: 999, backgroundColor: "#eef0f6", alignItems: "center", justifyContent: "center" },
-  badge: { position: "absolute", top: 0, right: 0, width: 12, height: 12, borderRadius: 999, backgroundColor: "#1a1f6e", borderWidth: 2, borderColor: "#fff" },
+  divider: { height: 1, backgroundColor: "#eef0f5", marginLeft: 30 },
+  item: { flexDirection: "row", gap: 8, paddingHorizontal: 14, paddingVertical: 12, minHeight: 60 },
+  dot: { width: 8, height: 8, borderRadius: 999, marginTop: 7 },
+  dotOn: { backgroundColor: "#1a1f6e" },
   titleLine: { flexDirection: "row", alignItems: "center", gap: 8 },
-  plate: { fontSize: 13, fontWeight: "700", color: "#0f172a", backgroundColor: "#f1f5f9", paddingHorizontal: 6, paddingVertical: 1, borderRadius: 4 },
+  plate: { fontSize: 15, fontWeight: "700", color: "#0f172a" },
   event: { fontSize: 15, color: "#0f172a", fontWeight: "500", flexShrink: 1 },
   eventUnread: { fontWeight: "700" },
   muted: { color: "#64748b" },
   when: { marginLeft: "auto", fontSize: 12, color: "#64748b" },
   line: { fontSize: 14, color: "#334155", marginTop: 2 },
-  nowTag: { alignSelf: "flex-start", marginTop: 6, fontSize: 12, fontWeight: "600", color: "#475569", backgroundColor: "#eef0f6", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
-  fold: { flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 66, paddingBottom: 10, minHeight: 32 },
+  nowTag: { marginTop: 4, fontSize: 13, color: "#64748b" },
+  fold: { flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 30, paddingBottom: 10, minHeight: 32 },
   foldText: { fontSize: 13, color: "#475569", fontWeight: "600" },
-  earlier: { flexDirection: "row", gap: 8, paddingLeft: 66, paddingRight: 14, paddingBottom: 8 },
+  earlier: { flexDirection: "row", gap: 8, paddingLeft: 30, paddingRight: 14, paddingBottom: 8 },
   earlierText: { flex: 1, fontSize: 13, color: "#475569" },
   retryLine: { flexDirection: "row", alignItems: "center", gap: 12 },
   retryText: { color: "#1a1f6e", fontWeight: "700" },

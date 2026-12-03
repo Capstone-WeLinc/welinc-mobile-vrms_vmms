@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronRight, ClipboardCheck, Wrench } from "lucide-react-native";
+import { ChevronRight } from "lucide-react-native";
 import { Ionicons } from "@expo/vector-icons";
 import {
   Pressable,
@@ -18,7 +18,9 @@ import {
   buildTodayRows,
   chiefSummary,
   syncPill,
+  todayWhen,
   vmmsTodaySchedules,
+  type TodayBand,
   type TodayRow,
   type VrmsTodaySource,
 } from "../services/todayList";
@@ -264,15 +266,31 @@ export function DashboardScreen({
               </Pressable>
             </View>
           ) : null}
-          <View style={styles.todayList}>
-            {chiefLine && repairs ? (
-              <TodayItem icon="VRMS" title={chiefLine} line="Waiting for you in Repairs" onPress={repairs.onOpenToCheck} />
-            ) : null}
-            {todayRows.map((row) => (
-              <TodayRowView key={row.key} row={row} onOpenTicket={repairs?.onOpenTicket} onOpenWorkOrder={onOpenWorkOrder} />
-            ))}
-            {!todayRows.length && !chiefLine ? <Text style={styles.todayEmpty}>Nothing late or due today.</Text> : null}
-          </View>
+          {chiefLine && repairs ? (
+            <View style={styles.todayList}>
+              <TodayItem title={chiefLine} line="Waiting for you in Repairs" onPress={repairs.onOpenToCheck} />
+            </View>
+          ) : null}
+          {/* Plain band headers and text; only lateness is red, no coloured dots */}
+          {([0, 1, 2] as TodayBand[]).map((band) => {
+            const rows = todayRows.filter((row) => row.band === band);
+            if (!rows.length) return null;
+            return (
+              <View key={band} style={styles.todayBand}>
+                <Text style={styles.bandHeader}>{BAND_TEXT[band]}</Text>
+                <View style={styles.todayList}>
+                  {rows.map((row) => (
+                    <TodayRowView key={row.key} row={row} onOpenTicket={repairs?.onOpenTicket} onOpenWorkOrder={onOpenWorkOrder} />
+                  ))}
+                </View>
+              </View>
+            );
+          })}
+          {!todayRows.length && !chiefLine ? (
+            <View style={styles.todayList}>
+              <Text style={styles.todayEmpty}>Nothing late or due today.</Text>
+            </View>
+          ) : null}
         </View>
         {canViewPerformance ? (
           <View style={styles.performanceSection}>
@@ -489,65 +507,61 @@ function TodayRowView({
   onOpenTicket?: (ticketId: string) => void;
   onOpenWorkOrder?: (scheduleId: string) => void;
 }) {
+  const when = todayWhen(row.band, row.at, new Date());
   if (row.system === "VRMS") {
-    const tag = row.item.sentBack ? `Sent back · ${BAND_TEXT[row.band]}` : BAND_TEXT[row.band];
     return (
       <TodayItem
-        icon="VRMS"
+        kind="Repair"
         plate={row.item.plate}
         title={row.item.issue}
-        tag={tag}
-        late={row.band === 0}
+        line={row.item.sentBack ? `Sent back · ${when.text}` : when.text}
+        late={when.late}
         onPress={() => onOpenTicket?.(row.item.ticketId)}
       />
     );
   }
   return (
     <TodayItem
-      icon="VMMS"
+      kind="Maintenance"
       title={row.schedule.title}
-      tag={BAND_TEXT[row.band]}
-      late={row.band === 0}
+      line={when.text}
+      late={when.late}
       onPress={() => onOpenWorkOrder?.(row.schedule.id)}
     />
   );
 }
 
 function TodayItem({
-  icon,
+  kind,
   plate,
   title,
   line,
-  tag,
   late,
   onPress,
 }: {
-  icon: "VRMS" | "VMMS";
+  kind?: "Repair" | "Maintenance";
   plate?: string;
   title: string;
-  line?: string;
-  tag?: string;
+  line: string;
   late?: boolean;
   onPress: () => void;
 }) {
-  const Icon = icon === "VRMS" ? Wrench : ClipboardCheck;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${icon === "VRMS" ? "Repair" : "Maintenance"}. ${plate ?? ""} ${title}. ${tag ?? line ?? ""}`}
+      accessibilityLabel={`${kind ?? ""} ${plate ?? ""} ${title}. ${line}`}
       onPress={onPress}
       style={({ pressed }) => [styles.todayItem, pressed && styles.todayPressed]}
     >
-      <View style={styles.todayIcon}>
-        <Icon size={20} strokeWidth={1.8} color="#1a1f6e" />
-      </View>
       <View style={styles.flexOne}>
-        <View style={styles.todayTitleLine}>
-          {plate ? <Text style={styles.todayPlate}>{plate}</Text> : null}
-          <Text numberOfLines={1} style={styles.todayTitle}>{title}</Text>
-        </View>
-        {tag ? <Text style={[styles.todayTag, late && styles.todayLate]}>{tag}</Text> : null}
-        {line ? <Text style={styles.todayLine}>{line}</Text> : null}
+        <Text numberOfLines={1} style={styles.todayTitle}>
+          {plate ? <Text style={styles.todayPlate}>{plate}  </Text> : null}
+          {title}
+        </Text>
+        <Text numberOfLines={1} style={[styles.todayLine, late && styles.todayLate]}>
+          {kind ? `${kind} · ` : ""}
+          {line}
+        </Text>
       </View>
       <ChevronRight size={18} color="#94a3b8" />
     </Pressable>
@@ -563,12 +577,11 @@ const styles = StyleSheet.create({
   todayList: { backgroundColor: "#ffffff", borderRadius: 14, overflow: "hidden" },
   todayItem: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 12, minHeight: 60, borderBottomWidth: 1, borderBottomColor: "#eef0f5" },
   todayPressed: { backgroundColor: "#f8fafc" },
-  todayIcon: { width: 40, height: 40, borderRadius: 999, backgroundColor: "#eef0f6", alignItems: "center", justifyContent: "center" },
-  todayTitleLine: { flexDirection: "row", alignItems: "center", gap: 8 },
-  todayPlate: { fontSize: 13, fontWeight: "700", color: "#0f172a", backgroundColor: "#f1f5f9", paddingHorizontal: 6, paddingVertical: 1, borderRadius: 4 },
-  todayTitle: { flex: 1, fontSize: 15, fontWeight: "600", color: "#0f172a" },
-  todayTag: { fontSize: 13, color: "#475569", marginTop: 2 },
-  todayLate: { color: "#b42318", fontWeight: "700" },
+  todayPlate: { fontWeight: "700", color: "#0f172a" },
+  todayBand: { gap: 6 },
+  bandHeader: { fontSize: 13, fontWeight: "700", color: "#475569", textTransform: "uppercase", letterSpacing: 0.4, paddingHorizontal: 4 },
+  todayTitle: { fontSize: 15, fontWeight: "600", color: "#0f172a" },
+  todayLate: { color: "#b42318", fontWeight: "600" },
   todayLine: { fontSize: 13, color: "#64748b", marginTop: 2 },
   todayEmpty: { padding: 16, color: "#64748b" },
   retryLine: { flexDirection: "row", alignItems: "center", gap: 12 },

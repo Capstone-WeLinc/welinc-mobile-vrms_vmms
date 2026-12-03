@@ -115,3 +115,19 @@ function lastSyncedText(iso: string, now: Date): string | null {
   const days = Math.floor(hours / 24);
   return `Last synced ${days} ${days === 1 ? "day" : "days"} ago`;
 }
+
+/** The row's second line: "2 days late" (shown red), "Due 17:00", "Due 5 Dec" or "In progress". */
+export function todayWhen(band: TodayBand, at: string | null, now: Date): { text: string; late: boolean } {
+  const due = at ? new Date(at) : null;
+  if (band === 0 && due && !Number.isNaN(due.getTime())) {
+    const hours = Math.floor((now.getTime() - due.getTime()) / 3_600_000);
+    if (hours < 24) return { text: hours < 1 ? "Just late" : `${hours} h late`, late: true };
+    const days = Math.floor(hours / 24);
+    return { text: `${days} ${days === 1 ? "day" : "days"} late`, late: true };
+  }
+  if (band === 0) return { text: "Late", late: true };
+  if (band === 1 && due) return { text: `Due ${due.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`, late: false };
+  if (band === 1) return { text: "Due today", late: false };
+  if (due) return { text: `In progress · due ${due.toLocaleDateString([], { day: "numeric", month: "short" })}`, late: false };
+  return { text: "In progress", late: false };
+}

@@ -1,6 +1,6 @@
 import type { MaintenanceSchedule } from "../database/tables";
 import type { NotificationPreference, NotificationPreferences } from "../vrms/logic/push";
-import { buildTodayRows, chiefSummary, syncPill, vmmsTodaySchedules, type VrmsTodayItem } from "../services/todayList";
+import { buildTodayRows, chiefSummary, syncPill, todayWhen, vmmsTodaySchedules, type VrmsTodayItem } from "../services/todayList";
 import {
   backToDefault,
   preferenceBanners,
@@ -150,4 +150,11 @@ describe("Repair notifications (AC-33, AC-34)", () => {
     });
     expect(resetAll(view.types).changes.map((c) => c.type)).toEqual(["ticket.verified"]);
   });
+});
+
+test("Today's second line says how late, or when it is due", () => {
+  const now = new Date(2026, 11, 3, 12, 0);
+  expect(todayWhen(0, new Date(2026, 11, 1, 9, 0).toISOString(), now)).toEqual({ text: "2 days late", late: true });
+  expect(todayWhen(0, new Date(2026, 11, 3, 9, 0).toISOString(), now)).toEqual({ text: "3 h late", late: true });
+  expect(todayWhen(2, null, now)).toEqual({ text: "In progress", late: false });
 });
