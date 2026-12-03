@@ -1,6 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { getDatabase } from '../../database/database';
+import { ticketsChanged } from '../events';
 import {
   LIST_FLAG,
   PAGE_SIZE,
@@ -236,6 +237,7 @@ export async function saveListPage(
       fetchedAt,
     );
   });
+  ticketsChanged();
 }
 
 export async function readList(ownerUserId: string, list: TicketList): Promise<TicketView[]> {
@@ -280,6 +282,7 @@ export async function saveDetail(
   const database = await vrmsDb();
   const existing = await readRow(database, detail.id);
   await writeRow(database, mergeDetail(existing, detail, { ownerUserId, fetchedAt }));
+  ticketsChanged();
 }
 
 /** The cached copy of one ticket: the detail when fetched before, else the list copy. */

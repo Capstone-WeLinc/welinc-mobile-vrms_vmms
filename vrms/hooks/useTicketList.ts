@@ -166,5 +166,5 @@ export function useTicketList(userId: string, list: TicketList, search = '') {
     return () => subscription.remove();
   }, [refresh]);
 
-  return { tickets, fetchedAt, loading, refreshing, loadingMore, offline, error, refresh, loadMore };
+  return { tickets, total, fetchedAt, loading, refreshing, loadingMore, offline, error, refresh, loadMore };
 }
