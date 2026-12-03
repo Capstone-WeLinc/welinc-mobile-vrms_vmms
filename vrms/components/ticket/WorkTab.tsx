@@ -1,15 +1,18 @@
-import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, ChevronUp, History, Lightbulb, ListChecks, Lock, ShieldAlert, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react-native';
+import { AlertTriangle, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, CloudOff, History, Lightbulb, ListChecks, Lock, ShieldAlert, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { isOfflineError, vrmsErrorMessage } from '../../api/client';
+import { vrmsErrorMessage } from '../../api/client';
 import { fetchKnowledgeEntry } from '../../api/endpoints';
-import { askDiagnosis, fetchLatestDiagnosis, rateDiagnosis, type Diagnosis } from '../../api/ticketReads';
+import { askDiagnosis, fetchLatestDiagnosis, type AiFeedback, type CaseSummary, type Diagnosis } from '../../api/ticketReads';
+import { myRating, type LocalRatings } from '../../logic/aiRating';
 import { hoursText, stepProgress } from '../../logic/myTickets';
-import { changedStepsLine, type StepsMode } from '../../logic/ticketRules';
-import { readKnowledgeEntry } from '../../repositories/ticketCache';
+import { ago } from '../../logic/format';
+import { changedStepsLine, type StepsMode, type SuggestionMark } from '../../logic/ticketRules';
+import { readKnowledgeEntry, readMeta } from '../../repositories/ticketCache';
 import type { KnowledgeEntryDetail, TicketDetail, TicketIssue, TicketView } from '../../types';
-import { haptic, showToast } from '../../ui/feedback';
+import { haptic } from '../../ui/feedback';
 import { Button, Card, EmptyState, IconButton, SkeletonRows } from '../../ui/primitives';
 import { FixedBox } from './pieces';
 import { Sheet, type SheetHandle } from '../../ui/Sheet';
@@ -29,18 +32,22 @@ type Props = {
   onTick: (issueId: string, stepId: string, checked: boolean) => void;
   onEditSteps: (issueId: string) => void;
   onSuggestChange: (issue: TicketIssue) => void;
+  /** Rendered over an issue's steps (its step edits waiting or refused, AC-22). */
+  renderIssueTop?: (issue: TicketIssue) => React.ReactNode;
   /** Rendered under an issue's steps (the Suggest card, AC-23). */
   renderIssueFooter?: (issue: TicketIssue) => React.ReactNode;
+  /** The issue's suggestion, waiting to send or sent (AC-23). */
+  suggestionOf: (issueId: string) => SuggestionMark | null;
   onOpenTicket: (ticketId: string) => void;
-  /** Opens the AI rating form for a comment (typing never happens in a sheet). */
-  onRateComment: (diagnosisId: string, helpful: boolean | null, rating: number) => void;
+  /** Opens the AI rating form, with what was said before. */
+  onRate: (diagnosisId: string, rating: Partial<AiFeedback> | null) => void;
 };
 
 export function WorkTab(props: Props) {
   const { ticket, mode } = props;
   return (
     <View style={styles.stack}>
-      {props.showAi ? <AiRow ticketId={ticket.id} offline={props.offline} onOpenTicket={props.onOpenTicket} onRateComment={props.onRateComment} /> : null}
+      {props.showAi ? <AiRow ticketId={ticket.id} offline={props.offline} onOpenTicket={props.onOpenTicket} onRate={props.onRate} /> : null}
       {mode === 'dimmed' ? (
         <View style={styles.hint}>
           <Lock size={15} color={ui.inkSoft} strokeWidth={2.2} />
@@ -54,12 +61,13 @@ export function WorkTab(props: Props) {
   );
 }
 
-function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange, renderIssueFooter, userId, offline, ticket }: Props & { issue: TicketIssue }) {
+function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange, renderIssueTop, renderIssueFooter, suggestionOf, userId, offline, ticket }: Props & { issue: TicketIssue }) {
   const steps = [...issue.steps].sort((a, b) => a.position - b.position);
   const progress = stepProgress({ issues: [issue] });
   const nextId = steps.find((step) => !step.checkedAt)?.id;
   const fixSheet = useRef<SheetHandle>(null);
   const safety = issue.knowledgeEntry?.safetyNotes;
+  const suggestion = suggestionOf(issue.id);
   return (
     <Card style={styles.issue}>
       <View style={styles.issueHead}>
@@ -78,6 +86,7 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
           </Text>
         </View>
       ) : null}
+      {renderIssueTop?.(issue)}
       {steps.map((step) => {
         const done = Boolean(step.checkedAt);
         const tickable = mode === 'tick';
@@ -126,7 +135,13 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
           <ChevronRight size={18} color={ui.faint} />
         </Pressable>
       ) : null}
-      {renderIssueFooter?.(issue)}
+      {suggestion ? (
+        <View style={{ marginHorizontal: 16, marginTop: 8 }}>
+          <SuggestionLine mark={suggestion} sent="Suggested to the knowledge base" />
+        </View>
+      ) : (
+        renderIssueFooter?.(issue)
+      )}
       {issue.knowledgeEntry ? (
         <KnowledgeSheet
           ref={fixSheet}
@@ -134,6 +149,7 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
           issue={issue}
           plate={ticket.vehiclePlate}
           offline={offline}
+          suggestion={suggestion}
           onSuggestChange={() => {
             fixSheet.current?.close();
             onSuggestChange(issue);
@@ -144,12 +160,25 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
   );
 }
 
+function SuggestionLine({ mark, sent }: { mark: SuggestionMark; sent: string }) {
+  const waiting = mark.state === 'waiting';
+  const Icon = waiting ? CloudOff : CheckCircle2;
+  const color = waiting ? ui.body : ui.ok;
+  return (
+    <View style={styles.suggestion}>
+      <Icon size={15} color={color} strokeWidth={2.2} />
+      <Text style={[styles.suggestionText, { color }]}>{mark.state === 'waiting' ? 'Suggestion waiting to send' : `${sent} · ${ago(mark.at)}`}</Text>
+    </View>
+  );
+}
+
 const KnowledgeSheet = ({
   ref,
   userId,
   issue,
   plate,
   offline,
+  suggestion,
   onSuggestChange,
 }: {
   ref: React.Ref<SheetHandle>;
@@ -157,6 +186,7 @@ const KnowledgeSheet = ({
   issue: TicketIssue;
   plate: string;
   offline: boolean;
+  suggestion: SuggestionMark | null;
   onSuggestChange: () => void;
 }) => {
   const [entry, setEntry] = useState<KnowledgeEntryDetail | null>(null);
@@ -270,10 +300,14 @@ const KnowledgeSheet = ({
               ))}
             </View>
           ) : null}
-          <Pressable onPress={onSuggestChange} style={styles.kfSuggest} accessibilityRole="button">
-            <Lightbulb size={16} color={ui.navy} strokeWidth={2.2} />
-            <Text style={styles.link}>Suggest a change to this fix</Text>
-          </Pressable>
+          {suggestion ? (
+            <SuggestionLine mark={suggestion} sent="You suggested a change" />
+          ) : (
+            <Pressable onPress={onSuggestChange} style={styles.kfSuggest} accessibilityRole="button">
+              <Lightbulb size={16} color={ui.navy} strokeWidth={2.2} />
+              <Text style={styles.link}>Suggest a change to this fix</Text>
+            </Pressable>
+          )}
         </>
       ) : null}
     </Sheet>
@@ -297,10 +331,11 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-function AiRow({ ticketId, offline, onOpenTicket, onRateComment }: { ticketId: string; offline: boolean; onOpenTicket: (id: string) => void; onRateComment: Props['onRateComment'] }) {
+function AiRow({ ticketId, offline, onOpenTicket, onRate }: { ticketId: string; offline: boolean; onOpenTicket: (id: string) => void; onRate: Props['onRate'] }) {
   const [diagnosis, setDiagnosis] = useState<Diagnosis | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const [local, setLocal] = useState<LocalRatings>({});
   const sheet = useRef<SheetHandle>(null);
 
   useEffect(() => {
@@ -313,6 +348,14 @@ function AiRow({ ticketId, offline, onOpenTicket, onRateComment }: { ticketId: s
       active = false;
     };
   }, [offline, ticketId]);
+
+  // Read again on focus: the rating form saves this phone's copy before it pops back
+  useFocusEffect(
+    useCallback(() => {
+      void readMeta<LocalRatings>('vrms_ai_ratings').then((value) => setLocal(value ?? {})).catch(() => undefined);
+    }, []),
+  );
+  const rating = diagnosis ? myRating(diagnosis.myFeedback, local[diagnosis.id]) : null;
 
   const ask = async () => {
     setAsking(true);
@@ -344,7 +387,7 @@ function AiRow({ ticketId, offline, onOpenTicket, onRateComment }: { ticketId: s
           {diagnosis ? (
             <>
               <View style={styles.aiCap}>
-                <Text style={type.cap}>AI diagnosis</Text>
+                <Text style={type.cap}>AI diagnosis · {diagnosis.confidence} confidence</Text>
                 {diagnosis.result.safetyNote ? (
                   <>
                     <ShieldAlert size={12} color="#b45309" strokeWidth={2.4} />
@@ -369,91 +412,138 @@ function AiRow({ ticketId, offline, onOpenTicket, onRateComment }: { ticketId: s
           ref={sheet}
           diagnosis={diagnosis}
           onOpenTicket={onOpenTicket}
-          onComment={(helpful, rating) => {
+          rating={rating}
+          onRate={(value) => {
             sheet.current?.close();
-            onRateComment(diagnosis.id, helpful, rating);
+            onRate(diagnosis.id, value);
           }}
         /> : null}
     </>
   );
 }
 
-const AiSheet = ({ ref, diagnosis, onOpenTicket, onComment }: { ref: React.Ref<SheetHandle>; diagnosis: Diagnosis; onOpenTicket: (id: string) => void; onComment: (helpful: boolean | null, rating: number) => void }) => {
-  const [helpful, setHelpful] = useState<boolean | null>(null);
-  const [rating, setRating] = useState(0);
-  const send = async () => {
-    if (helpful === null) return;
-    try {
-      await rateDiagnosis(diagnosis.id, { helpful, ...(rating ? { rating } : {}) });
-      haptic.success();
-      showToast('Thanks, that helps the next answer');
-    } catch (failure) {
-      showToast(isOfflineError(failure) ? 'Rating needs a connection' : vrmsErrorMessage(failure, "The rating wasn't saved"));
-    }
-  };
+type Similar = Diagnosis['similar'][number];
+
+const AiSheet = ({ ref, diagnosis, rating, onOpenTicket, onRate }: { ref: React.Ref<SheetHandle>; diagnosis: Diagnosis; rating: AiFeedback | null; onOpenTicket: (id: string) => void; onRate: (value: Partial<AiFeedback> | null) => void }) => {
+  const caseSheet = useRef<SheetHandle>(null);
+  const [shown, setShown] = useState<Similar | null>(null);
   const { result } = diagnosis;
   return (
-    <Sheet ref={ref} snap="85%" title="AI diagnosis">
-      <Text style={type.body}>{result.summary}</Text>
-      <Text style={type.cap}>
-        {diagnosis.confidence} confidence · About {hoursText(result.estimatedHours)}
-      </Text>
-      {result.safetyNote ? (
-        <View style={styles.safety}>
-          <ShieldAlert size={18} color="#7a2e0e" />
-          <Text style={styles.safetyText}>{result.safetyNote}</Text>
-        </View>
-      ) : null}
-      <Block title="Likely causes">
-        {result.probableCauses.map((cause) => (
-          <Text key={cause} style={type.body}>
-            • {cause}
-          </Text>
-        ))}
-      </Block>
-      {result.recommendedParts.length > 0 ? (
-        <Block title="Parts to have ready">
-          {result.recommendedParts.map((part) => (
-            <Text key={part.partName} style={type.body}>
-              • {part.partName}
-            </Text>
+    <>
+      <Sheet ref={ref} snap="85%" title="AI diagnosis">
+        <Text style={styles.prose}>{result.summary}</Text>
+        <Text style={type.cap}>
+          {diagnosis.confidence} confidence · About {hoursText(result.estimatedHours)}
+        </Text>
+        {result.safetyNote ? (
+          <View style={[styles.callout, { backgroundColor: ui.soonBg }]}>
+            <AlertTriangle size={18} color={ui.soonFg} strokeWidth={2.2} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.calloutTitle, { color: '#4a3000' }]}>Safety</Text>
+              <Text style={[styles.calloutText, { color: '#4a3000' }]}>{result.safetyNote}</Text>
+            </View>
+          </View>
+        ) : null}
+        <Block title="Likely causes">
+          {result.probableCauses.map((cause, index) => (
+            <View key={cause} style={styles.kfStep}>
+              <Text style={styles.kfNumber}>{index + 1}</Text>
+              <Text style={[type.body, { flex: 1, paddingTop: 3 }]}>{cause}</Text>
+            </View>
           ))}
         </Block>
-      ) : null}
-      {diagnosis.similar.length > 0 ? (
-        <Block title="Similar fleet repairs">
-          {diagnosis.similar.map((item) => (
-            <Pressable key={item.ticketId} onPress={() => onOpenTicket(item.ticketId)} style={styles.similar} accessibilityRole="button">
-              <Text style={{ fontFamily: 'monospace', fontSize: 12, color: ui.mutedStrong }}>{item.repairNumber}</Text>
-              <Text style={type.body} numberOfLines={2}>
-                {item.description}
+        {result.recommendedParts.length > 0 ? (
+          <Block title="Parts to have ready">
+            <View style={styles.parts}>
+              {result.recommendedParts.map((part) => (
+                <Text key={part.partName} style={styles.part}>
+                  {part.partName}
+                </Text>
+              ))}
+            </View>
+          </Block>
+        ) : null}
+        {diagnosis.similar.length > 0 ? (
+          <Block title="Similar fleet repairs">
+            {diagnosis.similar.map((item) => (
+              <Pressable
+                key={item.ticketId}
+                onPress={() => {
+                  if (!item.summary) return onOpenTicket(item.ticketId);
+                  setShown(item);
+                  caseSheet.current?.open();
+                }}
+                style={({ pressed }) => [styles.similar, pressed && { backgroundColor: ui.soft }]}
+                accessibilityRole="button"
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={type.body} numberOfLines={2}>
+                    {item.summary?.problem ?? item.description}
+                  </Text>
+                  <Text style={styles.similarNumber}>{[item.summary?.plate, item.repairNumber].filter(Boolean).join(' · ')}</Text>
+                </View>
+                <ChevronRight size={18} color={ui.faint} />
+              </Pressable>
+            ))}
+          </Block>
+        ) : null}
+        {rating ? (
+          <Pressable onPress={() => onRate(rating)} style={styles.rating} accessibilityRole="button" accessibilityLabel="Edit your rating">
+            <View style={{ flex: 1 }}>
+              <Text style={type.h2}>Your rating</Text>
+              <Text style={type.row} numberOfLines={1}>
+                {rating.helpful ? 'Right' : 'Not right'}
+                {rating.rating ? <Text style={{ color: '#b7791f' }}> · {'★'.repeat(rating.rating)}</Text> : null}
+                {rating.comment ? ` · ${rating.comment}` : ''}
               </Text>
-            </Pressable>
-          ))}
-        </Block>
-      ) : null}
-      <Block title="Was this right?">
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button label="Yes" icon={ThumbsUp} tone={helpful === true ? 'navy' : 'soft'} style={{ flex: 1 }} onPress={() => setHelpful(true)} />
-          <Button label="No" icon={ThumbsDown} tone={helpful === false ? 'navy' : 'soft'} style={{ flex: 1 }} onPress={() => setHelpful(false)} />
-        </View>
-        <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }} accessibilityLabel="Rating out of 5">
-          {[1, 2, 3, 4, 5].map((value) => (
-            <Pressable key={value} onPress={() => setRating(value)} style={styles.star} accessibilityRole="button" accessibilityLabel={`${value} of 5`}>
-              <Text style={{ fontSize: 22, color: value <= rating ? ui.gold : ui.trackerIdle }}>★</Text>
-            </Pressable>
-          ))}
-        </View>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button label="Add a comment" tone="line" style={{ flex: 1 }} onPress={() => onComment(helpful, rating)} />
-          <Button label="Send rating" style={{ flex: 1 }} disabled={helpful === null} onPress={() => void send()} />
-        </View>
-      </Block>
-    </Sheet>
+            </View>
+            <Text style={styles.link}>Edit</Text>
+          </Pressable>
+        ) : (
+          <View style={styles.rating}>
+            <Text style={[type.h2, { flex: 1 }]}>Was this right?</Text>
+            <Button label="Yes" icon={ThumbsUp} tone="line" style={styles.rateButton} onPress={() => onRate({ helpful: true })} />
+            <Button label="No" icon={ThumbsDown} tone="line" style={styles.rateButton} onPress={() => onRate({ helpful: false })} />
+          </View>
+        )}
+      </Sheet>
+      <Sheet ref={caseSheet}>{shown?.summary ? <CaseView number={shown.repairNumber} summary={shown.summary} /> : null}</Sheet>
+    </>
   );
 };
 
+/** One similar repair: what was wrong and what fixed it, without opening someone else's ticket. */
+function CaseView({ number, summary }: { number: string; summary: CaseSummary }) {
+  const facts = [summary.category, summary.hours ? hoursText(summary.hours) : null, summary.closedAt ? new Date(summary.closedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : null].filter(Boolean);
+  return (
+    <>
+      <View>
+        <Text style={styles.similarNumber}>{[summary.plate, number].filter(Boolean).join(' · ')}</Text>
+        <Text style={styles.kfName}>{summary.problem ?? 'Similar repair'}</Text>
+        <Text style={type.cap}>{facts.join(' · ')}</Text>
+      </View>
+      {summary.fix || summary.followedKnownFix ? <FixedBox label={summary.followedKnownFix ? 'Followed the known fix' : 'What fixed it'} text={summary.fix} /> : null}
+      {summary.parts.length > 0 ? (
+        <Block title="Parts used">
+          <View style={styles.parts}>
+            {summary.parts.map((part, index) => (
+              <Text key={`${part.name}-${index}`} style={styles.part}>
+                {part.name}
+                {part.quantity && part.quantity > 1 ? ` × ${part.quantity}` : ''}
+              </Text>
+            ))}
+          </View>
+        </Block>
+      ) : null}
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
+  similar: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, backgroundColor: ui.softPress },
+  similarNumber: { fontFamily: 'monospace', fontSize: 12, color: ui.mutedStrong, marginTop: 2 },
+  rating: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 64, paddingTop: 12, marginTop: 6, borderTopWidth: 1, borderTopColor: ui.chip },
+  rateButton: { minHeight: TOUCH, paddingHorizontal: 14 },
   stack: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24, gap: 12 },
   hint: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 12, borderRadius: 12, backgroundColor: ui.soft },
   hintText: { fontSize: 14, color: ui.inkSoft },
@@ -494,7 +584,7 @@ const styles = StyleSheet.create({
   kfFold: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14, backgroundColor: ui.softPress, marginTop: 6 },
   kfStep: { flexDirection: 'row', gap: 12 },
   kfNumber: { width: 26, height: 26, lineHeight: 26, borderRadius: 13, overflow: 'hidden', textAlign: 'center', backgroundColor: ui.navyTint, color: ui.navy, fontFamily: 'monospace', fontSize: 13, fontWeight: '600' },
+  suggestion: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  suggestionText: { flex: 1, fontSize: 13, fontWeight: '600' },
   kfSuggest: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: TOUCH },
-  similar: { paddingVertical: 8, minHeight: TOUCH },
-  star: { minWidth: TOUCH - 8, minHeight: TOUCH - 8, alignItems: 'center', justifyContent: 'center' },
 });

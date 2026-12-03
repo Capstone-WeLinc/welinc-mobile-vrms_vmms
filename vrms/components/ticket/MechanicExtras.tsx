@@ -2,19 +2,18 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { suggestReason, type LocalSuggestions, type MenuItem } from '../../logic/ticketRules';
+import { suggestedIssue, suggestionMark, suggestReason, type LocalSuggestions, type MenuItem } from '../../logic/ticketRules';
 import type { RepairsScreenProps } from '../../navigation';
 import { readMeta, writeMeta } from '../../repositories/ticketCache';
 import type { TicketDetail, VrmsPermissions } from '../../types';
-import { showToast } from '../../ui/feedback';
 import { Button, Card } from '../../ui/primitives';
-import { TOUCH, ui } from '../../ui/tokens';
+import { TOUCH } from '../../ui/tokens';
 import type { TicketExtras } from '../../screens/RepairTicketScreen';
 
 // VRMS spec 0035 child 0002, the mechanic's extras on the ticket: Ask for a transfer (AC-21) and
 // the Suggest card (AC-23). Both open full screen forms (screens/MechanicForms.tsx).
 
-export function useMechanicExtras(navigation: RepairsScreenProps<'Ticket'>['navigation'], offline: boolean, permissions: VrmsPermissions | null): TicketExtras {
+export function useMechanicExtras(navigation: RepairsScreenProps<'Ticket'>['navigation'], permissions: VrmsPermissions | null): TicketExtras {
   const [local, setLocal] = useState<LocalSuggestions>({});
 
   // Re-read on focus: the suggestion form marks the issue as sent before it pops back.
@@ -37,18 +36,24 @@ export function useMechanicExtras(navigation: RepairsScreenProps<'Ticket'>['navi
     suggestableIssues: (row) => row.issues.filter((issue) => suggestReason(issue, { permissions, review: false, local })).length,
     onMenu: (item: MenuItem, row: TicketDetail) => {
       if (item === 'transfer') {
-        if (offline) return showToast('Asking for a transfer needs a connection to load the reasons');
         navigation.navigate('TransferForm', { ticketId: row.id });
       } else if (item === 'suggest') {
         const issue = row.issues.find((one) => suggestReason(one, { permissions, review: false, local })) ?? row.issues[0];
         if (issue) navigation.navigate('SuggestFixForm', { ticketId: row.id, issueId: issue.id });
       }
     },
+    suggestionOf: (issueId, rows) => suggestionMark(issueId, rows, local),
+    // A refused suggestion that was dismissed can be made again
+    onDismissed: (row) => {
+      const issueId = suggestedIssue(row);
+      if (!issueId) return;
+      const { [issueId]: _gone, ...next } = local;
+      setLocal(next);
+      void writeMeta('vrms_suggestions_local', next).catch(() => undefined);
+    },
     renderIssueFooter: (issue, row) => {
       const reason = suggestReason(issue, { permissions, review: false, local });
-      if (!reason) {
-        return local[issue.id]?.state === 'sent' ? <Text style={styles.sent}>Suggested to the knowledge base</Text> : null;
-      }
+      if (!reason) return null;
       const came = issue.knowledgeHint?.recurringCount ?? 0;
       return (
         <Card style={styles.suggestCard}>
@@ -80,5 +85,4 @@ const styles = StyleSheet.create({
   button: { minHeight: TOUCH, borderRadius: 12 },
   notNow: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 10 },
   notNowText: { fontSize: 14, fontWeight: '600', color: '#4c3a8f' },
-  sent: { marginHorizontal: 16, marginTop: 10, fontSize: 13, fontWeight: '600', color: ui.ok },
 });

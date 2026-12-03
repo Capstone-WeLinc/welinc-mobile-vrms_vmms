@@ -1,10 +1,10 @@
-import { AlertTriangle, ArrowLeftRight, Camera, ListChecks, Send, WifiOff, type LucideIcon } from 'lucide-react-native';
+import { AlertTriangle, ArrowLeftRight, Camera, CloudOff, ListChecks, Send, WifiOff, type LucideIcon } from 'lucide-react-native';
 import { useRef } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { cancelQueuedRow, queueTransferWithdraw } from '../../actions';
 import { ago } from '../../logic/format';
-import { refusedTitle } from '../../logic/refused';
+import { refusedTitle, staleStepEdits, waitingStepEdit } from '../../logic/refused';
 import type { OutboxRow } from '../../sync/replayRules';
 import type { TicketDetail } from '../../types';
 import { haptic, showToast } from '../../ui/feedback';
@@ -58,6 +58,61 @@ export function NotAppliedCard({ ticket, rows, onRetry, onDismiss }: { ticket: T
           </View>
         );
       })}
+    </View>
+  );
+}
+
+/** AC-22: an issue's step edits still on the phone, or refused because the steps changed first. */
+export function StepsBanner({
+  issueId,
+  waiting,
+  refused,
+  offline,
+  onEditAgain,
+  onDismiss,
+}: {
+  issueId: string;
+  waiting: OutboxRow[];
+  refused: OutboxRow[];
+  offline: boolean;
+  /** Absent when the steps can't be edited now. */
+  onEditAgain?: () => void;
+  onDismiss: (rows: OutboxRow[]) => void;
+}) {
+  const stale = staleStepEdits(refused, issueId);
+  if (stale.length > 0) {
+    return (
+      <View style={[styles.banner, styles.bannerWarn]} accessibilityRole="alert">
+        <AlertTriangle size={18} color={ui.soonFg} strokeWidth={2.2} />
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.bannerTitle, { color: '#5c3800' }]}>Your step changes weren’t applied</Text>
+          <Text style={[styles.bannerText, { color: '#5c3800' }]}>Someone changed these steps before yours were sent. These are the latest.</Text>
+          <View style={styles.refusedLinks}>
+            {onEditAgain ? (
+              <Link
+                label="Edit steps again"
+                onPress={() => {
+                  onDismiss(stale);
+                  onEditAgain();
+                }}
+              />
+            ) : null}
+            <Link label="OK" onPress={() => onDismiss(stale)} />
+          </View>
+        </View>
+      </View>
+    );
+  }
+  const queued = waitingStepEdit(waiting, issueId);
+  // Online it is sent in a moment: the banner is for a change that really waits
+  if (!queued || (!offline && queued.attempts === 0)) return null;
+  return (
+    <View style={[styles.banner, { backgroundColor: ui.page }]}>
+      <CloudOff size={18} color={ui.inkSoft} strokeWidth={2.2} />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.bannerTitle}>Step changes waiting to send</Text>
+        <Text style={styles.bannerText}>Saved on this phone. They send when you’re back.</Text>
+      </View>
     </View>
   );
 }
@@ -124,6 +179,10 @@ export function TransferCard({ ticket, userId, waiting, offline }: { ticket: Tic
 }
 
 const styles = StyleSheet.create({
+  banner: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginHorizontal: 12, marginBottom: 8, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12 },
+  bannerWarn: { backgroundColor: '#fff8e1', borderWidth: 1, borderColor: '#f5dc8a' },
+  bannerTitle: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: ui.body },
+  bannerText: { fontSize: 14, lineHeight: 20, color: ui.body },
   offline: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, backgroundColor: ui.navyDeep },
   offlineText: { flex: 1, color: '#ffffff', fontSize: 14, fontWeight: '500' },
   refused: { borderRadius: 16, borderWidth: 1, borderColor: '#f1c4bf', backgroundColor: ui.card, overflow: 'hidden' },

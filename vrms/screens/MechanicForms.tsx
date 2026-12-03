@@ -3,10 +3,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { queueSuggestion, queueTransferRequest } from '../actions';
-import { isOfflineError, vrmsApi, vrmsErrorMessage } from '../api/client';
+import { isOfflineError, vrmsErrorMessage } from '../api/client';
+import { fetchTransferOptions, readTransferOptions, type TransferOptions } from '../api/endpoints';
 import { rateDiagnosis } from '../api/ticketReads';
 import { useTicket } from '../hooks/useTicket';
 import { NOTE_MAX, isOtherReason, personLoad, rankPeople, rememberPerson, transferBody, transferNoteError, type PickPerson } from '../logic/forms';
+import type { LocalRatings } from '../logic/aiRating';
 import { initials } from '../logic/format';
 import { composerReason, suggestionDraft, SUGGESTION_MAX, SUGGESTION_MIN, type LocalSuggestions } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
@@ -22,7 +24,6 @@ import { TOUCH, type, ui } from '../ui/tokens';
 // Ask for a transfer (the server's reasons as chips; text only for Other), Suggest a known fix,
 // and the AI rating comment. Transfer and suggestion go through the outbox like before.
 
-type Option = { id: string; name: string };
 type Mechanic = PickPerson;
 
 function Loading({ title, error, onRetry, onCancel }: { title: string; error: string | null; onRetry: () => void; onCancel: () => void }) {
@@ -37,7 +38,7 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
   const { userId, offline } = useVrmsSession();
   const state = useTicket(userId, route.params.ticketId, !offline);
   const ticket = state.ticket as TicketDetail | null;
-  const [reasons, setReasons] = useState<Option[] | null>(null);
+  const [reasons, setReasons] = useState<TransferOptions['reasons'] | null>(null);
   const [mechanics, setMechanics] = useState<Mechanic[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reasonId, setReasonId] = useState<string | null>(null);
@@ -53,18 +54,21 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
 
   const load = useCallback(async () => {
     setLoadError(null);
+    const taken = new Set(onTicket.split(','));
+    const show = (options: TransferOptions) => {
+      setReasons(options.reasons);
+      setMechanics(options.people.filter((row) => !taken.has(row.id)));
+    };
+    // The saved copy first, so the form works offline
+    const saved = await readTransferOptions();
+    if (saved) show(saved);
+    if (offline && saved) return;
     try {
-      const [reasonRows, mechanicRows] = await Promise.all([
-        vrmsApi.get<Option[]>('/vrms/lookups/transfer_reason').then((res) => res.data),
-        vrmsApi.get<Mechanic[]>('/vrms/mechanics/available').then((res) => res.data).catch(() => [] as Mechanic[]),
-      ]);
-      const taken = new Set(onTicket.split(','));
-      setReasons(reasonRows);
-      setMechanics(mechanicRows.filter((row) => !taken.has(row.id)));
+      show(await fetchTransferOptions());
     } catch {
-      setLoadError("The reasons couldn't load. Try again.");
+      if (!saved) setLoadError(offline ? 'The reasons need a connection the first time.' : "The reasons couldn't load. Try again.");
     }
-  }, [onTicket]);
+  }, [offline, onTicket]);
 
   useEffect(() => {
     // The reasons come from the server; the form loads them once it opens.
@@ -94,7 +98,7 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
       await queueTransferRequest(userId, ticket.id, transferBody({ reasonId, note, suggestedMechanicId: mechanicId }));
       if (mechanicId) await writeMeta('vrms_recent_people', rememberPerson(recentIds, mechanicId)).catch(() => undefined);
       haptic.success();
-      showToast('Transfer asked. The chief decides.');
+      showToast(offline ? 'Saved. It sends when you’re back.' : 'Transfer asked. The chief decides.');
       done(() => navigation.goBack());
     } finally {
       setBusy(false);
@@ -114,11 +118,11 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
       {loadError ? <ErrorLine message={loadError} onRetry={() => void load()} /> : null}
       {!reasons && !loadError ? <SkeletonRows count={1} /> : null}
       {reasons ? <FormChips options={reasons} picked={reasonId} onPick={setReasonId} label="Why" /> : null}
-      {tried && !reasonId ? <FormError text="Pick a reason" /> : null}
-      {reasonId ? (
+      {tried && !reasonId ? <FormError text="Pick a reason." /> : null}
+      {reasons ? (
         <>
-          <FormLabel text={other ? 'Say why' : 'Note (optional)'} />
-          <FormText value={note} onChange={setNote} max={NOTE_MAX} minHeight={100} error={tried ? noteError : null} autoFocus={other} placeholder="Anything the chief should know" accessibilityLabel="Note" />
+          <FormLabel text={other ? 'Why (needed for Other)' : 'Note for the chief (optional)'} />
+          <FormText value={note} onChange={setNote} max={NOTE_MAX} minHeight={100} error={tried ? noteError : null} placeholder={other ? 'Say why you need to hand it off' : 'What the next mechanic should know'} accessibilityLabel="Note" />
         </>
       ) : null}
       {mechanics.length > 0 ? (
@@ -237,10 +241,10 @@ export function SuggestFixFormScreen({ navigation, route }: RepairsScreenProps<'
   const ticket = state.hasDetail ? (state.ticket as TicketDetail | null) : null;
   const issue = ticket?.issues.find((one) => one.id === route.params.issueId) ?? null;
   if (!ticket || !issue) return <Loading title="Suggest a known fix" error={state.error} onRetry={() => void state.reload()} onCancel={() => navigation.goBack()} />;
-  return <SuggestFixForm navigation={navigation} userId={userId} ticket={ticket} issueId={issue.id} permissions={permissions} />;
+  return <SuggestFixForm navigation={navigation} offline={offline} userId={userId} ticket={ticket} issueId={issue.id} permissions={permissions} />;
 }
 
-function SuggestFixForm({ navigation, userId, ticket, issueId, permissions }: { navigation: RepairsScreenProps<'SuggestFixForm'>['navigation']; userId: string; ticket: TicketDetail; issueId: string; permissions: ReturnType<typeof useVrmsSession>['permissions'] }) {
+function SuggestFixForm({ navigation, offline, userId, ticket, issueId, permissions }: { navigation: RepairsScreenProps<'SuggestFixForm'>['navigation']; offline: boolean; userId: string; ticket: TicketDetail; issueId: string; permissions: ReturnType<typeof useVrmsSession>['permissions'] }) {
   const issue = ticket.issues.find((one) => one.id === issueId)!;
   const [reason] = useState(() => composerReason(issue, permissions));
   const [draft] = useState(() => suggestionDraft(issue, reason, ticket.lastRejection?.remarks ?? null));
@@ -257,7 +261,7 @@ function SuggestFixForm({ navigation, userId, ticket, issueId, permissions }: { 
       const local = (await readMeta<LocalSuggestions>('vrms_suggestions_local').catch(() => null)) ?? {};
       await writeMeta('vrms_suggestions_local', { ...local, [issue.id]: { state: 'sent', at: new Date().toISOString() } }).catch(() => undefined);
       haptic.success();
-      showToast('Suggestion sent to the chief');
+      showToast(offline ? 'Saved. It sends when you’re back.' : 'Suggestion sent. An admin reviews it.');
       done(() => navigation.goBack());
     } finally {
       setBusy(false);
@@ -268,14 +272,14 @@ function SuggestFixForm({ navigation, userId, ticket, issueId, permissions }: { 
     <FormScreen
       title={reason.kind === 'CHANGE' ? 'Suggest a change' : 'Suggest a known fix'}
       plate={ticket.vehiclePlate}
-      hint={issue.description}
+      hint={`Issue · ${issue.description}`}
       action={{ label: 'Send', onPress: () => void send(), disabled: busy || length < SUGGESTION_MIN }}
       onCancel={cancel}
       guard={guard}
     >
-      <FormLabel text="Your suggestion" />
+      <Text style={type.cap}>Written from what you did. Change anything.</Text>
       <FormText value={body} onChange={setBody} max={SUGGESTION_MAX} minHeight={220} autoFocus accessibilityLabel="Your suggestion" />
-      <Text style={type.cap}>The chief reviews it before it joins the known fixes.</Text>
+      <Text style={type.cap}>An admin reviews it before it reaches the knowledge base.</Text>
     </FormScreen>
   );
 }
@@ -284,10 +288,10 @@ export function AiRatingFormScreen({ navigation, route }: RepairsScreenProps<'Ai
   const { diagnosisId } = route.params;
   const [helpful, setHelpful] = useState<boolean | null>(route.params.helpful ?? null);
   const [rating, setRating] = useState(route.params.rating ?? 0);
-  const [comment, setComment] = useState('');
+  const [comment, setComment] = useState(route.params.comment ?? '');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const { cancel, done, guard } = useFormExit(comment.trim().length > 0);
+  const { cancel, done, guard } = useFormExit(comment.trim() !== (route.params.comment ?? '').trim());
 
   const send = async () => {
     if (helpful === null) return haptic.warning();
@@ -295,6 +299,9 @@ export function AiRatingFormScreen({ navigation, route }: RepairsScreenProps<'Ai
     setFailure(null);
     try {
       await rateDiagnosis(diagnosisId, { helpful, ...(rating ? { rating } : {}), ...(comment.trim() ? { comment: comment.trim() } : {}) });
+      const local = (await readMeta<LocalRatings>('vrms_ai_ratings').catch(() => null)) ?? {};
+      const mine = { helpful, rating: rating || null, comment: comment.trim() || null, updatedAt: new Date().toISOString() };
+      await writeMeta('vrms_ai_ratings', { ...local, [diagnosisId]: mine }).catch(() => undefined);
       haptic.success();
       showToast('Thanks, that helps the next answer');
       done(() => navigation.goBack());
@@ -307,13 +314,14 @@ export function AiRatingFormScreen({ navigation, route }: RepairsScreenProps<'Ai
   };
 
   return (
-    <FormScreen title="Rate the AI" hint="Your rating and comment help the next answer." action={{ label: 'Send', onPress: () => void send(), disabled: busy || helpful === null }} onCancel={cancel} guard={guard}>
+    <FormScreen title="Your rating" hint="Your rating and comment help the next answer." action={{ label: 'Send', onPress: () => void send(), disabled: busy || helpful === null }} onCancel={cancel} guard={guard}>
       <FormLabel text="Was it right?" />
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Button label="Yes" icon={ThumbsUp} tone={helpful === true ? 'navy' : 'soft'} style={{ flex: 1 }} onPress={() => setHelpful(true)} />
         <Button label="No" icon={ThumbsDown} tone={helpful === false ? 'navy' : 'soft'} style={{ flex: 1 }} onPress={() => setHelpful(false)} />
       </View>
-      <View style={{ flexDirection: 'row', gap: 6 }} accessibilityLabel="Rating out of 5">
+      <FormLabel text="How useful was it? (optional)" />
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }} accessibilityLabel="Rating out of 5">
         {[1, 2, 3, 4, 5].map((value) => (
           <Pressable key={value} onPress={() => setRating(value)} style={styles.star} accessibilityRole="button" accessibilityLabel={`${value} of 5`}>
             <Text style={{ fontSize: 26, color: value <= rating ? ui.gold : ui.trackerIdle }}>★</Text>
@@ -321,7 +329,7 @@ export function AiRatingFormScreen({ navigation, route }: RepairsScreenProps<'Ai
         ))}
       </View>
       <FormLabel text="Comment (optional)" />
-      <FormText value={comment} onChange={setComment} max={500} autoFocus placeholder="What was right or missing?" accessibilityLabel="Comment" />
+      <FormText value={comment} onChange={setComment} max={500} placeholder="What was right or missing?" accessibilityLabel="Comment" />
       <FormError text={failure} />
     </FormScreen>
   );

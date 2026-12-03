@@ -1,4 +1,4 @@
-import type { OutboxRow, PhotoPayload, StepPayload, MovePayload } from '../sync/replayRules';
+import { STALE_STEPS_REASON, type ChecklistPayload, type MovePayload, type OutboxRow, type PhotoPayload, type StepPayload } from '../sync/replayRules';
 import type { TicketView } from '../types';
 
 const MOVES: Record<string, string> = { IN_PROGRESS: 'Start work', FOR_VERIFICATION: 'Send for verification' };
@@ -21,4 +21,19 @@ export function refusedTitle(row: Pick<OutboxRow, 'kind' | 'payload'>, ticket: P
   if (row.kind === 'ticket.photo') return (JSON.parse(row.payload) as PhotoPayload).group === 'BEFORE' ? 'Before photo' : 'After photo';
   if (row.kind === 'ticket.status') return MOVES[(JSON.parse(row.payload) as MovePayload).status] ?? 'Status change';
   return TITLES[row.kind] ?? 'Change';
+}
+
+/** The issue a queued or refused step edit belongs to (AC-22). */
+function editedIssue(row: Pick<OutboxRow, 'kind' | 'payload'>): string | null {
+  return row.kind === 'ticket.checklist' ? (JSON.parse(row.payload) as ChecklistPayload).issueId : null;
+}
+
+/** AC-22: this issue's step edits that are still on the phone. */
+export function waitingStepEdit<T extends Pick<OutboxRow, 'kind' | 'payload'>>(rows: T[], issueId: string): T | null {
+  return rows.find((row) => editedIssue(row) === issueId) ?? null;
+}
+
+/** AC-22: this issue's step edits refused because someone changed the steps first. */
+export function staleStepEdits<T extends Pick<OutboxRow, 'kind' | 'payload' | 'last_error'>>(rows: T[], issueId: string): T[] {
+  return rows.filter((row) => editedIssue(row) === issueId && Boolean(row.last_error?.includes(STALE_STEPS_REASON)));
 }

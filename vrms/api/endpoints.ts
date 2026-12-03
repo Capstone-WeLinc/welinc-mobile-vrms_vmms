@@ -1,5 +1,6 @@
 import { isAxiosError } from 'axios';
 
+import type { PickPerson } from '../logic/forms';
 import { permissionsChanged } from '../logic/permissions';
 import {
   dropKnowledgeEntry,
@@ -62,4 +63,32 @@ export async function fetchTransferQueue(ownerUserId: string): Promise<TransferQ
   const { data } = await vrmsApi.get<TransferQueue>('/vrms/transfer-requests');
   await saveTransferQueue(ownerUserId, data);
   return data;
+}
+
+/** AC-21: what the transfer form offers, kept on the phone so a request can be written offline. */
+export type TransferOptions = { reasons: { id: string; name: string }[]; people: PickPerson[]; savedAt: string };
+
+export async function fetchTransferOptions(): Promise<TransferOptions> {
+  const [reasons, people] = await Promise.all([
+    vrmsApi.get<TransferOptions['reasons']>('/vrms/lookups/transfer_reason').then((res) => res.data),
+    // The people are optional on the form: without them the last saved list stays
+    vrmsApi.get<PickPerson[]>('/vrms/mechanics/available').then((res) => res.data).catch(() => null),
+  ]);
+  const saved = people ? null : await readTransferOptions();
+  const options = { reasons, people: people ?? saved?.people ?? [], savedAt: new Date().toISOString() };
+  await writeMeta('vrms_transfer_options', options).catch(() => undefined);
+  return options;
+}
+
+export function readTransferOptions(): Promise<TransferOptions | null> {
+  return readMeta<TransferOptions>('vrms_transfer_options').catch(() => null);
+}
+
+const OPTIONS_FRESH_MS = 12 * 60 * 60 * 1000;
+
+/** After a My tickets refresh, so the form opens offline even if it was never opened before. */
+export async function prefetchTransferOptions(now: Date = new Date()): Promise<void> {
+  const saved = await readTransferOptions();
+  if (saved && now.getTime() - new Date(saved.savedAt).getTime() < OPTIONS_FRESH_MS) return;
+  await fetchTransferOptions();
 }
