@@ -58,7 +58,7 @@ import {
 import { useSearchHistory } from "./services/useSearchHistory";
 import { isValidPhoneNumber, normalizePhoneNumber } from "./services/phoneNumber";
 import { SyncService } from "./services/SyncService";
-import { setVrmsAuthHandlers } from "./vrms/api/client";
+import { setVrmsAuthHandlers, vrmsApi } from "./vrms/api/client";
 import {
   homeScreen,
   roleLine,
@@ -73,8 +73,17 @@ import {
 import { clearVrmsData } from "./vrms/repositories/ticketCache";
 import { clearOutbox, waitingCount } from "./vrms/repositories/outbox";
 import { useOutboxSync } from "./vrms/sync/useOutboxSync";
-import { FULL_SCREEN_ROUTES, VrmsSessionProvider, WorkingOnBar, useWorkingOn } from "./vrms/screens";
-import { useVrmsInbox } from "./vrms/hooks/useVrmsInbox";
+import {
+  FULL_SCREEN_ROUTES,
+  VrmsSessionProvider,
+  WorkingOnBar,
+  clearVrmsPreferences,
+  useVrmsInboxGrouped,
+  useVrmsPreferences,
+  useWorkingOn,
+  vrmsEventName,
+  vrmsNowTag,
+} from "./vrms/screens";
 import {
   configurePushPresentation,
   registerIfNewlyAllowed,
@@ -87,8 +96,6 @@ import type { RootTabParams } from "./navigation/types";
 import { ShellTabBar, TAB_LABELS } from "./navigation/ShellTabBar";
 import { TabTitle } from "./navigation/TabTitle";
 import { buildInboxRows, type VrmsInboxGroup } from "./services/inboxRows";
-import { useVrmsInboxGroupedStub, vrmsEventNameStub } from "./services/vrmsInboxStub";
-import { clearVrmsPreferencesStub, useVrmsPreferencesStub } from "./services/vrmsPreferencesStub";
 import { repairsSummary } from "./services/repairNotifications";
 import { RepairNotificationsScreen } from "./screens/RepairNotificationsScreen";
 
@@ -234,11 +241,9 @@ export default function App() {
   // AC-3: VMMS's inbox (a VMMS call) only loads for a VMMS person
   const inbox = useNotifications(holdsVmms ? user?.id : undefined);
   // VRMS spec 0035, AC-15: VRMS's inbox beside it, for a VRMS person
-  const vrmsInbox = useVrmsInbox(holdsVrms ? user?.id : undefined);
-  // Child 0002, task 8: the grouped VRMS inbox (a stand-in over the flat one until repairs ships it)
-  const vrmsGrouped = useVrmsInboxGroupedStub(vrmsInbox);
-  // Child 0002, task 9: Repairs notification settings (a stand-in until repairs ships the hook)
-  const vrmsPreferences = useVrmsPreferencesStub(Boolean(user) && holdsVrms);
+  // Child 0002, tasks 8 and 9: the VRMS inbox grouped by ticket, and Repairs notification settings
+  const vrmsGrouped = useVrmsInboxGrouped(user?.id, holdsVrms);
+  const vrmsPreferences = useVrmsPreferences(Boolean(user) && holdsVrms);
   const globalSearchHistory = useSearchHistory(user?.id, "global");
   const [notificationOrderId, setNotificationOrderId] = useState<string | null>(null);
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
@@ -393,7 +398,7 @@ export default function App() {
       // Prevent one account from seeing another account's cached data.
       await clearDatabase();
       await clearVrmsData();
-      clearVrmsPreferencesStub();
+      clearVrmsPreferences();
       if (!forced) await clearOutbox().catch(() => undefined);
     } finally {
       setUser(null);
@@ -462,7 +467,7 @@ export default function App() {
     onOpenTicket: (id) => openRepairsTicket(id),
     onVrmsPush: () => {
       setRepairsRefresh((n) => n + 1);
-      void vrmsInbox.refresh();
+      void vrmsGrouped.refresh();
     },
   });
   // AC-2 and AC-4: the navigator is keyed by the audiences, so a gained or lost system rebuilds
@@ -605,7 +610,7 @@ export default function App() {
     if (reload) reloadTab(screen);
     if (screen === "notifications") {
       if (holdsVmms) void inbox.refresh();
-      if (holdsVrms) void vrmsInbox.refresh();
+      if (holdsVrms) void vrmsGrouped.refresh();
     }
     if (screen === "profile") void refreshProfile();
   };
@@ -628,7 +633,13 @@ export default function App() {
   // AC-32: a VRMS row marks its ticket's items read and pushes the ticket onto the Inbox stack
   const openVrmsGroup = (group: VrmsInboxGroup) => {
     if (!group.ticket) {
-      if (!group.latest.isRead) void vrmsInbox.markRead(group.latest);
+      // A notice with no ticket: mark that one item read
+      if (!group.latest.isRead) {
+        void vrmsApi
+          .patch(`/vrms/notifications/inbox/${group.latest.id}/read`)
+          .then(() => vrmsGrouped.refresh())
+          .catch(() => undefined);
+      }
       return;
     }
     void vrmsGrouped.markTicketRead(group.ticket.id);
@@ -981,7 +992,7 @@ export default function App() {
           <NotificationsScreen
             key={reloadKeys.notifications}
             notifications={inbox.notifications}
-            loading={inbox.loading || vrmsInbox.loading}
+            loading={inbox.loading || vrmsGrouped.loading}
             error={inbox.error}
             onRefresh={async () => {
               if (holdsVmms) await inbox.refresh();
@@ -990,7 +1001,7 @@ export default function App() {
             accessRole={accessRole}
             onOpen={openNotification}
             unreadCount={inbox.unreadCount + vrmsGrouped.unreadGroups}
-            totalCount={inbox.totalCount + vrmsInbox.totalCount}
+            totalCount={inbox.totalCount + vrmsGrouped.groups.length}
             hasMore={inbox.hasMore}
             loadingMore={inbox.loadingMore || vrmsGrouped.loadingMore}
             onLoadMore={loadMoreNotifications}
@@ -1000,7 +1011,7 @@ export default function App() {
             showVmms={holdsVmms}
             vrms={
               holdsVrms
-                ? { inbox: vrmsGrouped, onOpen: openVrmsGroup, eventName: vrmsEventNameStub }
+                ? { inbox: vrmsGrouped, onOpen: openVrmsGroup, eventName: vrmsEventName, nowTag: vrmsNowTag }
                 : undefined
             }
           />
