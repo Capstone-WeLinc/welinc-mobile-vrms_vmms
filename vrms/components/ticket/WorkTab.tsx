@@ -1,6 +1,6 @@
 import { Check, ChevronRight, ListChecks, ShieldAlert, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { isOfflineError, vrmsErrorMessage } from '../../api/client';
 import { fetchKnowledgeEntry } from '../../api/endpoints';
@@ -11,7 +11,7 @@ import { readKnowledgeEntry } from '../../repositories/ticketCache';
 import type { KnowledgeEntryDetail, TicketDetail, TicketIssue, TicketView } from '../../types';
 import { haptic, showToast } from '../../ui/feedback';
 import { Button, Card, IconButton } from '../../ui/primitives';
-import { Sheet, type SheetHandle } from '../../ui/Sheet';
+import { Sheet, SheetInput, type SheetHandle } from '../../ui/Sheet';
 import { TOUCH, type, ui } from '../../ui/tokens';
 
 // VRMS spec 0035 child 0002, T2e Work (AC-14, AC-17, AC-24): the AI row first, then each issue
@@ -394,7 +394,7 @@ const AiSheet = ({ ref, diagnosis, onOpenTicket }: { ref: React.Ref<SheetHandle>
             </Pressable>
           ))}
         </View>
-        <TextInput value={comment} onChangeText={(text) => setComment(text.slice(0, 500))} placeholder="Anything to add? (optional)" style={styles.input} multiline />
+        <SheetInput value={comment} onChangeText={(text) => setComment(text.slice(0, 500))} placeholder="Anything to add? (optional)" style={styles.input} multiline />
         <Button label="Send rating" disabled={helpful === null} onPress={() => void send()} />
       </Block>
     </Sheet>

@@ -1,6 +1,6 @@
 import { Lightbulb } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { queueSuggestion, queueTransferRequest } from '../../actions';
 import { vrmsApi } from '../../api/client';
@@ -10,7 +10,7 @@ import { readMeta, writeMeta } from '../../repositories/ticketCache';
 import type { TicketDetail, TicketIssue, VrmsPermissions } from '../../types';
 import { haptic, showToast } from '../../ui/feedback';
 import { Button, Card } from '../../ui/primitives';
-import { Sheet, type SheetHandle } from '../../ui/Sheet';
+import { Sheet, SheetInput, type SheetHandle } from '../../ui/Sheet';
 import { TOUCH, type, ui } from '../../ui/tokens';
 import type { TicketExtras } from '../../screens/RepairTicketScreen';
 
@@ -154,7 +154,7 @@ function TransferSheet({ sheetRef, userId, ticket }: { sheetRef: React.RefObject
         </>
       ) : null}
       <Text style={styles.label}>NOTE (OPTIONAL)</Text>
-      <TextInput value={note} onChangeText={(text) => setNote(text.slice(0, NOTE_MAX))} multiline placeholder="Anything the chief should know" style={styles.input} />
+      <SheetInput value={note} onChangeText={(text) => setNote(text.slice(0, NOTE_MAX))} multiline placeholder="Anything the chief should know" style={styles.input} />
       <Button label="Ask for a transfer" tone="navy" disabled={!reasonId} onPress={() => void send()} />
     </Sheet>
   );
@@ -196,7 +196,7 @@ function SuggestSheet({
       onOpened={() => target && setBody(suggestionDraft(target.issue, target.reason, ticket?.lastRejection?.remarks ?? null))}
     >
       <Text style={type.cap}>{target?.issue.description}</Text>
-      <TextInput value={body} onChangeText={(text) => setBody(text.slice(0, SUGGESTION_MAX))} multiline style={[styles.input, { minHeight: 160 }]} accessibilityLabel="Your suggestion" />
+      <SheetInput value={body} onChangeText={(text) => setBody(text.slice(0, SUGGESTION_MAX))} multiline style={[styles.input, { minHeight: 160 }]} accessibilityLabel="Your suggestion" />
       <Text style={type.cap}>
         {length}/{SUGGESTION_MAX}
       </Text>

@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, ChevronLeft, Plus, Trash2 } from 'lucide-react-native';
 import { useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { queueChecklist } from '../actions';
@@ -69,9 +70,9 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
   };
 
   return (
-    <KeyboardAvoidingView style={[styles.page, { paddingTop: insets.top }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={[styles.page, { paddingTop: insets.top }]}>
       <TopBar onBack={() => navigation.goBack()} />
-      <ScrollView contentContainerStyle={styles.stack} keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView contentContainerStyle={styles.stack} keyboardShouldPersistTaps="handled" bottomOffset={96}>
         <Text style={styles.title}>Edit steps</Text>
         <Text style={type.cap}>{issue.description}</Text>
         {!editable ? <Text style={type.body}>Steps can&apos;t be changed on this ticket now.</Text> : null}
@@ -105,11 +106,11 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
         ) : null}
         {steps.length >= STEPS_MAX ? <Text style={type.cap}>{STEPS_MAX} steps is the most an issue can have.</Text> : null}
         {tried && steps.length === 0 ? <Text style={styles.error}>Keep at least one step</Text> : null}
-      </ScrollView>
+      </KeyboardAwareScrollView>
       {editable ? (
-        <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
+        <KeyboardStickyView offset={{ opened: insets.bottom }} style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
           <Button label={changes === 0 ? 'No changes' : `Save ${changes} ${changes === 1 ? 'change' : 'changes'}`} tone="navy" disabled={changes === 0} onPress={trySave} />
-        </View>
+        </KeyboardStickyView>
       ) : null}
       <Sheet ref={confirm} title="Save these changes?">
         <Text style={type.body}>
@@ -128,7 +129,7 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
           />
         </View>
       </Sheet>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 

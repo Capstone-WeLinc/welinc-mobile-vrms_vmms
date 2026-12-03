@@ -1,6 +1,7 @@
 import { Check, ChevronLeft, Minus, Plus } from 'lucide-react-native';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTicket } from '../hooks/useTicket';
@@ -69,9 +70,9 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
   };
 
   return (
-    <KeyboardAvoidingView style={[styles.page, { paddingTop: insets.top }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={[styles.page, { paddingTop: insets.top }]}>
       <Header onBack={() => navigation.goBack()} />
-      <ScrollView contentContainerStyle={styles.stack} keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScrollView contentContainerStyle={styles.stack} keyboardShouldPersistTaps="handled" bottomOffset={96}>
         <Text style={[type.big, { fontSize: 24, lineHeight: 28, color: ui.ink }]}>Send {ticket.vehiclePlate} for verification</Text>
         <Card style={styles.checks}>
           <CheckLine ok={progress.total === 0 || progress.ticked === progress.total} text={progress.total === 0 ? 'No steps on this ticket' : `${progress.ticked} of ${progress.total} steps ticked`} />
@@ -112,13 +113,13 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
             </Card>
           );
         })}
-      </ScrollView>
-      <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
+      </KeyboardAwareScrollView>
+      <KeyboardStickyView offset={{ opened: insets.bottom }} style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
         {blockedText(blocked) ? <Text style={styles.note}>{blockedText(blocked)}</Text> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <Button label={ticket.lastRejection ? 'Send for verification again' : 'Send for verification'} tone="navy" disabled={Boolean(blocked) || state.moving || !sendMove} onPress={() => void send()} />
-      </View>
-    </KeyboardAvoidingView>
+      </KeyboardStickyView>
+    </View>
   );
 }
 

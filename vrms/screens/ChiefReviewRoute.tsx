@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { vrmsApi } from '../api/client';
 import { failureParts } from '../api/decisions';
@@ -11,7 +11,7 @@ import { useVrmsSession } from '../session';
 import type { TicketDetail } from '../types';
 import { haptic, showToast } from '../ui/feedback';
 import { Button } from '../ui/primitives';
-import { Sheet, type SheetHandle } from '../ui/Sheet';
+import { Sheet, SheetInput, type SheetHandle } from '../ui/Sheet';
 import { TOUCH, type, ui } from '../ui/tokens';
 import { RepairTicketScreen } from './RepairTicketScreen';
 
@@ -104,7 +104,7 @@ function ReturnSheet({ sheetRef, ticket, reload, onDone }: SheetProps) {
       }}
     >
       <Text style={type.cap}>The mechanic sees your remarks on the ticket and fixes it.</Text>
-      <TextInput value={remarks} onChangeText={(text) => setRemarks(text.slice(0, 500))} multiline placeholder="What needs another look" style={styles.input} accessibilityLabel="Remarks" />
+      <SheetInput value={remarks} onChangeText={(text) => setRemarks(text.slice(0, 500))} multiline placeholder="What needs another look" style={styles.input} accessibilityLabel="Remarks" />
       {tried && error ? <Text style={styles.error}>{error}</Text> : null}
       {failure ? <Text style={styles.error}>{failure}</Text> : null}
       <Button label="Return" tone="navy" disabled={busy} onPress={() => void send()} />
@@ -181,7 +181,7 @@ function CloseSheet({ sheetRef, ticket, reload, onDone }: SheetProps) {
           </View>
           {form.outcome === 'BEYOND_REPAIR' ? (
             <>
-              <TextInput value={form.beyondRepairReason} onChangeText={(text) => set({ beyondRepairReason: text.slice(0, 500) })} multiline placeholder="Why it can’t be repaired" style={styles.input} accessibilityLabel="Why it can't be repaired" />
+              <SheetInput value={form.beyondRepairReason} onChangeText={(text) => set({ beyondRepairReason: text.slice(0, 500) })} multiline placeholder="Why it can’t be repaired" style={styles.input} accessibilityLabel="Why it can't be repaired" />
               {shown.beyondRepairReason ? <Text style={styles.error}>{shown.beyondRepairReason}</Text> : null}
               <Field label="Fixing it would cost (optional)" value={form.estimatedRepairCost} onChange={(text) => set({ estimatedRepairCost: text })} error={shown.estimatedRepairCost} prefix="₱" decimal />
             </>
@@ -210,7 +210,7 @@ function Field({ label, value, onChange, error, prefix, suffix, decimal = false 
       <Text style={styles.label}>{label.toUpperCase()}</Text>
       <View style={[styles.field, error && { borderColor: ui.lateFg }]}>
         {prefix ? <Text style={styles.affix}>{prefix}</Text> : null}
-        <TextInput value={value} onChangeText={onChange} keyboardType={decimal ? 'decimal-pad' : 'number-pad'} style={styles.fieldInput} accessibilityLabel={label} />
+        <SheetInput value={value} onChangeText={onChange} keyboardType={decimal ? 'decimal-pad' : 'number-pad'} style={styles.fieldInput} accessibilityLabel={label} />
         {suffix ? <Text style={styles.affix}>{suffix}</Text> : null}
       </View>
       {error ? <Text style={styles.error}>{error}</Text> : null}

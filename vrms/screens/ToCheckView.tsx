@@ -1,7 +1,7 @@
 import { useFocusEffect } from '@react-navigation/native';
 import { ClipboardCheck, ImageIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { vrmsApi } from '../api/client';
 import { approveTransfer, failureParts, fetchRoster, rejectTransfer } from '../api/decisions';
@@ -16,7 +16,7 @@ import { useVrmsSession } from '../session';
 import type { TicketDetail, TransferQueue, TransferQueueItem } from '../types';
 import { haptic, showToast } from '../ui/feedback';
 import { Button, Card, Divider, EmptyState, ErrorLine, Plate, Row, SectionHead, SkeletonRows } from '../ui/primitives';
-import { Sheet, type SheetHandle } from '../ui/Sheet';
+import { Sheet, SheetInput, type SheetHandle } from '../ui/Sheet';
 import { TOUCH, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, Q1 (AC-25, AC-29, AC-30): the chief's To check list. Verify rows
@@ -269,7 +269,7 @@ function RejectSheet({ sheetRef, plate, onReject }: { sheetRef: React.RefObject<
       }}
     >
       <Text style={type.cap}>The mechanic keeps the ticket and reads your reason.</Text>
-      <TextInput value={reason} onChangeText={(text) => setReason(text.slice(0, 500))} multiline placeholder="Say why" style={styles.input} accessibilityLabel="Reason" />
+      <SheetInput value={reason} onChangeText={(text) => setReason(text.slice(0, 500))} multiline placeholder="Say why" style={styles.input} accessibilityLabel="Reason" />
       {tried && error ? <Text style={styles.error}>{error}</Text> : null}
       <Button
         label="Turn down"
