@@ -1,5 +1,5 @@
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Animated,
   AppState,
@@ -72,7 +72,7 @@ import {
 import { clearVrmsData } from "./vrms/repositories/ticketCache";
 import { clearOutbox, waitingCount } from "./vrms/repositories/outbox";
 import { useOutboxSync } from "./vrms/sync/useOutboxSync";
-import { RepairsScreen } from "./vrms/screens/RepairsScreen";
+import { FULL_SCREEN_ROUTES, VrmsSessionProvider, WorkingOnBar, useWorkingOn } from "./vrms/screens";
 import { useVrmsInbox } from "./vrms/hooks/useVrmsInbox";
 import { mergeInbox, vrmsTicketTarget, type VrmsInboxItem } from "./vrms/logic/inboxMerge";
 import { NotificationSettingsCard } from "./vrms/screens/NotificationSettingsCard";
@@ -84,7 +84,7 @@ import {
 } from "./vrms/push/pushDevice";
 import { usePushRouting } from "./vrms/push/usePushRouting";
 import { RootTabs, ShellRenderProvider } from "./navigation/RootTabs";
-import type { MyTicketsParams, RootTabParams } from "./navigation/types";
+import type { RootTabParams } from "./navigation/types";
 import { ShellTabBar, TAB_LABELS } from "./navigation/ShellTabBar";
 import { TabTitle } from "./navigation/TabTitle";
 
@@ -94,9 +94,6 @@ configurePushPresentation();
 const authService = new AuthService(API_BASE_URL);
 // VRMS spec 0035 child 0002, AC-2: push and inbox routing reach the navigator through this ref
 const navigationRef = createNavigationContainerRef<RootTabParams>();
-let ticketOpens = 0;
-/** A new nonce for each ticket opened from a push or the inbox, so the same ticket opens again. */
-const nextTicketOpen = () => ++ticketOpens;
 const NO_RELOADS: Record<ScreenKey, number> = { dashboard: 0, "work-orders": 0, repairs: 0, notifications: 0, profile: 0 };
 
 function NavbarRefreshLine({ visible }: { visible: boolean }) {
@@ -135,6 +132,26 @@ const syncService = new SyncService({
   getAccessToken: () => authService.getAccessToken(),
   onUnauthorized: () => authService.clearSession(),
 });
+
+/** Repairs' session (user, refresh signal, offline, permission keys) only for VRMS holders. */
+function VrmsSessionGate({
+  userId,
+  enabled,
+  refreshSignal,
+  children,
+}: {
+  userId: string;
+  enabled: boolean;
+  refreshSignal: number;
+  children: ReactNode;
+}) {
+  if (!enabled) return <>{children}</>;
+  return (
+    <VrmsSessionProvider userId={userId} refreshSignal={refreshSignal}>
+      {children}
+    </VrmsSessionProvider>
+  );
+}
 
 function FieldLabel({ children, required = false }: { children: string; required?: boolean }) {
   return (
@@ -430,6 +447,8 @@ export default function App() {
   // AC-21: a tap on a VRMS push opens its ticket; one that arrives while open refreshes the list
   // Child 0002, AC-2: by name, on the Repairs stack; a tap before the navigator is ready waits for it
   const [repairsRefresh, setRepairsRefresh] = useState(0);
+  // AC-10: the working on bar, above the tab bar on every tab
+  const workingOn = useWorkingOn(userId && holdsVrms ? userId : null);
   usePushRouting(Boolean(userId) && holdsVrms, {
     onOpenTicket: (id) => openRepairsTicket(id),
     onVrmsPush: () => {
@@ -558,7 +577,7 @@ export default function App() {
       return;
     }
     pendingTicket.current = null;
-    navigationRef.navigate("repairs", { screen: "MyTickets", params: { ticketId, nonce: nextTicketOpen() } });
+    navigationRef.navigate("repairs", { screen: "Ticket", params: { ticketId, from: "Repairs" } });
   };
   const openPendingTicket = () => {
     if (pendingTicket.current) openRepairsTicket(pendingTicket.current);
@@ -597,11 +616,13 @@ export default function App() {
     setSearchError(null);
   };
 
-  // AC-16: a VRMS item is marked read; a ticket item opens that ticket in the Repairs tab
+  // AC-32: a VRMS item is marked read; a ticket item pushes the ticket onto the Inbox stack
   const openVrmsNotification = (item: VrmsInboxItem) => {
     void vrmsInbox.markRead(item);
     const ticketId = vrmsTicketTarget(item);
-    if (ticketId) openRepairsTicket(ticketId);
+    if (ticketId && navigationRef.isReady()) {
+      navigationRef.navigate("notifications", { screen: "Ticket", params: { ticketId, from: "Inbox" } });
+    }
   };
 
   // AC-15: the next page comes from the system whose older items the list is waiting for
@@ -896,7 +917,7 @@ export default function App() {
     );
 
     // Child 0002, AC-2: each tab's root screen draws this, inside its native stack
-    const renderScreen = (key: ScreenKey, repairsParams?: MyTicketsParams) => (
+    const renderScreen = (key: Exclude<ScreenKey, "repairs">) => (
       <View style={styles.tabScreen}>
         {/* AC-1 and AC-3: a big title per tab; VMMS's search sits in its two tabs' title rows */}
         <TabTitle
@@ -924,14 +945,6 @@ export default function App() {
             initialDashboardFilter={dashboardWorkOrderFilter}
             onSelectedOrderChange={setSelectedWorkOrderId}
             syncService={syncService}
-            onLoadingChange={loadingFor(key)}
-          />
-        ) : key === "repairs" ? (
-          <RepairsScreen
-            key={`${reloadKeys.repairs}-${repairsParams?.nonce ?? 0}`}
-            userId={user.id}
-            initialTicketId={repairsParams?.ticketId ?? null}
-            refreshSignal={repairsRefresh}
             onLoadingChange={loadingFor(key)}
           />
         ) : key === "notifications" ? (
@@ -1240,15 +1253,27 @@ export default function App() {
         if (nested?.key && (nested.index ?? 0) > 0) {
           navigation.dispatch({ ...StackActions.popToTop(), target: nested.key });
         }
-        if (key === "repairs") navigation.navigate("repairs", { screen: "MyTickets", params: {} });
         navigateTo(key, true);
       };
+      // AC-10 and AC-13: full screen flows (the ticket, Send, Edit steps, …) hide both bars
+      const focused = state.routes[state.index].state;
+      const leaf = focused?.routes[focused.index ?? 0]?.name;
+      const fullScreen = (FULL_SCREEN_ROUTES as string[]).includes(leaf ?? "");
       return (
         <ShellTabBar
           tabs={visibleScreens(audienceState.audiences)}
           current={shownScreen}
           onPress={pressTab}
           inboxBadge={inbox.unreadCount + vrmsInbox.unreadCount}
+          hidden={fullScreen}
+          above={
+            holdsVrms ? (
+              <WorkingOnBar
+                working={workingOn}
+                onContinue={(ticketId) => navigation.navigate("repairs", { screen: "Ticket", params: { ticketId, from: "Repairs" } })}
+              />
+            ) : null
+          }
         />
       );
     };
@@ -1265,6 +1290,7 @@ export default function App() {
     return (
       <View style={styles.shell}>
         <ShellRenderProvider value={{ screen: renderScreen }}>
+          <VrmsSessionGate userId={user.id} enabled={holdsVrms} refreshSignal={repairsRefresh}>
           <NavigationContainer
             ref={navigationRef}
             onReady={() => {
@@ -1280,6 +1306,7 @@ export default function App() {
               tabBar={renderShellBar}
             />
           </NavigationContainer>
+          </VrmsSessionGate>
         </ShellRenderProvider>
 
         {shellOverlays}

@@ -1,18 +1,18 @@
 import type { NavigatorScreenParams } from "@react-navigation/native";
 
 import type { ScreenKey } from "../vrms/logic/audiences";
+import type { RepairsStackParamList } from "../vrms/navigation";
 
-// VRMS spec 0035 child 0002, AC-2: one tab per ScreenKey, each a native stack.
-// Repairs' own screens (MyTickets, Ticket, Review, …) come from vrms/navigation.ts once they
-// exist; until then MyTickets mounts today's RepairsScreen and opens a ticket from its params.
+// VRMS spec 0035 child 0002, AC-2: one tab per ScreenKey, each a native stack. Repairs' screens
+// and params come from vrms/navigation.ts; the ticket and the flows it opens are also in the
+// Inbox and Dashboard stacks, so back returns where you came from.
 
-/** Opens a ticket on the Repairs root; `nonce` makes a second open of the same ticket count. */
-export type MyTicketsParams = { ticketId?: string; nonce?: number } | undefined;
-
-export type RepairsStackParams = { MyTickets: MyTicketsParams };
-export type DashboardStackParams = { DashboardHome: undefined };
+export type RepairsStackParams = RepairsStackParamList;
+/** Repairs' screens other than its home, pushed onto another tab's stack. */
+export type TicketFlowParams = Omit<RepairsStackParamList, "MyTickets">;
+export type DashboardStackParams = { DashboardHome: undefined } & TicketFlowParams;
 export type WorkOrdersStackParams = { WorkOrdersHome: undefined };
-export type InboxStackParams = { InboxHome: undefined };
+export type InboxStackParams = { InboxHome: undefined } & TicketFlowParams;
 export type ProfileStackParams = { ProfileHome: undefined };
 
 export type RootTabParams = {

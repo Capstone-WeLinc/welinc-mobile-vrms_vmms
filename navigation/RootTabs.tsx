@@ -1,12 +1,12 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { createBottomTabNavigator, type BottomTabBarProps } from "@react-navigation/bottom-tabs";
-import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
 import type { ScreenKey } from "../vrms/logic/audiences";
+import { repairsScreens } from "../vrms/screens";
 import type {
   DashboardStackParams,
   InboxStackParams,
-  MyTicketsParams,
   ProfileStackParams,
   RepairsStackParams,
   RootTabParams,
@@ -18,8 +18,8 @@ import type {
 // show what they showed before the navigator (PR 2a changes structure, not looks).
 
 export type ShellRender = {
-  /** The content of a tab's root screen; Repairs also gets the ticket to open. */
-  screen: (key: ScreenKey, repairs?: MyTicketsParams) => ReactNode;
+  /** The content of a shell tab's root screen (Repairs draws its own). */
+  screen: (key: Exclude<ScreenKey, "repairs">) => ReactNode;
 };
 
 const ShellContext = createContext<ShellRender | null>(null);
@@ -46,9 +46,12 @@ function DashboardHome() {
 function WorkOrdersHome() {
   return <>{useShellRender().screen("work-orders")}</>;
 }
-function MyTickets({ route }: NativeStackScreenProps<RepairsStackParams, "MyTickets">) {
-  return <>{useShellRender().screen("repairs", route.params)}</>;
-}
+
+// The ticket and the screens it opens, registered by name (vrms/screens/index.ts)
+const flowScreens = Object.entries(repairsScreens).filter(([name, component]) => name !== "MyTickets" && component) as [
+  keyof RepairsStackParams,
+  NonNullable<(typeof repairsScreens)[keyof RepairsStackParams]>,
+][];
 function InboxHome() {
   return <>{useShellRender().screen("notifications")}</>;
 }
@@ -60,6 +63,9 @@ function DashboardTab() {
   return (
     <DashboardStack.Navigator screenOptions={stackOptions}>
       <DashboardStack.Screen name="DashboardHome" component={DashboardHome} />
+      {flowScreens.map(([name, component]) => (
+        <DashboardStack.Screen key={name} name={name as Exclude<keyof RepairsStackParams, "MyTickets">} component={component} />
+      ))}
     </DashboardStack.Navigator>
   );
 }
@@ -73,7 +79,10 @@ function WorkOrdersTab() {
 function RepairsTab() {
   return (
     <RepairsStack.Navigator screenOptions={stackOptions}>
-      <RepairsStack.Screen name="MyTickets" component={MyTickets} />
+      {repairsScreens.MyTickets ? <RepairsStack.Screen name="MyTickets" component={repairsScreens.MyTickets} /> : null}
+      {flowScreens.map(([name, component]) => (
+        <RepairsStack.Screen key={name} name={name} component={component} />
+      ))}
     </RepairsStack.Navigator>
   );
 }
@@ -81,6 +90,9 @@ function InboxTab() {
   return (
     <InboxStack.Navigator screenOptions={stackOptions}>
       <InboxStack.Screen name="InboxHome" component={InboxHome} />
+      {flowScreens.map(([name, component]) => (
+        <InboxStack.Screen key={name} name={name as Exclude<keyof RepairsStackParams, "MyTickets">} component={component} />
+      ))}
     </InboxStack.Navigator>
   );
 }
