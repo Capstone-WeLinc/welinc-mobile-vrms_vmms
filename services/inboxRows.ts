@@ -124,3 +124,37 @@ export function undoMarkAllLocally(groups: VrmsInboxGroup[], ids: readonly strin
     return back ? { ...group, latest, items, unreadCount: group.unreadCount + back } : group;
   });
 }
+
+/**
+ * The contract the Inbox screen builds on: repairs implements it in vrms/** (option A) as
+ * `useVrmsInboxGrouped(userId, enabled)`, exported from vrms/screens/index.ts.
+ */
+export type VrmsGroupedInbox = {
+  /** Loaded pages of `view=grouped&filter=all`, newest first; offline, the cached first page. */
+  groups: VrmsInboxGroup[];
+  hasMore: boolean;
+  loading: boolean;
+  loadingMore: boolean;
+  /** This system's failure only (the screen shows it with Retry and keeps VMMS's rows). */
+  error: string | null;
+  /** True when `groups` came from the offline copy (`vrms_inbox_page`). */
+  fromCache: boolean;
+  /** `counts.unreadGroups`, for the tab badge (AC-1). */
+  unreadGroups: number;
+  refresh: () => Promise<void>;
+  loadMore: () => Promise<void>;
+  /** `PATCH /vrms/notifications/inbox/tickets/:ticketId/read`; optimistic, kept in New until refresh. */
+  markTicketRead: (ticketId: string) => Promise<void>;
+  /** Read all; resolves to the ids it took (unreadVrmsItemIds of the loaded pages). Online only. */
+  markAllRead: () => Promise<string[]>;
+  /** `PATCH /vrms/notifications/inbox/:id/unread` for each id. */
+  undo: (ids: readonly string[]) => Promise<void>;
+  /** The rest of a group past its newest 5 (`view=flat&ticketId=`), for the fold out. */
+  loadGroupItems: (ticketId: string) => Promise<VrmsGroupItem[]>;
+};
+
+/** Short event name for a VRMS `type` (the 17 values), e.g. `ticket.sent_back` → "Sent back". */
+export type VrmsEventName = (type: string) => string;
+
+/** "What is true now" from the ticket cache when the ticket moved on, e.g. "Closed"; else null. */
+export type VrmsNowTag = (ticketId: string, latest: VrmsGroupItem) => string | null;
