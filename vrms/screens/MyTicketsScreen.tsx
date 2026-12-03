@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { CheckCircle2, ChevronRight, Clock, Inbox as InboxIcon, RotateCcw, Search, Wrench } from 'lucide-react-native';
+import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Inbox as InboxIcon, RotateCcw, Search, Wrench } from 'lucide-react-native';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -112,8 +112,12 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
       >
         {counts.notApplied > 0 ? (
           <Pressable style={styles.notApplied} accessibilityRole="button" onPress={() => counts.firstNotAppliedTicket && open({ id: counts.firstNotAppliedTicket })}>
+            <AlertTriangle size={18} color={ui.lateFg} strokeWidth={2.2} />
             <Text style={styles.notAppliedText}>
-              {counts.notApplied} {counts.notApplied === 1 ? 'change' : 'changes'} not applied
+              <Text style={{ fontWeight: '700' }}>
+                {counts.notApplied} {counts.notApplied === 1 ? 'change' : 'changes'} not applied.
+              </Text>{' '}
+              Open the job to see why.
             </Text>
             <ChevronRight size={18} color={ui.lateFg} />
           </Pressable>
@@ -187,6 +191,7 @@ function TicketSection({ title, tickets, open }: { title: string; tickets: Ticke
 
 function TicketRow({ ticket, onPress }: { ticket: TicketView; onPress: () => void }) {
   const progress = stepProgress(ticket);
+  const next = ticket.status === 'IN_PROGRESS' ? progress.next : null;
   const onHold = ticket.status === 'ON_HOLD';
   return (
     <Row label={`${ticket.vehiclePlate}, ${ticket.issueDescription}`} onPress={onPress}>
@@ -198,9 +203,14 @@ function TicketRow({ ticket, onPress }: { ticket: TicketView; onPress: () => voi
           {onHold ? <Text style={styles.onHold}>On hold</Text> : null}
           {ticket.pendingCount ? <Text style={styles.pending}>Waiting to send</Text> : null}
         </View>
-        <Text style={styles.issue} numberOfLines={2}>
+        <Text style={styles.issue} numberOfLines={next ? 1 : 2}>
           {ticket.issueDescription}
         </Text>
+        {next ? (
+          <Text style={styles.nextStep} numberOfLines={1}>
+            Next: {next}
+          </Text>
+        ) : null}
       </View>
       <DueTag pill={duePill(ticket)} />
     </Row>
@@ -233,7 +243,8 @@ function SentBackRow({ ticket, detail, onPress }: { ticket: TicketView; detail: 
   );
 }
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+/** "Mon 14:20" */
+const time = (iso: string) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
 
 function Waiting({
   cards,
@@ -271,7 +282,7 @@ function Waiting({
             <Plate plate={card.ticket.vehiclePlate} />
             <Text style={[type.cap, { marginLeft: 'auto' }]}>{card.kind === 'verification' ? 'With the chief' : 'Transfer asked'}</Text>
           </View>
-          <Text style={styles.waitTitle}>{card.kind === 'verification' ? 'Waiting for verification' : card.ticket.issueDescription}</Text>
+          <Text style={styles.waitTitle}>{card.ticket.issueDescription}</Text>
           {card.kind === 'verification' ? (
             <Tracker
               steps={['Sent', 'Chief verifies', 'Closed']}
@@ -284,7 +295,7 @@ function Waiting({
               <View style={styles.reason}>
                 <Text style={[type.cap, { fontWeight: '600' }]}>Your reason</Text>
                 <Text style={type.body}>{card.request.reason.name}</Text>
-                {card.request.note ? <Text style={styles.issue}>{card.request.note}</Text> : null}
+                {card.request.note ? <Text style={styles.issue} numberOfLines={2}>{card.request.note}</Text> : null}
               </View>
             </>
           )}
@@ -304,11 +315,11 @@ function Waiting({
           </View>
         </Card>
       ))}
-      <Sheet ref={confirm} title="Withdraw your transfer request?">
-        <Text style={styles.issue}>You stay on this job. You can ask again later.</Text>
+      <Sheet ref={confirm} title="Withdraw your request?">
+        <Text style={styles.issue}>You keep {withdrawing?.ticket.vehiclePlate}. The chief won’t see the request.</Text>
         <View style={styles.cardActions}>
-          <Button label="Keep it" tone="soft" style={{ flex: 1 }} onPress={() => confirm.current?.close()} />
-          <Button label="Withdraw" tone="danger" style={{ flex: 1 }} onPress={() => void withdraw()} />
+          <Button label="Keep it" tone="line" style={{ width: 112 }} onPress={() => confirm.current?.close()} />
+          <Button label="Withdraw" style={{ flex: 1 }} onPress={() => void withdraw()} />
         </View>
       </Sheet>
     </View>
@@ -341,7 +352,7 @@ function Done({ list, open }: { list: Home['done']; open: (ticket: TicketView) =
                     </View>
                   </View>
                   {ticket.closedAt ? (
-                    <Text style={styles.date}>{new Date(ticket.closedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</Text>
+                    <Text style={styles.date}>{new Date(ticket.closedAt).toLocaleDateString('en-GB', group.title === 'This week' ? { weekday: 'short' } : { day: 'numeric', month: 'short' })}</Text>
                   ) : null}
                 </Row>
               </View>
@@ -365,12 +376,13 @@ const styles = StyleSheet.create({
   rowMiddle: { flex: 1, minWidth: 0 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   issue: { fontSize: 14, color: ui.body, marginTop: 2 },
+  nextStep: { fontSize: 13, fontWeight: '600', color: ui.navy, marginTop: 2 },
   remark: { fontSize: 14, color: ui.soonFg, marginTop: 4 },
   times: { fontSize: 12, color: ui.soonFg, marginTop: 2, fontWeight: '600' },
   onHold: { fontSize: 12, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   pending: { fontSize: 12, color: ui.mutedStrong },
-  notApplied: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: 16, marginTop: 8, minHeight: 48, paddingHorizontal: 14, borderRadius: 14, backgroundColor: ui.lateBg },
-  notAppliedText: { color: ui.lateFg, fontWeight: '600', fontSize: 14 },
+  notApplied: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginTop: 10, minHeight: 48, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, borderWidth: 1, borderColor: '#f1c4bf', backgroundColor: '#fef3f2' },
+  notAppliedText: { flex: 1, color: '#7a1a12', fontSize: 14 },
   cards: { paddingHorizontal: 16, paddingTop: 12, gap: 12 },
   waitCard: { padding: 16 },
   waitTitle: { fontSize: 15, color: ui.ink, marginTop: 2 },

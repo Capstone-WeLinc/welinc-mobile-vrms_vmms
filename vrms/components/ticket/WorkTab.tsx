@@ -1,6 +1,6 @@
-import { Check, ChevronRight, ListChecks, ShieldAlert, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react-native';
+import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, ChevronUp, History, Lightbulb, ListChecks, Lock, ShieldAlert, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { isOfflineError, vrmsErrorMessage } from '../../api/client';
 import { fetchKnowledgeEntry } from '../../api/endpoints';
@@ -10,7 +10,8 @@ import { changedStepsLine, type StepsMode } from '../../logic/ticketRules';
 import { readKnowledgeEntry } from '../../repositories/ticketCache';
 import type { KnowledgeEntryDetail, TicketDetail, TicketIssue, TicketView } from '../../types';
 import { haptic, showToast } from '../../ui/feedback';
-import { Button, Card, IconButton } from '../../ui/primitives';
+import { Button, Card, EmptyState, IconButton, SkeletonRows } from '../../ui/primitives';
+import { FixedBox } from './pieces';
 import { Sheet, type SheetHandle } from '../../ui/Sheet';
 import { TOUCH, type, ui } from '../../ui/tokens';
 
@@ -40,7 +41,12 @@ export function WorkTab(props: Props) {
   return (
     <View style={styles.stack}>
       {props.showAi ? <AiRow ticketId={ticket.id} offline={props.offline} onOpenTicket={props.onOpenTicket} onRateComment={props.onRateComment} /> : null}
-      {mode === 'dimmed' ? <Text style={styles.hint}>Start work to tick steps</Text> : null}
+      {mode === 'dimmed' ? (
+        <View style={styles.hint}>
+          <Lock size={15} color={ui.inkSoft} strokeWidth={2.2} />
+          <Text style={styles.hintText}>Start work to tick steps</Text>
+        </View>
+      ) : null}
       {ticket.issues.map((issue) => (
         <IssueCard key={issue.id} issue={issue} {...props} />
       ))}
@@ -58,15 +64,15 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
     <Card style={styles.issue}>
       <View style={styles.issueHead}>
         <Text style={styles.issueTitle}>{issue.description}</Text>
-        <Text style={styles.count}>
+        <Text style={[styles.count, progress.total > 0 && progress.ticked === progress.total && { color: ui.ok }]}>
           {progress.ticked}/{progress.total}
         </Text>
         {canEdit ? <IconButton icon={ListChecks} label={`Edit steps for ${issue.description}`} onPress={() => onEditSteps(issue.id)} /> : null}
       </View>
       {safety ? (
         <View style={styles.safety} accessibilityRole="alert">
-          <ShieldAlert size={18} color="#7a2e0e" />
-          <Text style={styles.safetyText}>
+          <AlertTriangle size={16} color={ui.soonFg} strokeWidth={2.2} />
+          <Text style={styles.safetyText} numberOfLines={2}>
             <Text style={{ fontWeight: '700' }}>Safety · </Text>
             {safety}
           </Text>
@@ -75,6 +81,7 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
       {steps.map((step) => {
         const done = Boolean(step.checkedAt);
         const tickable = mode === 'tick';
+        const isNext = step.id === nextId && tickable;
         const tag = step.origin === 'ADDED' ? 'Added' : step.editedAt ? 'Edited' : null;
         return (
           <Pressable
@@ -87,29 +94,35 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
             accessibilityRole="checkbox"
             accessibilityState={{ checked: done, disabled: !tickable }}
             accessibilityLabel={step.text}
-            style={({ pressed }) => [styles.step, pressed && { backgroundColor: ui.softPress }, mode === 'dimmed' && { opacity: 0.55 }]}
+            style={({ pressed }) => [styles.step, pressed && { backgroundColor: ui.softPress }]}
           >
-            <View style={[styles.box, done && styles.boxOn]}>{done ? <Check size={16} color="#ffffff" strokeWidth={3} /> : null}</View>
-            <Text style={[styles.stepText, done && { color: ui.muted }]}>
-              {step.text}
-              {step.id === nextId && mode === 'tick' ? <Text style={styles.next}>  Next</Text> : null}
-              {tag ? <Text style={styles.tag}>  {tag}</Text> : null}
-            </Text>
+            <View style={[styles.box, mode === 'dimmed' && styles.boxLocked, done && styles.boxOn]}>{done ? <Check size={16} color="#ffffff" strokeWidth={3} /> : null}</View>
+            <View style={{ flex: 1, paddingTop: 2 }}>
+              <Text style={[styles.stepText, done && { color: ui.muted }, isNext && { fontWeight: '600' }]}>{step.text}</Text>
+              {isNext || tag ? (
+                <View style={styles.pills}>
+                  {isNext ? <Text style={styles.next}>NEXT</Text> : null}
+                  {tag ? <Text style={styles.tag}>{tag}</Text> : null}
+                </View>
+              ) : null}
+            </View>
           </Pressable>
         );
       })}
       {issue.resolutionNote || issue.hoursSpent ? (
         <View style={styles.fixed}>
-          <Text style={[type.cap, { fontWeight: '600' }]}>What fixed it</Text>
-          <Text style={type.body}>{issue.resolutionNote ?? 'Followed the known fix'}</Text>
-          {issue.hoursSpent ? <Text style={type.cap}>{hoursText(issue.hoursSpent)} of work</Text> : null}
+          <FixedBox label={`${issue.resolutionNote ? 'What fixed it' : 'Followed the known fix'}${issue.hoursSpent ? ` · ${hoursText(issue.hoursSpent)}` : ''}`} text={issue.resolutionNote} />
         </View>
       ) : null}
       {issue.knowledgeEntry ? (
         <Pressable style={styles.fixRow} onPress={() => fixSheet.current?.open()} accessibilityRole="button">
-          <Text style={styles.fixText} numberOfLines={1}>
-            <Text style={{ fontWeight: '700' }}>Known fix</Text> · {issue.knowledgeEntry.name ?? 'Open the known fix'}
-          </Text>
+          <BookOpen size={17} color={ui.navy} strokeWidth={2} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.fixLabel}>Known fix</Text>
+            <Text style={styles.fixText} numberOfLines={1}>
+              {issue.knowledgeEntry.name ?? 'Open the known fix'}
+            </Text>
+          </View>
           <ChevronRight size={18} color={ui.faint} />
         </Pressable>
       ) : null}
@@ -171,61 +184,98 @@ const KnowledgeSheet = ({
   }, [entryId, offline, userId]);
 
   const changed = changedStepsLine(issue);
+  const repeat = entry?.repeatVehicles.find((row) => row.plate === plate);
+  const added = issue.steps.filter((step) => step.origin === 'ADDED');
+  const Chevron = folded ? ChevronDown : ChevronUp;
   return (
-    <Sheet ref={ref} snap="80%" title={entry?.name ?? issue.knowledgeEntry?.name ?? 'Known fix'} onClosed={() => setFolded(true)}>
+    <Sheet ref={ref} snap="80%" onClosed={() => setFolded(true)}>
       <LoadOnOpen load={load} />
-      {gone ? <Text style={type.body}>This known fix isn&apos;t available</Text> : null}
-      {savedAt && offline ? <Text style={type.cap}>Saved on this phone · {new Date(savedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</Text> : null}
-      {entry?.safetyNotes ? (
-        <View style={styles.safety}>
-          <ShieldAlert size={18} color="#7a2e0e" />
-          <Text style={styles.safetyText}>
-            <Text style={{ fontWeight: '700' }}>Safety · </Text>
-            {entry.safetyNotes}
-          </Text>
-        </View>
-      ) : null}
-      {entry && entry.parts.length > 0 ? (
-        <Block title="Have ready">
-          {entry.parts.map((part) => (
-            <Text key={part.position} style={type.body}>
-              • {part.name}
-            </Text>
-          ))}
-        </Block>
-      ) : null}
-      {entry ? (
-        <Text style={type.cap}>
-          {entry.stats.typicalHours != null ? `Usually ${hoursText(entry.stats.typicalHours)} · ` : ''}Seen {entry.stats.seenCount} {entry.stats.seenCount === 1 ? 'time' : 'times'}
+      <View>
+        <Text style={styles.kfCap}>Known fix{issue.categoryName ? ` · ${issue.categoryName}` : ''}</Text>
+        <Text style={styles.kfName} accessibilityRole="header">
+          {entry?.name ?? issue.knowledgeEntry?.name ?? 'Known fix'}
         </Text>
-      ) : null}
-      {entry?.symptoms ? (
-        <Block title="What it looks like">
-          <Text style={type.body}>{entry.symptoms}</Text>
-        </Block>
-      ) : null}
-      {entry?.repeatVehicles.find((row) => row.plate === plate) ? (
-        <Block title="Came back on this truck">
-          <Text style={type.body}>
-            This fix was needed {entry.repeatVehicles.find((row) => row.plate === plate)!.count} times on {plate}.
+        {entry && !gone ? (
+          <Text style={type.cap}>
+            {entry.stats.typicalHours != null ? `About ${hoursText(entry.stats.typicalHours)} of work · ` : ''}Seen {entry.stats.seenCount} {entry.stats.seenCount === 1 ? 'time' : 'times'}
           </Text>
-        </Block>
-      ) : null}
-      {entry ? (
-        <Block title={`The fix's steps${changed ? ` · ${changed}` : ''}`}>
-          {(folded ? entry.steps.slice(0, 3) : entry.steps).map((step) => (
-            <Text key={step.position} style={type.body}>
-              {step.position}. {step.text}
-            </Text>
-          ))}
-          {entry.steps.length > 3 ? (
-            <Pressable onPress={() => setFolded(!folded)} style={{ minHeight: TOUCH, justifyContent: 'center' }} accessibilityRole="button">
-              <Text style={styles.link}>{folded ? `Show all ${entry.steps.length} steps` : 'Show fewer'}</Text>
-            </Pressable>
+        ) : null}
+      </View>
+      {savedAt && offline ? <Text style={type.cap}>Saved on this phone · {new Date(savedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</Text> : null}
+      {gone ? <EmptyState icon={BookOpen} title="This known fix isn’t available" body="An admin turned it off or removed it. Your steps stay as they are." /> : null}
+      {!entry && !gone ? offline ? <Text style={type.row}>This known fix needs a connection the first time.</Text> : <SkeletonRows count={3} /> : null}
+      {entry && !gone ? (
+        <>
+          {entry.safetyNotes ? (
+            <View style={[styles.callout, { backgroundColor: ui.soonBg }]}>
+              <AlertTriangle size={18} color={ui.soonFg} strokeWidth={2.2} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.calloutTitle, { color: '#4a3000' }]}>Safety</Text>
+                <Text style={[styles.calloutText, { color: '#4a3000' }]}>{entry.safetyNotes}</Text>
+              </View>
+            </View>
           ) : null}
-        </Block>
+          {repeat ? (
+            <View style={[styles.callout, { backgroundColor: '#e9ebf6' }]}>
+              <History size={18} color={ui.navy} strokeWidth={2.2} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.calloutTitle, { color: '#1e2350' }]}>Came back on this truck</Text>
+                <Text style={[styles.calloutText, { color: '#1e2350' }]}>
+                  {plate} had this {repeat.count} {repeat.count === 1 ? 'time' : 'times'}. Look past the usual cause.
+                </Text>
+              </View>
+            </View>
+          ) : null}
+          {entry.parts.length > 0 ? (
+            <Block title="Have ready">
+              <View style={styles.parts}>
+                {entry.parts.map((part) => (
+                  <Text key={part.position} style={styles.part}>
+                    {part.name}
+                  </Text>
+                ))}
+              </View>
+            </Block>
+          ) : null}
+          {entry.symptoms ? (
+            <Block title="What it looks like">
+              <Text style={styles.prose}>{entry.symptoms}</Text>
+            </Block>
+          ) : null}
+          <Pressable onPress={() => setFolded(!folded)} style={styles.kfFold} accessibilityRole="button" accessibilityState={{ expanded: !folded }}>
+            <View style={{ flex: 1 }}>
+              <Text style={type.h2}>
+                The fix’s {entry.steps.length} {entry.steps.length === 1 ? 'step' : 'steps'}
+              </Text>
+              <Text style={type.cap}>{changed ? `Your list started from these. ${changed}.` : 'Your list follows the fix as it is.'}</Text>
+            </View>
+            <Chevron size={18} color={ui.muted} />
+          </Pressable>
+          {!folded ? (
+            <View style={{ gap: 12 }}>
+              {entry.steps.map((step) => (
+                <View key={step.position} style={styles.kfStep}>
+                  <Text style={styles.kfNumber}>{step.position}</Text>
+                  <Text style={[type.body, { flex: 1, paddingTop: 3 }]}>{step.text}</Text>
+                </View>
+              ))}
+              {added.map((step) => (
+                <View key={step.id} style={styles.kfStep}>
+                  <Text style={styles.kfNumber}>+</Text>
+                  <View style={{ flex: 1, paddingTop: 3 }}>
+                    <Text style={type.body}>{step.text}</Text>
+                    <Text style={type.cap}>Added on this job. It isn’t in the fix.</Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          ) : null}
+          <Pressable onPress={onSuggestChange} style={styles.kfSuggest} accessibilityRole="button">
+            <Lightbulb size={16} color={ui.navy} strokeWidth={2.2} />
+            <Text style={styles.link}>Suggest a change to this fix</Text>
+          </Pressable>
+        </>
       ) : null}
-      {entry ? <Button label="Suggest a change" tone="soft" onPress={onSuggestChange} /> : null}
     </Sheet>
   );
 };
@@ -240,8 +290,8 @@ function LoadOnOpen({ load }: { load: () => Promise<void> }) {
 
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <View style={{ gap: 4 }}>
-      <Text style={[type.cap, { fontWeight: '700', letterSpacing: 0.3 }]}>{title.toUpperCase()}</Text>
+    <View style={{ gap: 8, marginTop: 6 }}>
+      <Text style={styles.blockTitle}>{title}</Text>
       {children}
     </View>
   );
@@ -291,19 +341,29 @@ function AiRow({ ticketId, offline, onOpenTicket, onRateComment }: { ticketId: s
           <Sparkles size={18} color={ui.navy} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={[type.cap, { fontWeight: '600' }]}>
-            AI diagnosis{diagnosis ? ` · ${diagnosis.confidence} confidence` : ''}
-            {diagnosis?.result.safetyNote ? <Text style={{ color: '#7a2e0e' }}>  Safety</Text> : null}
-          </Text>
-          <Text style={{ fontWeight: '600', color: ui.ink }} numberOfLines={1}>
-            {asking ? 'Asking…' : diagnosis ? diagnosis.result.summary : error ?? 'Ask AI'}
-          </Text>
+          {diagnosis ? (
+            <>
+              <View style={styles.aiCap}>
+                <Text style={type.cap}>AI diagnosis</Text>
+                {diagnosis.result.safetyNote ? (
+                  <>
+                    <ShieldAlert size={12} color="#b45309" strokeWidth={2.4} />
+                    <Text style={styles.aiSafety}>Safety</Text>
+                  </>
+                ) : null}
+              </View>
+              <Text style={styles.aiTitle} numberOfLines={1}>
+                {diagnosis.result.summary}
+              </Text>
+            </>
+          ) : (
+            <>
+              <Text style={styles.aiTitle}>Not sure where to start?</Text>
+              <Text style={[type.cap, error ? { color: ui.lateFg } : null]}>{error ?? 'AI reads the issue, this truck’s past repairs and similar fleet jobs.'}</Text>
+            </>
+          )}
         </View>
-        {error ? (
-          <Text style={styles.link} onPress={() => void ask()}>
-            Retry
-          </Text>
-        ) : null}
+        {diagnosis ? <ChevronRight size={18} color={ui.faint} /> : <Text style={styles.aiAsk}>{asking ? 'Asking…' : error ? 'Retry' : 'Ask AI'}</Text>}
       </Pressable>
       {diagnosis ? <AiSheet
           ref={sheet}
@@ -395,27 +455,46 @@ const AiSheet = ({ ref, diagnosis, onOpenTicket, onComment }: { ref: React.Ref<S
 
 const styles = StyleSheet.create({
   stack: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24, gap: 12 },
-  hint: { fontSize: 14, color: ui.mutedStrong, paddingHorizontal: 4 },
+  hint: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 12, borderRadius: 12, backgroundColor: ui.soft },
+  hintText: { fontSize: 14, color: ui.inkSoft },
   issue: { paddingBottom: 12 },
   issueHead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16, paddingRight: 8, paddingTop: 8, minHeight: 52 },
   issueTitle: { flex: 1, fontSize: 16, fontWeight: '700', color: ui.ink, lineHeight: 21 },
   count: { fontFamily: 'monospace', fontSize: 13, fontWeight: '600', color: ui.muted },
-  safety: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', marginHorizontal: 12, marginVertical: 6, padding: 12, borderRadius: 12, backgroundColor: '#fff4e5' },
-  safetyText: { flex: 1, color: '#7a2e0e', fontSize: 14, lineHeight: 20 },
+  safety: { flexDirection: 'row', gap: 8, alignItems: 'flex-start', marginHorizontal: 12, marginTop: 2, marginBottom: 6, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, backgroundColor: ui.soonBg },
+  safetyText: { flex: 1, color: '#4a3000', fontSize: 14, lineHeight: 19 },
   step: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 16, paddingVertical: 11, minHeight: TOUCH },
   box: { width: 26, height: 26, borderRadius: 8, borderWidth: 2, borderColor: '#c3c9d6', alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff' },
   boxOn: { backgroundColor: ui.navy, borderColor: ui.navy },
-  stepText: { flex: 1, fontSize: 15, lineHeight: 20, color: ui.ink, paddingTop: 2 },
-  next: { fontSize: 12, fontWeight: '700', color: ui.navy },
-  tag: { fontSize: 12, fontWeight: '600', color: ui.mutedStrong },
-  fixed: { marginHorizontal: 12, marginTop: 6, padding: 12, borderRadius: 12, backgroundColor: ui.softPress, gap: 2 },
-  fixRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginTop: 6, paddingHorizontal: 12, minHeight: TOUCH, borderRadius: 12, backgroundColor: ui.softPress },
-  fixText: { flex: 1, fontSize: 14, color: ui.ink },
+  stepText: { fontSize: 15, lineHeight: 20, color: ui.ink },
+  boxLocked: { backgroundColor: ui.page, borderColor: '#dde2ea' },
+  pills: { flexDirection: 'row', gap: 6, marginTop: 4 },
+  next: { fontSize: 11, fontWeight: '700', letterSpacing: 0.4, color: ui.navy, backgroundColor: ui.navyTint, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
+  tag: { fontSize: 11, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
+  fixed: { marginHorizontal: 12, marginTop: 6 },
+  fixRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginTop: 6, paddingHorizontal: 12, paddingVertical: 8, minHeight: TOUCH, borderRadius: 12, backgroundColor: ui.softPress },
+  fixLabel: { fontSize: 12, fontWeight: '600', color: ui.body },
+  fixText: { fontSize: 14, fontWeight: '600', color: ui.ink },
   link: { color: ui.navy, fontWeight: '700', fontSize: 14 },
   aiRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: ui.card, minHeight: 64 },
-  aiIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: ui.navyTint, alignItems: 'center', justifyContent: 'center' },
-  reviewThumb: { width: 88, height: 88, borderRadius: 12, backgroundColor: ui.chip },
-  fold: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 16 },
+  aiIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: ui.navyTint, alignItems: 'center', justifyContent: 'center' },
+  aiCap: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  aiSafety: { fontSize: 11, fontWeight: '700', color: '#b45309' },
+  aiTitle: { fontSize: 15, fontWeight: '600', color: ui.ink },
+  aiAsk: { minHeight: 40, lineHeight: 40, paddingHorizontal: 14, borderRadius: 12, overflow: 'hidden', backgroundColor: ui.navy, color: '#ffffff', fontSize: 14, fontWeight: '600' },
+  kfCap: { fontSize: 13, fontWeight: '600', color: ui.mutedStrong },
+  kfName: { fontSize: 19, fontWeight: '700', lineHeight: 25, color: ui.ink, marginVertical: 2 },
+  callout: { flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14 },
+  calloutTitle: { fontSize: 14, fontWeight: '700' },
+  calloutText: { fontSize: 14, lineHeight: 20 },
+  blockTitle: { fontSize: 15, fontWeight: '700', color: ui.ink },
+  prose: { fontSize: 15, lineHeight: 22, color: ui.inkSoft },
+  parts: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  part: { fontSize: 14, color: ui.ink, borderWidth: 1, borderColor: '#dfe3ec', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: 'hidden' },
+  kfFold: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14, backgroundColor: ui.softPress, marginTop: 6 },
+  kfStep: { flexDirection: 'row', gap: 12 },
+  kfNumber: { width: 26, height: 26, lineHeight: 26, borderRadius: 13, overflow: 'hidden', textAlign: 'center', backgroundColor: ui.navyTint, color: ui.navy, fontFamily: 'monospace', fontSize: 13, fontWeight: '600' },
+  kfSuggest: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: TOUCH },
   similar: { paddingVertical: 8, minHeight: TOUCH },
   star: { minWidth: TOUCH - 8, minHeight: TOUCH - 8, alignItems: 'center', justifyContent: 'center' },
 });
