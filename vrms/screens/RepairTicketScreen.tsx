@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { Camera, ChevronLeft, MoreHorizontal } from 'lucide-react-native';
+import { ArrowLeftRight, Camera, ChevronLeft, History, Lightbulb, ListChecks, MoreHorizontal, X, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -260,11 +260,41 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
       ) : null}
       {extras.renderSheets?.(ticket, state.reload)}
       <Sheet ref={menu}>
-        {items.map((item) => (
-          <Pressable key={item} onPress={() => pick(item)} style={styles.menuRow} accessibilityRole="button">
-            <Text style={type.body}>{MENU_LABEL[item]}</Text>
+        <View style={styles.menuHead}>
+          <Text style={styles.menuPlate}>{ticket.vehiclePlate}</Text>
+          <Text style={styles.menuNumber} numberOfLines={1}>
+            {ticket.repairNumber}
+          </Text>
+          <Pressable onPress={() => menu.current?.close()} style={styles.menuClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={6}>
+            <X size={18} color={ui.inkSoft} strokeWidth={2.2} />
           </Pressable>
-        ))}
+        </View>
+        <View>
+          {items.map((item) => {
+            const { label, hint, Icon } = MENU[item];
+            return (
+              <Pressable
+                key={item}
+                onPress={() => pick(item)}
+                style={({ pressed }) => [styles.menuRow, pressed && { backgroundColor: ui.softPress }]}
+                accessibilityRole="button"
+                accessibilityHint={hint}
+              >
+                <View style={styles.menuIcon}>
+                  <Icon size={20} color={ui.navy} strokeWidth={2} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.menuLabel} maxFontSizeMultiplier={1.3}>
+                    {label}
+                  </Text>
+                  <Text style={styles.menuHint} maxFontSizeMultiplier={1.3}>
+                    {hint}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
       </Sheet>
       <Sheet ref={startSheet} title="Start work?">
         <Text style={type.body}>
@@ -295,11 +325,12 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   );
 }
 
-const MENU_LABEL: Record<MenuItem, string> = {
-  transfer: 'Ask for a transfer',
-  editSteps: 'Edit steps',
-  suggest: 'Suggest a known fix',
-  history: 'Full history',
+/** AC-13: the "…" menu as an action sheet, an icon and a one line hint per action (T2e). */
+const MENU: Record<MenuItem, { label: string; hint: string; Icon: LucideIcon }> = {
+  transfer: { label: 'Ask for a transfer', hint: 'Hand this truck to another mechanic', Icon: ArrowLeftRight },
+  editSteps: { label: 'Edit steps', hint: 'Add, reword or reorder the checklist', Icon: ListChecks },
+  suggest: { label: 'Suggest a known fix', hint: 'Save what worked for the next mechanic', Icon: Lightbulb },
+  history: { label: 'Full history', hint: 'Past repairs on this truck and this job’s timeline', Icon: History },
 };
 
 function TopBar({ from, onBack, onMore, folded = null }: { from: string; onBack: () => void; onMore?: () => void; folded?: { plate: string; count: string } | null }) {
@@ -346,5 +377,12 @@ const styles = StyleSheet.create({
   barNote: { fontSize: 14, color: ui.body },
   barError: { fontSize: 14, color: ui.lateFg, fontWeight: '600' },
   camera: { width: 56, minHeight: 52, borderRadius: 16, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
-  menuRow: { minHeight: 52, justifyContent: 'center' },
+  menuHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: -6, paddingBottom: 4 },
+  menuPlate: { ...type.plate, fontSize: 17 },
+  menuNumber: { flex: 1, fontFamily: 'monospace', fontSize: 12, color: ui.muted },
+  menuClose: { width: 36, height: 36, borderRadius: 18, backgroundColor: ui.page, alignItems: 'center', justifyContent: 'center' },
+  menuRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 14, marginHorizontal: -12, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14 },
+  menuIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
+  menuLabel: { fontSize: 16, fontWeight: '600', color: ui.ink },
+  menuHint: { fontSize: 13, fontWeight: '500', color: ui.muted, marginTop: 1 },
 });

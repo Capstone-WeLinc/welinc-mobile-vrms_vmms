@@ -101,7 +101,7 @@ export const Sheet = forwardRef<SheetHandle, Props>(function Sheet({ title, chil
 });
 
 const styles = StyleSheet.create({
-  handle: { backgroundColor: '#c3c9d6', width: 40 },
+  handle: { backgroundColor: ui.trackerIdle, width: 36, height: 4 },
   background: { backgroundColor: ui.card, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
   body: { paddingHorizontal: 20, paddingTop: 4, gap: 12 },
   title: { fontSize: 20, fontWeight: '700', color: ui.ink, letterSpacing: -0.2, marginBottom: 4 },
