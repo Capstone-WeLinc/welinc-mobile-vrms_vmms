@@ -11,7 +11,7 @@ import { changeCount, checklistPayload, draftFrom, STEPS_MAX, stepError, tickedL
 import { canEditSteps } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
-import type { TicketDetail, TicketStep } from '../types';
+import type { TicketDetail, TicketIssue, TicketStep } from '../types';
 import { haptic, showToast } from '../ui/feedback';
 import { useFormExit } from '../ui/FormScreen';
 import { Button, ErrorLine, IconButton, SkeletonRows } from '../ui/primitives';
@@ -30,7 +30,11 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
   const { ticketId, issueId } = route.params;
   const state = useTicket(userId, ticketId, !offline);
   const ticket = state.ticket as TicketDetail | null;
-  const issue = ticket?.issues.find((row) => row.id === issueId) ?? null;
+  const latest = ticket?.issues.find((row) => row.id === issueId) ?? null;
+  // The steps the edit started from: a newer copy loading underneath must not lend its version to
+  // an older draft, or the save would overwrite someone else's change unseen
+  const [started, setStarted] = useState<TicketIssue | null>(null);
+  const issue = started ?? latest;
   const [draft, setDraft] = useState<DraftStep[] | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
@@ -56,7 +60,10 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
   const changes = changeCount(issue.steps, steps);
   const lost = tickedLost(issue.steps, steps);
   const errors = steps.map((step) => stepError(step.text));
-  const update = (next: DraftStep[]) => setDraft(next);
+  const update = (next: DraftStep[]) => {
+    if (!started) setStarted(issue);
+    setDraft(next);
+  };
   const move = (index: number, by: -1 | 1) => {
     const next = [...steps];
     const [row] = next.splice(index, 1);

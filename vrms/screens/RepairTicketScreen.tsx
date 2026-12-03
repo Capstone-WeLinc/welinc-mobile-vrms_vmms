@@ -5,8 +5,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AddPhotoSheet, HistoryTab, InfoTab, PhotosTab } from '../components/ticket/OtherTabs';
-import { NotAppliedCard, OfflineStrip, TransferCard } from '../components/ticket/TicketCards';
+import { NotAppliedCard, OfflineStrip, TransferCard, StepsBanner } from '../components/ticket/TicketCards';
 import { WorkTab } from '../components/ticket/WorkTab';
+import { staleStepEdits } from '../logic/refused';
 import { useTicket } from '../hooks/useTicket';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { markLastWorked } from '../hooks/useWorkingOn';
@@ -97,6 +98,9 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   // The chief opened the full ticket: the same two decisions as the review
   const deciding = ticket.status === 'FOR_VERIFICATION';
   const items = menuItems(ticket, extras.suggestableIssues?.(ticket) ?? 0, permissions);
+  // A step edit that lost to someone else's shows on its issue, with Edit steps again (AC-22)
+  const onIssue = new Set(ticket.issues.flatMap((issue) => staleStepEdits(state.refused, issue.id)));
+  const refused = state.refused.filter((row) => !onIssue.has(row));
   const queuedPhotoRows = [...state.waiting, ...state.refused].filter((row) => row.kind === 'ticket.photo');
 
   const runMove = async (to: string) => {
@@ -157,8 +161,8 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             ) : null}
           </Card>
           {offline ? <OfflineStrip waiting={state.waiting.length} /> : null}
-          {state.refused.length > 0 ? (
-            <NotAppliedCard ticket={ticket} rows={state.refused} onRetry={(row) => void state.retry(row)} onDismiss={(row) => void state.dismiss(row)} />
+          {refused.length > 0 ? (
+            <NotAppliedCard ticket={ticket} rows={refused} onRetry={(row) => void state.retry(row)} onDismiss={(row) => void state.dismiss(row)} />
           ) : null}
           <TransferCard ticket={ticket} userId={userId} waiting={state.waiting} offline={offline} />
         </View>
@@ -186,6 +190,16 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             }}
             onEditSteps={(issueId) => navigation.navigate('EditSteps', { ticketId, issueId })}
             onSuggestChange={(issue) => extras.onMenu?.('suggest', { ...ticket, issues: [issue] })}
+            renderIssueTop={(issue) => (
+              <StepsBanner
+                issueId={issue.id}
+                waiting={state.waiting}
+                refused={state.refused}
+                offline={offline}
+                onEditAgain={canEditSteps(ticket) ? () => navigation.navigate('EditSteps', { ticketId, issueId: issue.id }) : undefined}
+                onDismiss={(rows) => rows.forEach((row) => void state.dismiss(row))}
+              />
+            )}
             renderIssueFooter={extras.renderIssueFooter ? (issue) => extras.renderIssueFooter!(issue, ticket) : undefined}
             onOpenTicket={(id) => navigation.push('Ticket', { ticketId: id, from: 'Repairs' })}
             onRate={(diagnosisId, rating) =>

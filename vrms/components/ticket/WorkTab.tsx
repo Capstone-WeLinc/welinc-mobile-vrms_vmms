@@ -31,6 +31,8 @@ type Props = {
   onTick: (issueId: string, stepId: string, checked: boolean) => void;
   onEditSteps: (issueId: string) => void;
   onSuggestChange: (issue: TicketIssue) => void;
+  /** Rendered over an issue's steps (its step edits waiting or refused, AC-22). */
+  renderIssueTop?: (issue: TicketIssue) => React.ReactNode;
   /** Rendered under an issue's steps (the Suggest card, AC-23). */
   renderIssueFooter?: (issue: TicketIssue) => React.ReactNode;
   onOpenTicket: (ticketId: string) => void;
@@ -56,7 +58,7 @@ export function WorkTab(props: Props) {
   );
 }
 
-function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange, renderIssueFooter, userId, offline, ticket }: Props & { issue: TicketIssue }) {
+function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange, renderIssueTop, renderIssueFooter, userId, offline, ticket }: Props & { issue: TicketIssue }) {
   const steps = [...issue.steps].sort((a, b) => a.position - b.position);
   const progress = stepProgress({ issues: [issue] });
   const nextId = steps.find((step) => !step.checkedAt)?.id;
@@ -80,6 +82,7 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
           </Text>
         </View>
       ) : null}
+      {renderIssueTop?.(issue)}
       {steps.map((step) => {
         const done = Boolean(step.checkedAt);
         const tickable = mode === 'tick';
