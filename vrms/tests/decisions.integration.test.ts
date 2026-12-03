@@ -1,0 +1,58 @@
+import { closeFieldOf, decisionFailure, pickOptional, replacementChoices, workloadText, type RosterRow } from '../logic/decisions';
+import type { TicketDetail } from '../types';
+
+const row = (mechanicId: string, extra: Partial<RosterRow> = {}): RosterRow => ({
+  mechanicId,
+  name: mechanicId,
+  isActive: true,
+  assignable: true,
+  total: 1,
+  occupied: false,
+  ...extra,
+});
+
+const person = (id: string) => ({ id, name: id });
+const request = (requester: string, suggested: string | null = null) =>
+  ({ transferRequest: { requester: person(requester), suggestedMechanic: suggested ? person(suggested) : null } }) as unknown as Pick<TicketDetail, 'transferRequest'>;
+
+describe('replacementChoices', () => {
+  it('leaves out the requester, inactive and unassignable people', () => {
+    const rows = [row('req'), row('off', { isActive: false }), row('no', { assignable: false }), row('ok')];
+    expect(replacementChoices(rows, request('req')).map((r) => r.mechanicId)).toEqual(['ok']);
+  });
+
+  it('puts the suggested person first, then free before busy, then fewer jobs', () => {
+    const rows = [row('busy', { occupied: true, total: 0 }), row('two', { total: 2 }), row('one', { total: 1 }), row('pick', { occupied: true, total: 5 })];
+    expect(replacementChoices(rows, request('req', 'pick')).map((r) => r.mechanicId)).toEqual(['pick', 'one', 'two', 'busy']);
+  });
+});
+
+describe('pickOptional', () => {
+  it('is optional only when someone besides the requester stays', () => {
+    expect(pickOptional({ ...request('req'), mechanics: [person('req')] })).toBe(false);
+    expect(pickOptional({ ...request('req'), mechanics: [person('req'), person('b')] })).toBe(true);
+  });
+});
+
+describe('workloadText', () => {
+  it('says the jobs and whether they are free', () => {
+    expect(workloadText({ total: 0, occupied: false })).toBe('No open jobs · Free now');
+    expect(workloadText({ total: 1, occupied: true })).toBe('1 open job · On a job');
+    expect(workloadText({ total: 3, occupied: false })).toBe('3 open jobs · Free now');
+  });
+});
+
+describe('decisionFailure', () => {
+  it('maps the decision codes', () => {
+    expect(decisionFailure(null, null, null)).toEqual({ kind: 'show', message: 'Decisions need a connection' });
+    expect(decisionFailure(409, 'TRANSFER_DECIDED', 'x')).toEqual({ kind: 'refresh', message: 'Someone already decided this' });
+    expect(decisionFailure(403, 'OWN_TRANSFER', 'x').kind).toBe('show');
+    expect(decisionFailure(409, 'STALE', 'x').kind).toBe('refresh');
+    expect(decisionFailure(400, 'COSTS_REQUIRED', 'Costs are needed')).toEqual({ kind: 'show', message: 'Costs are needed' });
+  });
+
+  it('puts the odometer error under its field', () => {
+    expect(closeFieldOf('CLOSING_ODOMETER_BELOW_OPENING')).toBe('closingOdometer');
+    expect(closeFieldOf('COSTS_REQUIRED')).toBeNull();
+  });
+});
