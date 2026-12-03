@@ -634,7 +634,7 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
               checklistTemplateId: resolvedTemplate.templateId,
               scheduleDetails: [
                 {
-                  label: "Work Order No.",
+                  label: "Work order no.",
                   value: getPersistedWorkOrderNumber(schedule.workOrderNumber),
                 },
                 {
@@ -644,7 +644,7 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
                     : formatScheduleField("vehicleId", schedule.vehicleId),
                 },
                 {
-                  label: "Checklist Template",
+                  label: "Checklist template",
                   value: resolvedTemplate.templateName,
                 },
                 {
@@ -652,29 +652,29 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
                   value: (schedule.priority ?? "MEDIUM").charAt(0) + (schedule.priority ?? "MEDIUM").slice(1).toLowerCase(),
                 },
                 {
-                  label: "Date Created",
+                  label: "Created",
                   value: formatScheduleField("createdAt", schedule.createdAt),
                 },
                 {
-                  label: "Scheduled Start Date",
+                  label: "Scheduled start",
                   value: formatScheduleField("startDate", schedule.startDate),
                 },
                 {
-                  label: "Account Type",
+                  label: "Account type",
                   value: formatScheduleField(
                     "accountType",
                     schedule.accountType,
                   ),
                 },
                 {
-                  label: "Odometer Reading (km)",
+                  label: "Odometer reading (km)",
                   value: formatScheduleField(
                     "odometerReading",
                     schedule.odometerReading,
                   ),
                 },
                 {
-                  label: "Schedule Trigger",
+                  label: "Schedule trigger",
                   value: formatScheduleField(
                     "triggerType",
                     schedule.triggerType,
@@ -685,21 +685,21 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
                   value: formatScheduleField("intervalKm", schedule.intervalKm),
                 },
                 {
-                  label: "Buffer Distance (km)",
+                  label: "Buffer distance (km)",
                   value: formatScheduleField(
                     "bufferDistanceKm",
                     schedule.bufferDistanceKm,
                   ),
                 },
                 {
-                  label: "Starting Reference Reading (km)",
+                  label: "Starting reference reading (km)",
                   value: formatScheduleField(
                     "startingReferenceReadingKm",
                     schedule.startingReferenceReadingKm,
                   ),
                 },
                 {
-                  label: "Start Reference Date",
+                  label: "Start reference date",
                   value: formatScheduleField(
                     "startReferenceDate",
                     schedule.startReferenceDate,

@@ -1,8 +1,4 @@
 import {
-  workOrderStatusColors,
-  workOrderStatusTextColors,
-} from "./workOrderStatusColors";
-import {
   getChangedExecutionItems,
   getChangedPartsSubmissionError,
   getChecklistSubmissionError,
@@ -27,10 +23,15 @@ import {
   type InspectionRemark,
 } from "./inspectionRemark";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { showToast } from "../vrms/ui/feedback";
+import { haptic, showToast } from "../vrms/ui/feedback";
+import { Camera, ChevronLeft, FileDown, Image as ImageIcon, MoreHorizontal, Sparkles } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Sheet, type SheetHandle } from "../vrms/ui/Sheet";
+import { Button, Card, DueTag, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from "../vrms/ui/primitives";
+import { TOUCH, radius, type, ui } from "../vrms/ui/tokens";
+import { WORK_ORDER_TRACKER, checklistCount, priorityTag, statusText, workOrderCue, workOrderTrack } from "./workOrderLook";
 import {
   ActivityIndicator,
-  Alert,
   Keyboard,
   KeyboardAvoidingView,
   Image,
@@ -43,7 +44,6 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
@@ -52,7 +52,6 @@ import * as Print from "expo-print";
 import * as FileSystemLegacy from "expo-file-system/legacy";
 import * as SecureStore from "expo-secure-store";
 import { File, Paths } from "expo-file-system";
-import Svg, { Path } from "react-native-svg";
 
 import type {
   CreatedMaintenanceScheduleExtension,
@@ -93,7 +92,6 @@ import {
   type StepKey,
   type PdfExportModalState,
   type WorkOrder,
-  type WorkOrderStatus,
 } from "./workOrderModel";
 
 type Props = {
@@ -114,8 +112,14 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   const actionInFlight = useRef(false);
   const [savingAction, setSavingAction] = useState(false);
   const [isExportingPDF, setIsExportingPDF] = useState(false);
-  const [pdfExportModal, setPdfExportModal] =
-    useState<PdfExportModalState | null>(null);
+  // PDF export feedback is a toast now (AC-5's look); the menu row shows the busy state
+  const setPdfExportModal = (state: PdfExportModalState) => {
+    if (state.status === "preparing") showToast("Preparing the PDF");
+    else if (state.status === "success") showToast("PDF saved", { description: state.message });
+    else if (state.status === "error") showToast("Couldn't export the PDF", { description: state.message });
+    else if (state.status === "cancelled") showToast("Export cancelled", { description: "No PDF was saved. Try again and choose a folder." });
+    else if (state.status === "print") showToast("Print dialog opened", { description: "Choose Save as PDF to finish." });
+  };
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
@@ -147,6 +151,19 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   const [aiRecommendations, setAiRecommendations] =
     useState<WorkOrderRecommendationsResponse | null>(null);
   const extensionHistoryRequestId = useRef(0);
+  const insets = useSafeAreaInsets();
+  const menuSheet = useRef<SheetHandle>(null);
+  const startSheet = useRef<SheetHandle>(null);
+  const checklistSheet = useRef<SheetHandle>(null);
+  const attachSheet = useRef<SheetHandle>(null);
+  const attachTarget = useRef<{ orderId: string; itemId: string } | null>(null);
+  const openAttachSheet = (orderId: string, itemId: string) => {
+    attachTarget.current = { orderId, itemId };
+    attachSheet.current?.open();
+  };
+  useEffect(() => {
+    if (checklistRequiredError) checklistSheet.current?.open();
+  }, [checklistRequiredError]);
 
   const centerFocusedExecutionCard = useCallback(() => {
     const scroll = detailScrollRef.current;
@@ -477,7 +494,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     if (action === "SAVE") void pending.catch(() => {
       if (syncWarningShown.current) return;
       syncWarningShown.current = true;
-      Alert.alert("Saved on this device", "Your progress is stored locally and will sync when the connection is available.");
+      showToast("Saved on this phone", { description: "It syncs when you're back online." });
     });
     return pending;
   };
@@ -485,12 +502,12 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   const performWorkflowAction = async (action: string) => {
     if (!selectedOrder || actionInFlight.current) return;
     if (action === "START" && !isWorkOrderStartDateReached(selectedOrder.startDate)) {
-      Alert.alert(
-        "Work order not ready",
-        selectedOrder.startDate
-          ? `This work order can be started on ${formatReadableDate(selectedOrder.startDate)}.`
-          : "This work order has no scheduled start date. Ask Operations to update its schedule.",
-      );
+      haptic.warning();
+      showToast("Not ready to start", {
+        description: selectedOrder.startDate
+          ? `It can be started on ${formatReadableDate(selectedOrder.startDate)}.`
+          : "It has no scheduled start date. Ask Operations to update its schedule.",
+      });
       return;
     }
     if (action === "START" || action === "SUBMIT") {
@@ -515,7 +532,8 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       if (partsError) {
         setActivePartSuggestionItemId(null);
         setActiveStep("parts");
-        Alert.alert("Parts details incomplete", partsError);
+        haptic.warning();
+        showToast("Parts details incomplete", { description: partsError });
         return;
       }
     }
@@ -537,13 +555,19 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       } : order));
       if (action === "REPAIR") {
         const referral = result.repairReferral;
-        Alert.alert(
-          referral?.status === "FAILED" ? "Couldn't reach VRMS" : "Repair referral updated",
-          repairReferralSubmissionMessage(referral),
-        );
-      } else if (action !== "START") {
-        Alert.alert(action === "SUBMIT" ? "Sent for Chief Mechanic Review" : "Review saved",
-          action === "SUBMIT" ? "Your work is Done and awaiting chief mechanic approval." : action === "APPROVE" ? "Work order Completed." : "Work order returned for follow-up.");
+        if (referral?.status === "FAILED") haptic.warning();
+        else haptic.success();
+        showToast(referral?.status === "FAILED" ? "Couldn't reach VRMS" : "Repair referral updated", {
+          description: repairReferralSubmissionMessage(referral),
+        });
+      } else if (action === "START") {
+        haptic.success();
+        showToast("Work started");
+      } else {
+        haptic.success();
+        showToast(action === "SUBMIT" ? "Sent to the chief for review" : action === "APPROVE" ? "Work order completed" : "Returned to the mechanic", {
+          description: action === "SUBMIT" ? "It waits for the chief mechanic's approval." : undefined,
+        });
       }
       if (action !== "START" && action !== "REPAIR") {
         closeOrder();
@@ -551,7 +575,10 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     } catch (error) {
       const response = (error as { response?: { data?: { message?: string | string[] } } }).response;
       const message = response?.data?.message;
-      Alert.alert("Status not updated", Array.isArray(message) ? message.join("\n") : message || "Check your connection, refresh the work order, and try again.");
+      haptic.warning();
+      showToast("Status not updated", {
+        description: Array.isArray(message) ? message.join("\n") : message || "Check your connection, refresh the work order and try again.",
+      });
     } finally {
       actionInFlight.current = false;
       setSavingAction(false);
@@ -751,7 +778,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const openUri = Platform.OS === "android" ? localFile.contentUri : localFile.uri;
       await Linking.openURL(openUri);
     } catch (error) {
-      Alert.alert("Attachment unavailable", error instanceof Error ? error.message : "Could not open this attachment.");
+      showToast("Couldn't open the photo", { description: error instanceof Error ? error.message : undefined });
     }
   };
 
@@ -783,11 +810,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const db = await getDatabase();
       await new MaintenanceRepository(db).updateWorkOrderProgress(orderId, JSON.stringify(progress));
     } catch (error) {
-      Alert.alert("Could not delete attachment", error instanceof Error ? error.message : "Try again.");
+      showToast("Couldn't delete the photo", { description: error instanceof Error ? error.message : "Try again." });
     }
   };
 
-  const addAttachmentToItem = async (orderId: string, itemId: string) => {
+  const addAttachmentToItem = async (orderId: string, itemId: string, source: "gallery" | "camera" | "files") => {
     const order = workOrders.find((item) => item.id === orderId);
     if (!order) return;
 
@@ -800,10 +827,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     };
 
     if (currentEntry.attachments.length >= 5) {
-      Alert.alert(
-        "Attachment limit reached",
-        "You can add up to 5 attachments per item.",
-      );
+      showToast("Photo limit reached", { description: "You can add up to 5 photos per item." });
       return;
     }
 
@@ -811,10 +835,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const permissionResult =
         await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permissionResult.granted) {
-        Alert.alert(
-          "Permission needed",
-          "Please allow access to your photos to attach media.",
-        );
+        showToast("Photos are blocked", { description: "Allow access to your photos in the phone's settings." });
         return null;
       }
 
@@ -831,10 +852,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const permissionResult =
         await ImagePicker.requestCameraPermissionsAsync();
       if (!permissionResult.granted) {
-        Alert.alert(
-          "Permission needed",
-          "Please allow access to your camera to take a photo.",
-        );
+        showToast("The camera is blocked", { description: "Allow camera access in the phone's settings." });
         return null;
       }
 
@@ -866,7 +884,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         );
         appendAttachmentToItem(orderId, itemId, uploaded);
       } catch (error) {
-        Alert.alert("Attachment upload failed", error instanceof Error ? error.message : "Try again when online.");
+        showToast("Couldn't upload the photo", { description: error instanceof Error ? error.message : "Try again when you're online." });
       }
     };
 
@@ -875,7 +893,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     ) => {
       const remainingSlots = 5 - currentEntry.attachments.length;
       if (files.length > remainingSlots) {
-        Alert.alert("Attachment limit reached", `Select up to ${remainingSlots} more file(s) for this item.`);
+        showToast("Photo limit reached", { description: `Pick up to ${remainingSlots} more for this item.` });
         return;
       }
 
@@ -894,69 +912,52 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
             : null;
         const normalizedType = supportedMimeType ?? (mimeType === "" || mimeType === "application/octet-stream" ? supportedExtension : null);
         if (!normalizedType) {
-          Alert.alert("Unsupported file type", `${file.name} was skipped. Attachments must be JPG, JPEG, or PNG images.`);
+          showToast("Skipped a file", { description: `${file.name} isn't a JPG or PNG image.` });
           continue;
         }
         if (file.size !== undefined && file.size > 5 * 1024 * 1024) {
-          Alert.alert("Maximum size exceeded", `${file.name} is larger than 5 MB and was skipped.`);
+          showToast("Skipped a file", { description: `${file.name} is larger than 5 MB.` });
           continue;
         }
         await uploadFile(file.uri, file.name, normalizedType);
       }
     };
 
-    Alert.alert("Add attachment", "Choose how you want to add the attachment", [
-      {
-        text: "Gallery",
-        onPress: async () => {
-          const result = await pickMedia();
-          if (!result || result.canceled) return;
-          await uploadPickedFiles((result.assets ?? []).map((asset, index) => ({
-            uri: asset.uri,
-            name: asset.fileName ?? `Gallery attachment ${index + 1}.jpg`,
-            type: asset.mimeType ?? "image/jpeg",
-            size: asset.fileSize,
-          })));
-        },
-      },
-      {
-        text: "Take Photo",
-        onPress: async () => {
-          const result = await takePhoto();
-          if (!result || result.canceled) return;
-          const asset = result.assets?.[0];
-          if (!asset) return;
-          const fileSizeMb = (asset.fileSize ?? 0) / (1024 * 1024);
-          if (fileSizeMb > 5) {
-            Alert.alert(
-              "Maximum size exceeded",
-              "Each attachment must be 5 MB or less.",
-            );
-            return;
-          }
-          await uploadPickedFiles([{
-            uri: asset.uri,
-            name: asset.fileName ?? "Camera photo.jpg",
-            type: asset.mimeType ?? "image/jpeg",
-            size: asset.fileSize,
-          }]);
-        },
-      },
-      {
-        text: "Files",
-        onPress: async () => {
-          const result = await pickFile();
-          if (!result) return;
-          await uploadPickedFiles((result.assets ?? []).map((asset) => ({
-            uri: asset.uri,
-            name: asset.name,
-            type: asset.mimeType ?? "application/octet-stream",
-            size: asset.size,
-          })));
-        },
-      },
-      { text: "Cancel", style: "cancel" },
-    ]);
+    if (source === "gallery") {
+      const result = await pickMedia();
+      if (!result || result.canceled) return;
+      await uploadPickedFiles((result.assets ?? []).map((asset, index) => ({
+        uri: asset.uri,
+        name: asset.fileName ?? `Gallery attachment ${index + 1}.jpg`,
+        type: asset.mimeType ?? "image/jpeg",
+        size: asset.fileSize,
+      })));
+    } else if (source === "camera") {
+      const result = await takePhoto();
+      if (!result || result.canceled) return;
+      const asset = result.assets?.[0];
+      if (!asset) return;
+      const fileSizeMb = (asset.fileSize ?? 0) / (1024 * 1024);
+      if (fileSizeMb > 5) {
+        showToast("That photo is too big", { description: "Each photo must be 5 MB or less." });
+        return;
+      }
+      await uploadPickedFiles([{
+        uri: asset.uri,
+        name: asset.fileName ?? "Camera photo.jpg",
+        type: asset.mimeType ?? "image/jpeg",
+        size: asset.fileSize,
+      }]);
+    } else {
+      const result = await pickFile();
+      if (!result) return;
+      await uploadPickedFiles((result.assets ?? []).map((asset) => ({
+        uri: asset.uri,
+        name: asset.name,
+        type: asset.mimeType ?? "application/octet-stream",
+        size: asset.size,
+      })));
+    }
   };
 
 
@@ -1062,16 +1063,16 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     { key: "details" as StepKey, label: "Details" },
     ...(isMechanicRole
       ? [
-          { key: "execution" as StepKey, label: "Execution" },
+          { key: "execution" as StepKey, label: "Checklist" },
           ...(selectedOrder && getChangedExecutionItems(selectedOrder.executionItems).length > 0
-            ? [{ key: "parts" as StepKey, label: "Parts, Cost & Photos" }]
+            ? [{ key: "parts" as StepKey, label: "Parts" }]
             : []),
         ]
       : selectedOrder
         ? [
-            { key: "execution" as StepKey, label: "Mechanic Progress" },
+            { key: "execution" as StepKey, label: "Progress" },
             ...(canChiefReviewSelectedOrder
-              ? [{ key: "inspection" as StepKey, label: "Inspection Checklist" }]
+              ? [{ key: "inspection" as StepKey, label: "Inspection" }]
               : []),
           ]
         : []),
@@ -1127,7 +1128,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         "",
       );
       const fileName = `work-order-${safeOrderNumber}-${generatedPdfId}.pdf`;
-      setPdfExportModal({ status: "saving" });
 
       if (Platform.OS === "android") {
         const storage = FileSystemLegacy.StorageAccessFramework;
@@ -1212,13 +1212,13 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   const getInspectionActionLabel = (remark: InspectionRemark): string => {
     switch (remark) {
       case "Verified":
-        return "Mark as Completed";
+        return "Mark as completed";
       case "Rejected":
-        return "Mark as Rejected";
+        return "Return to the mechanic";
       case "For Repair":
-        return "Transfer to Repair";
+        return "Send to repair";
       default:
-        return "Mark as Completed";
+        return "Mark as completed";
     }
   };
 
@@ -1227,87 +1227,17 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     const remark = getAutomaticInspectionRemark(selectedOrder.inspectionItems);
     if (remark === "Unverified") return;
     if (remark === "Rejected" && !selectedOrder.inspectorRemarks.trim()) {
-      Alert.alert("Rejection remarks required", "Add remarks explaining the work that needs correction before returning it to the mechanic.");
+      haptic.warning();
+      showToast("Add remarks first", { description: "Say what needs fixing before it goes back to the mechanic." });
       return;
     }
     void performWorkflowAction(remark === "Verified" ? "APPROVE" : remark === "Rejected" ? "REJECT" : "REPAIR");
   };
 
-  const statusStyle = (status: WorkOrderStatus) => {
-    switch (status) {
-      case "Completed":
-      case "Cancelled":
-        return styles.statusCompleted;
-      case "In Progress":
-        return styles.statusInProgress;
-      case "Due":
-        return styles.statusDue;
-      case "For Verification":
-      case "Done":
-        return styles.statusVerification;
-      case "Rejected":
-        return styles.statusRejected;
-      case "For Repair":
-        return styles.statusRepair;
-      case "Overdue":
-        return styles.statusOverdue;
-      default:
-        return styles.statusPending;
-    }
-  };
-
-  const statusTextColor = (status: WorkOrderStatus) => {
-    switch (status) {
-      case "Due":
-        return workOrderStatusTextColors.due;
-      case "In Progress":
-        return workOrderStatusTextColors.inProgress;
-      case "For Verification":
-      case "Done":
-        return workOrderStatusTextColors.verification;
-      case "Rejected":
-        return workOrderStatusTextColors.rejected;
-      case "For Repair":
-        return workOrderStatusTextColors.repair;
-      case "Overdue":
-        return workOrderStatusTextColors.overdue;
-      case "Completed":
-      case "Cancelled":
-        return workOrderStatusTextColors.completed;
-      default:
-        return workOrderStatusTextColors.pending;
-    }
-  };
-
-  const renderStatusBadge = (status: WorkOrderStatus) => (
-    <View style={[styles.statusBadge, statusStyle(status)]}>
-      <Text style={[styles.statusBadgeText, { color: statusTextColor(status) }]}>{status}</Text>
-    </View>
-  );
-
-  const renderPriorityBadge = (priority: WorkOrder["priority"]) => {
-    const label = priority.charAt(0) + priority.slice(1).toLowerCase();
-    const badgeStyle = priority === "HIGH"
-      ? styles.priorityHigh
-      : priority === "LOW"
-        ? styles.priorityLow
-        : styles.priorityMedium;
-    const textStyle = priority === "HIGH"
-      ? styles.priorityHighText
-      : priority === "LOW"
-        ? styles.priorityLowText
-        : styles.priorityMediumText;
-    return (
-      <View style={[styles.priorityBadge, badgeStyle]}>
-        <Text style={[styles.priorityBadgeText, textStyle]}>{label}</Text>
-      </View>
-    );
-  };
-
   const inspectionDecisionLabel = (remark: InspectionRemark): string => {
-    if (remark === "Verified") return "Approve Inspection";
+    if (remark === "Verified") return "Inspection approved";
     if (remark === "Rejected" || remark === "For Repair") {
-      return "Disapproved Inspection";
+      return "Inspection not approved";
     }
     return "";
   };
@@ -1332,28 +1262,28 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
 
     return [
       {
-        title: "SAFETY & PPE REQUIREMENTS",
+        title: "Safety and PPE",
         items: [
           `Put on safety glasses, heat-resistant mechanic gloves, and steel-toe boots before servicing ${maintenanceType}.`,
           `Ensure engine has cooled sufficiently to prevent severe burns before draining fluids or handling hot parts.`,
         ],
       },
       {
-        title: "DIAGNOSTIC TOOLS & PARTS NEEDED",
+        title: "Tools and parts",
         items: [
           `Gather floor jack, jack stands, oil filter wrench, drain pan, torque wrench, and diagnostic tools for ${maintenanceType}.`,
           `Obtain correct OEM-spec engine oil/fluids, new filter, and replacement crush washer.`,
         ],
       },
       {
-        title: "ITEM EXECUTION INSTRUCTIONS",
+        title: "Doing the work",
         items: [
           `Safely elevate and support vehicle, then drain fluids and remove worn components relevant to ${itemNames}.`,
           `Install new parts/filters, refill to proper fluid capacity, and reset maintenance light via dash or OBD tool.`,
         ],
       },
       {
-        title: "QUALITY CONTROL SIGN-OFF",
+        title: "Quality check",
         items: [
           `Lower vehicle and run engine briefly, inspecting underneath for leaks around drain plug and filter.`,
           `Verify fluid level on dipstick, ensure zero diagnostic error codes, and confirm sign-off.`,
@@ -1367,31 +1297,14 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
 
     if (!aiRecommendations && !aiAdvisoryLoading) {
       return (
-        <View style={styles.aiWebPromptContainer}>
-          <View style={styles.aiWebPromptBadge}>
-            <Text style={styles.aiWebPromptIcon}>🧠</Text>
+        <Card style={styles.card}>
+          <View style={styles.cardHead}>
+            <Sparkles size={18} color={ui.navy} strokeWidth={2} />
+            <Text style={type.h2}>AI recommendations</Text>
           </View>
-          <View style={styles.aiWebPromptTextGroup}>
-            <Text style={styles.aiWebPromptTitle}>
-              AI Work Order Recommendations & Procedure
-            </Text>
-            <Text style={styles.aiWebPromptSubtext}>
-              Tap below to analyze task requirements for{" "}
-              <Text style={{ fontWeight: "700", color: "#0f172a" }}>
-                {selectedOrder.maintenanceType}
-              </Text>{" "}
-              and generate AI execution procedures and technical suggestions.
-            </Text>
-          </View>
-          <TouchableOpacity
-            style={styles.aiWebGenerateButton}
-            onPress={() => void loadAiAdvisory(selectedOrder)}
-          >
-            <Text style={styles.aiWebGenerateButtonText}>
-              ✨ Generate AI Recommendations
-            </Text>
-          </TouchableOpacity>
-        </View>
+          <Text style={styles.muted}>Steps, tools and safety notes for {selectedOrder.maintenanceType}.</Text>
+          <Button label="Get recommendations" tone="soft" onPress={() => void loadAiAdvisory(selectedOrder)} style={styles.cardButton} />
+        </Card>
       );
     }
 
@@ -1412,150 +1325,54 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
               priority: idx < 2 ? "HIGH" : idx < 4 ? "MEDIUM" : "NORMAL",
             }))
           : [
-              {
-                stepNumber: 1,
-                title: "Pre-Work Safety & Visual Inspection",
-                description:
-                  "Inspect workspace, secure vehicle, check for leaks/damage around area.",
-                priority: "HIGH",
-              },
-              {
-                stepNumber: 2,
-                title: "Component Disassembly & Inspection",
-                description: `Access and inspect components relevant to ${selectedOrder.maintenanceType}.`,
-                priority: "HIGH",
-              },
-              {
-                stepNumber: 3,
-                title: "Part Replacement / Fluid Service",
-                description:
-                  "Replace worn parts or fluids according to VMMS service manual standards.",
-                priority: "HIGH",
-              },
-              {
-                stepNumber: 4,
-                title: "Torque & Fastener Verification",
-                description:
-                  "Verify all bolts, fittings, and clamps are torqued to OEM specifications.",
-                priority: "MEDIUM",
-              },
-              {
-                stepNumber: 5,
-                title: "Post-Service Test & Diagnostics",
-                description:
-                  "Run engine/system test, verify zero leakage or error codes.",
-                priority: "MEDIUM",
-              },
-              {
-                stepNumber: 6,
-                title: "Sign-off & Work Order Logging",
-                description:
-                  "Log completed tasks, parts used, and updated odometer reading.",
-                priority: "LOW",
-              },
+              { stepNumber: 1, title: "Safety and visual check", description: "Inspect the workspace, secure the vehicle and check for leaks or damage around the area.", priority: "HIGH" },
+              { stepNumber: 2, title: "Take apart and inspect", description: `Access and inspect the parts for ${selectedOrder.maintenanceType}.`, priority: "HIGH" },
+              { stepNumber: 3, title: "Replace parts or fluids", description: "Replace worn parts or fluids by the VMMS service manual.", priority: "HIGH" },
+              { stepNumber: 4, title: "Check torque and fasteners", description: "Torque every bolt, fitting and clamp to the OEM spec.", priority: "MEDIUM" },
+              { stepNumber: 5, title: "Test after service", description: "Run the engine or system and check for leaks or error codes.", priority: "MEDIUM" },
+              { stepNumber: 6, title: "Sign off and log", description: "Log the tasks done, the parts used and the new odometer reading.", priority: "LOW" },
             ];
 
     return (
-      <View style={styles.aiWebCardContainer}>
-        {/* Top Header Bar */}
-        <View style={styles.aiWebHeaderBar}>
-          <View style={styles.aiWebHeaderLeft}>
-            <View style={styles.aiWebSparkleBadge}>
-              <Text style={styles.aiWebSparkleIcon}>✨</Text>
-            </View>
-            <View style={styles.aiWebHeaderTextGroup}>
-              <Text style={styles.aiWebTitle}>
-                AI Execution Recommendations & Procedure
-              </Text>
-              <Text style={styles.aiWebSubtitle}>
-                AI-driven technical procedure suggestions, required tools, and
-                execution steps for {selectedOrder.maintenanceType}.
-              </Text>
-            </View>
-          </View>
-          <TouchableOpacity
-            style={styles.aiWebReGenerateButton}
-            onPress={() => void loadAiAdvisory(selectedOrder)}
-            disabled={aiAdvisoryLoading}
-          >
-            {aiAdvisoryLoading ? (
-              <ActivityIndicator size="small" color="#ffffff" />
-            ) : (
-              <Text style={styles.aiWebReGenerateText}>
-                ✨ Re-Generate Recommendations
-              </Text>
-            )}
-          </TouchableOpacity>
+      <Card style={styles.card}>
+        <View style={styles.cardHead}>
+          <Sparkles size={18} color={ui.navy} strokeWidth={2} />
+          <Text style={[type.h2, styles.flex]}>AI recommendations</Text>
+          {aiAdvisoryLoading ? (
+            <ActivityIndicator size="small" color={ui.navy} accessibilityLabel="Getting recommendations" />
+          ) : (
+            <Pressable onPress={() => void loadAiAdvisory(selectedOrder)} style={styles.linkButton} accessibilityRole="button">
+              <Text style={styles.link}>Again</Text>
+            </Pressable>
+          )}
         </View>
-
         {aiAdvisoryLoading ? (
-          <View style={styles.aiWebLoadingBlock}>
-            <ActivityIndicator color="#1a1f6e" size="small" />
-            <Text style={styles.aiWebLoadingText}>
-              Analyzing vehicle diagnostics, checklist requirements, and
-              technical procedures for {selectedOrder.maintenanceType}...
-            </Text>
-          </View>
+          <Text style={styles.muted}>Reading the checklist for {selectedOrder.maintenanceType}…</Text>
         ) : (
-          <View style={styles.aiWebBody}>
-            {/* Step-by-Step Technical Execution Suggestions */}
-            <View style={styles.aiWebSectionBlock}>
-              <View style={styles.aiWebSectionHeaderRow}>
-                <Text style={styles.aiWebSectionHeaderIcon}>⚡</Text>
-                <Text style={styles.aiWebSectionHeaderTitle}>
-                  STEP-BY-STEP EXECUTION SUGGESTIONS
-                </Text>
+          <>
+            {checklistSteps.map((step, index) => (
+              <View key={step.stepNumber} style={[styles.aiStep, index > 0 && styles.line]}>
+                <Text style={styles.aiNumber}>{step.stepNumber}</Text>
+                <View style={styles.flex}>
+                  <Text style={styles.rowTitle}>{step.title}</Text>
+                  <Text style={styles.rowBody}>{step.description}</Text>
+                  {step.priority === "HIGH" ? <Text style={styles.rowHint}>High priority</Text> : null}
+                </View>
               </View>
-              <View style={styles.aiWebStepList}>
-                {checklistSteps.map((step) => (
-                  <View key={step.stepNumber} style={styles.aiWebStepCard}>
-                    <View style={styles.aiWebStepLeft}>
-                      <View style={styles.aiWebStepCircle}>
-                        <Text style={styles.aiWebStepCircleText}>
-                          {step.stepNumber}
-                        </Text>
-                      </View>
-                      <View style={styles.aiWebStepContent}>
-                        <Text style={styles.aiWebStepTitle}>
-                          {step.title}
-                        </Text>
-                        <Text style={styles.aiWebStepDesc}>
-                          {step.description}
-                        </Text>
-                      </View>
-                    </View>
-                    <View style={styles.aiWebPriorityBadge}>
-                      <Text style={styles.aiWebPriorityText}>
-                        {step.priority || "NORMAL"}
-                      </Text>
-                    </View>
-                  </View>
+            ))}
+            {procedureCards.map((section, index) => (
+              <View key={`${index}-${section.title}`} style={styles.aiSection}>
+                <Text style={styles.label}>{section.title}</Text>
+                {section.items.map((bullet, bulletIndex) => (
+                  <Text key={bulletIndex} style={styles.rowBody}>
+                    • {bullet}
+                  </Text>
                 ))}
               </View>
-            </View>
-
-            {/* 4 Procedure Cards (2x2 Grid / Stack) */}
-            <View style={styles.aiWebGrid}>
-              {procedureCards.map((sec, idx) => (
-                <View key={idx} style={styles.aiWebGridCard}>
-                  <View style={styles.aiWebGridCardHeader}>
-                    <Text style={styles.aiWebGridCardIcon}>🔧</Text>
-                    <Text style={styles.aiWebGridCardTitle}>{sec.title}</Text>
-                  </View>
-                  <View style={styles.aiWebGridCardBody}>
-                    {sec.items.map((bullet, bulletIdx) => (
-                      <View key={bulletIdx} style={styles.aiWebBulletRow}>
-                        <Text style={styles.aiWebBulletDot}>•</Text>
-                        <Text style={styles.aiWebBulletText}>{bullet}</Text>
-                      </View>
-                    ))}
-                  </View>
-                </View>
-              ))}
-            </View>
-          </View>
+            ))}
+          </>
         )}
-      </View>
+      </Card>
     );
   };
 
@@ -1572,6 +1389,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         selectedOrder.approvalStatus !== "Rejected"
       ));
     const executionReadOnly = isChiefMechanicRole || mechanicOrderLocked;
+    const canEditDetails = isMechanicRole && !selectedOrder.mechanicSubmitted && !mechanicOrderLocked;
     const recordedParts = getChangedExecutionItems(selectedOrder.executionItems).flatMap((item) => {
       const entry = selectedOrder.partDetails[item.id];
       return (typeof entry?.partsUsed === "string" && entry.partsUsed.trim()) || entry?.attachments?.length
@@ -1605,511 +1423,256 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         extensionReason.trim().length > 0 &&
         !extensionSubmitting,
     );
-    return (
-      <KeyboardAvoidingView
-        style={styles.container}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <Modal
-          visible={checklistRequiredError !== null}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setChecklistRequiredError(null)}
-        >
-          <View style={styles.checklistRequiredBackdrop}>
-            <View style={styles.checklistRequiredCard} accessibilityViewIsModal>
-              <View style={styles.checklistRequiredHeader}>
-                <View style={styles.checklistRequiredIcon}>
-                  <Svg width={28} height={28} viewBox="0 0 24 24" fill="none">
-                    <Path
-                      d="M12 3.25 2.55 19.5h18.9L12 3.25Z"
-                      stroke="#1a1f6e"
-                      strokeWidth={1.8}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <Path
-                      d="M12 9v4.25M12 16.25h.01"
-                      stroke="#1a1f6e"
-                      strokeWidth={1.8}
-                      strokeLinecap="round"
-                    />
-                  </Svg>
-                </View>
-                <Text style={styles.checklistRequiredTitle} accessibilityRole="header">
-                  Assigned checklist required
-                </Text>
-              </View>
-              <ScrollView
-                style={styles.checklistRequiredBody}
-                contentContainerStyle={styles.checklistRequiredBodyContent}
-                showsVerticalScrollIndicator
-              >
-                <Text style={styles.checklistRequiredMessage}>
-                  {checklistRequiredError?.split("\n")[0]}
-                </Text>
-                {checklistRequiredError
-                  ?.split("\n")
-                  .slice(1)
-                  .filter((line) => line.startsWith("- "))
-                  .map((line, index) => (
-                    <View key={`${index}-${line}`} style={styles.checklistRequiredItem}>
-                      <View style={styles.checklistRequiredBullet} />
-                      <Text style={styles.checklistRequiredItemText}>{line.slice(2)}</Text>
-                    </View>
-                  ))}
-                <View style={styles.checklistRequiredGuidance}>
-                  <Text style={styles.checklistRequiredGuidanceText}>
-                    Ask Operations to assign or refresh the checklist before starting maintenance.
-                  </Text>
-                </View>
-              </ScrollView>
-              <TouchableOpacity
-                style={styles.checklistRequiredButton}
-                onPress={() => setChecklistRequiredError(null)}
-                accessibilityRole="button"
-                accessibilityLabel="Acknowledge assigned checklist requirement"
-              >
-                <Text style={styles.checklistRequiredButtonText}>Got it</Text>
-              </TouchableOpacity>
-            </View>
+
+    const from = route.params.from ?? "Maintenance";
+    const track = workOrderTrack(selectedOrder);
+    const count = checklistCount(selectedOrder);
+    const inspectionRemark = getAutomaticInspectionRemark(selectedOrder.inspectionItems);
+    const finished = selectedOrder.status === "Completed" || selectedOrder.approvalStatus === "Verified";
+    const startsWork = isMechanicRole && canManuallyStart;
+    const showAction = !isChiefMechanicRole || (canChiefReviewSelectedOrder && activeStep === "inspection");
+    const actionDisabled = savingAction || selectedOrder.status === "Completed" || selectedOrder.status === "Cancelled" ||
+      (isChiefMechanicRole && (!selectedOrder.mechanicSubmitted || inspectionRemark === "Unverified")) ||
+      (isMechanicRole && selectedOrder.mechanicSubmitted) ||
+      (isMechanicRole && canManuallyStart && !startDateReached);
+    const actionLabel = savingAction
+      ? "Saving…"
+      : isMechanicRole
+        ? finished
+          ? "Completed"
+          : selectedOrder.mechanicSubmitted
+            ? "Waiting for the chief"
+            : startsWork
+              ? "Start work"
+              : "Mark done and send"
+        : getInspectionActionLabel(inspectionRemark);
+    const runAction = () => {
+      if (isMechanicRole) {
+        if (startsWork) startSheet.current?.open();
+        else handleCompleteOrder();
+      } else handleInspectionAction();
+    };
+    const materials = calculateWorkOrderPartsCost(selectedOrder);
+    const laborNumber = Number(selectedOrder.laborCost);
+    const laborAmount = Number.isFinite(laborNumber) && laborNumber >= 0 ? laborNumber : 0;
+    const costRows = [
+      { label: "Materials", value: materials as number | null },
+      { label: "Labor", value: (isChiefMechanicRole ? selectedOrder.laborCost : laborAmount) as number | null },
+      { label: "Total", value: Math.round((materials + (Number(selectedOrder.laborCost) || 0) + Number.EPSILON) * 100) / 100 },
+    ];
+    const renderCosts = () => (
+      <View style={styles.card} accessibilityLabel="Materials, labor and total cost">
+        {costRows.map((cost, index) => (
+          <View key={cost.label} style={[styles.costRow, index > 0 && styles.line]}>
+            <Text style={[styles.rowBody, index === costRows.length - 1 && styles.rowTitle]}>{cost.label}</Text>
+            <Text style={[styles.money, index === costRows.length - 1 && styles.moneyTotal]}>
+              {cost.value == null ? "Not recorded" : formatPeso(cost.value)}
+            </Text>
           </View>
-        </Modal>
-        <Modal
-          visible={pdfExportModal !== null}
-          transparent
-          animationType="fade"
-          statusBarTranslucent
-          onRequestClose={() => {
-            if (!isExportingPDF) setPdfExportModal(null);
-          }}
-        >
-          {pdfExportModal ? (
-            <View style={styles.pdfExportBackdrop}>
-              <View style={styles.pdfExportCard} accessibilityViewIsModal>
-                <View
-                  style={[
-                    styles.pdfExportStatusIcon,
-                    pdfExportModal.status === "success"
-                      ? styles.pdfExportSuccessIcon
-                      : pdfExportModal.status === "error"
-                        ? styles.pdfExportErrorIcon
-                        : pdfExportModal.status === "cancelled"
-                          ? styles.pdfExportCancelledIcon
-                          : styles.pdfExportInfoIcon,
-                  ]}
-                >
-                  {pdfExportModal.status === "preparing" ||
-                  pdfExportModal.status === "saving" ? (
-                    <ActivityIndicator
-                      size="large"
-                      color="#1a1f6e"
-                      accessibilityLabel={
-                        pdfExportModal.status === "preparing"
-                          ? "Preparing PDF"
-                          : "Saving PDF"
-                      }
-                    />
-                  ) : (
-                    <Svg width={28} height={28} viewBox="0 0 24 24" fill="none">
-                      <Path
-                        d={
-                          pdfExportModal.status === "success"
-                            ? "m5 12.5 4.5 4.25L19 7"
-                            : pdfExportModal.status === "error"
-                              ? "M12 8v5m0 3h.01"
-                              : pdfExportModal.status === "cancelled"
-                                ? "m7 7 10 10M17 7 7 17"
-                                : "M7 3h7l4 4v14H7zM14 3v5h5M9 13h6M9 16h6"
-                        }
-                        stroke={
-                          pdfExportModal.status === "success"
-                            ? "#16804a"
-                            : pdfExportModal.status === "error"
-                              ? "#b42318"
-                              : pdfExportModal.status === "cancelled"
-                                ? "#9a6700"
-                                : "#1a1f6e"
-                        }
-                        strokeWidth={1.8}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </Svg>
-                  )}
-                </View>
-                <Text style={styles.pdfExportTitle} accessibilityRole="header">
-                  {pdfExportModal.status === "preparing"
-                    ? "Preparing your PDF"
-                    : pdfExportModal.status === "saving"
-                      ? "Saving your PDF"
-                      : pdfExportModal.status === "success"
-                        ? "PDF downloaded"
-                        : pdfExportModal.status === "cancelled"
-                          ? "Download cancelled"
-                          : pdfExportModal.status === "print"
-                            ? "Print dialog opened"
-                            : "PDF export failed"}
-                </Text>
-                <Text
-                  style={styles.pdfExportMessage}
-                  accessibilityLiveRegion={
-                    isExportingPDF ? "polite" : "assertive"
-                  }
-                >
-                  {pdfExportModal.status === "preparing"
-                    ? "Combining work-order details and execution checklist."
-                    : pdfExportModal.status === "saving"
-                      ? "Saving the completed PDF to your device."
-                      : pdfExportModal.status === "success" ||
-                          pdfExportModal.status === "error"
-                        ? pdfExportModal.message
-                        : pdfExportModal.status === "cancelled"
-                          ? "No PDF was saved. You can try again and choose a destination folder."
-                          : "Choose Save as PDF in the print dialog to finish saving the work order."}
-                </Text>
-                {!isExportingPDF ? (
-                  <TouchableOpacity
-                    style={styles.pdfExportButton}
-                    onPress={() => setPdfExportModal(null)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Close PDF export message"
-                  >
-                    <Text style={styles.pdfExportButtonText}>Done</Text>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            </View>
-          ) : null}
-        </Modal>
-        <Modal
-          visible={previewAttachmentUri !== null}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setPreviewAttachmentUri(null)}
-        >
-          <Pressable
-            style={styles.attachmentPreviewBackdrop}
-            onPress={() => setPreviewAttachmentUri(null)}
-            accessibilityRole="button"
-            accessibilityLabel="Close attachment preview"
-          >
-            {previewAttachmentUri ? (
-              <View
-                style={styles.attachmentPreviewImageFrame}
-                onStartShouldSetResponder={() => true}
-              >
-                <Image
-                  source={{ uri: previewAttachmentUri }}
-                  style={styles.attachmentPreviewImage}
-                  resizeMode="contain"
-                  onError={() => {
-                    setPreviewAttachmentUri(null);
-                    Alert.alert("Attachment unavailable", "The image could not be decoded. Please upload it again.");
-                  }}
-                />
-              </View>
-            ) : null}
+        ))}
+      </View>
+    );
+    const checklistNoItems = checklistRequiredError?.startsWith("No ") ?? false;
+
+    return (
+      <View style={[styles.page, { paddingTop: insets.top }]}>
+        <View style={styles.topbar}>
+          <Pressable onPress={closeOrder} style={styles.back} accessibilityRole="button" accessibilityLabel={`Back to ${from}`}>
+            <ChevronLeft size={24} color={ui.navy} />
+            <Text style={styles.backText}>{from}</Text>
           </Pressable>
-        </Modal>
-        {/* Detail Header */}
-        <View style={styles.detailHeaderBar}>
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={closeOrder}
+          <View style={styles.flex} />
+          <IconButton icon={MoreHorizontal} label="More" tone="plain" onPress={() => menuSheet.current?.open()} />
+        </View>
+        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+          <ScrollView
+            ref={detailScrollRef}
+            style={styles.flex}
+            stickyHeaderIndices={[1]}
+            contentContainerStyle={[
+              styles.scrollContent,
+              activeStep === "execution" &&
+                keyboardVisible && {
+                  paddingBottom: Math.max(24, detailViewportHeight / 2),
+                },
+            ]}
+            onLayout={(event) => {
+              const height = event.nativeEvent.layout.height;
+              detailViewportHeightRef.current = height;
+              setDetailViewportHeight(height);
+              if (keyboardVisibleRef.current && focusedExecutionCardLayoutRef.current) {
+                requestAnimationFrame(() => centerFocusedExecutionCard());
+              }
+            }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            refreshControl={refreshControl}
           >
-            <Text style={styles.backButtonText}>‹ {route.params.from ?? "Maintenance"}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.exportButton}
-            onPress={() => void exportPDF()}
-            disabled={isExportingPDF}
-            accessibilityRole="button"
-            accessibilityLabel="Export work order details and execution to PDF"
-            accessibilityState={{ busy: isExportingPDF, disabled: isExportingPDF }}
-          >
-            <View style={styles.exportButtonContent}>
-              {isExportingPDF ? (
-                <ActivityIndicator size="small" color="#ffffff" />
-              ) : (
-                <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
-                  <Path
-                    d="M12 3v11m0 0 4-4m-4 4-4-4M5 17v3h14v-3"
-                    stroke="#ffffff"
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </Svg>
-              )}
-              <Text style={styles.exportButtonText}>
-                {isExportingPDF ? "Preparing PDF..." : "Export to PDF"}
-              </Text>
-            </View>
-          </TouchableOpacity>
-        </View>
-
-        {/* Template Banner */}
-        <View style={styles.templateBanner}>
-          <Text style={styles.templateBannerText}>
-            ✓ USING TEMPLATE {selectedOrder.template}
-          </Text>
-        </View>
-
-        {/* Step Bar */}
-        <View style={styles.stepBar}>
-          {visibleSteps.map((item) => (
-            <TouchableOpacity
-              key={item.key}
-              style={[
-                styles.stepButton,
-                activeStep === item.key && styles.stepButtonActive,
-              ]}
-              onPress={() => {
-                setActivePartSuggestionItemId(null);
-                setActiveStep(item.key);
-              }}
-            >
-              <Text
-                style={[
-                  styles.stepButtonText,
-                  activeStep === item.key && styles.stepButtonTextActive,
-                ]}
-              >
-                {item.label}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <ScrollView
-          ref={detailScrollRef}
-          style={styles.detailScroll}
-          contentContainerStyle={[
-            styles.detailContent,
-            activeStep === "execution" &&
-              keyboardVisible && {
-                paddingBottom: Math.max(16, detailViewportHeight / 2),
-              },
-          ]}
-          onLayout={(event) => {
-            const height = event.nativeEvent.layout.height;
-            detailViewportHeightRef.current = height;
-            setDetailViewportHeight(height);
-            if (keyboardVisibleRef.current && focusedExecutionCardLayoutRef.current) {
-              requestAnimationFrame(() => centerFocusedExecutionCard());
-            }
-          }}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-          refreshControl={refreshControl}
-        >
-          {refreshFeedback}
-          {/* Step 1: Details */}
-          {activeStep === "details" && (
-            <>
-              {renderAiAdvisoryCard()}
-              {/* Maintenance Schedule Details */}
-              <View style={styles.detailCard}>
-                <View style={styles.detailStatusRow}>
-                  <Text style={styles.sectionTitle}>Maintenance Schedule Details</Text>
-                  {renderStatusBadge(selectedOrder.status)}
+            <View style={styles.headerWrap}>
+              {refreshFeedback}
+              <Card style={styles.header}>
+                <View style={styles.headerTop}>
+                  <Plate plate={selectedOrder.plate} size={24} />
+                  <PriorityTag label={priorityTag(selectedOrder.priority)} />
+                  <View style={styles.flex} />
+                  <DueTag pill={workOrderCue(selectedOrder)} />
                 </View>
-                <Text style={styles.sectionText}>
-                  Details from the maintenance schedule.
+                <Text style={styles.headerTitle}>{selectedOrder.maintenanceType}</Text>
+                <Text style={styles.headerLine}>
+                  {statusText(selectedOrder.status)} · <Text style={styles.mono}>{selectedOrder.number}</Text>
                 </Text>
-                <View style={styles.remarksSection}>
-                  <Text style={styles.remarksLabel}>Maintenance Type *</Text>
-                  <Text style={styles.sectionText}>Classify this work as Repair or Preventive.</Text>
-                  <View style={styles.pillButtonRow}>
+                {track.kind === "path" ? (
+                  <Tracker
+                    steps={WORK_ORDER_TRACKER}
+                    current={track.current}
+                    notes={track.current === 1 && count.total > 0 ? { 1: `${count.done}/${count.total} items` } : {}}
+                  />
+                ) : (
+                  <Text style={styles.offPath}>{track.label}</Text>
+                )}
+                {isMechanicRole && selectedOrder.rejectionRemarks.trim() ? (
+                  <View style={styles.remark}>
+                    <Text style={styles.remarkTitle}>Sent back by the chief</Text>
+                    <Text style={styles.remarkText}>“{selectedOrder.rejectionRemarks}”</Text>
+                  </View>
+                ) : null}
+              </Card>
+            </View>
+            <UnderlineTabs
+              tabs={visibleSteps.map((step) => ({ key: step.key, label: step.label }))}
+              current={activeStep}
+              onChange={(key) => {
+                setActivePartSuggestionItemId(null);
+                setActiveStep(key);
+              }}
+            />
+
+            {activeStep === "details" ? (
+              <View style={styles.section}>
+                {renderAiAdvisoryCard()}
+                <Card style={styles.card}>
+                  <Text style={styles.label}>Type of work</Text>
+                  <View style={styles.choices}>
                     {([
                       { value: "REPAIR" as const, label: "Repair" },
                       { value: "PREVENTIVE" as const, label: "Preventive" },
                     ]).map((option) => (
-                      <TouchableOpacity
+                      <Choice
                         key={option.value}
-                        disabled={!isMechanicRole || selectedOrder.mechanicSubmitted || mechanicOrderLocked}
-                        style={[styles.pillButton, selectedOrder.maintenanceClass === option.value && { backgroundColor: "#1a1f6e" }]}
+                        label={option.label}
+                        on={selectedOrder.maintenanceClass === option.value}
+                        disabled={!canEditDetails}
                         onPress={() => updateMaintenanceClass(selectedOrder.id, option.value)}
-                      >
-                        <Text style={[styles.pillButtonText, selectedOrder.maintenanceClass === option.value && styles.pillButtonTextActive]}>{option.label}</Text>
-                      </TouchableOpacity>
+                      />
                     ))}
                   </View>
-                </View>
-                <View style={styles.scheduleGrid}>
-                  {selectedOrder.scheduleDetails.map((detail, idx) => (
-                    <View key={idx} style={styles.scheduleItem}>
-                      <Text style={styles.scheduleLabel}>{detail.label}</Text>
-                      {detail.label === "Priority" ? renderPriorityBadge(selectedOrder.priority) : (
-                        <Text style={styles.scheduleValue}>{detail.value}</Text>
-                      )}
-                    </View>
-                  ))}
-                </View>
-                <View style={styles.remarksSection}>
-                  <Text style={styles.remarksLabel}>Odometer at Time of Service (km) *</Text>
+                  <Text style={[styles.label, styles.labelGap]}>Odometer at service (km)</Text>
                   <TextInput
-                    style={styles.partsInput}
-                    editable={isMechanicRole && !selectedOrder.mechanicSubmitted && !mechanicOrderLocked}
+                    style={[styles.input, !canEditDetails && styles.inputReadOnly]}
+                    editable={canEditDetails}
                     keyboardType="number-pad"
-                    placeholder="Enter current odometer reading"
-                    placeholderTextColor="#94a3b8"
+                    placeholder="Current reading"
+                    placeholderTextColor={ui.faint}
                     value={selectedOrder.serviceOdometerReading == null ? "" : String(selectedOrder.serviceOdometerReading)}
                     onChangeText={(text) => updateServiceOdometer(selectedOrder.id, text)}
                   />
-                </View>
+                </Card>
 
-                {isMechanicRole && selectedOrder.rejectionRemarks.trim() ? (
-                  <View style={[styles.remarksSection, { backgroundColor: "#fff7ed", paddingHorizontal: 12, borderRadius: 10 }]}>
-                    <Text style={[styles.remarksLabel, { color: "#9a3412" }]}>Chief Mechanic Rejection Remarks</Text>
-                    <Text style={styles.sectionText}>{selectedOrder.rejectionRemarks}</Text>
-                  </View>
-                ) : null}
+                <Card style={styles.listCard}>
+                  {selectedOrder.scheduleDetails.map((detail, idx) => (
+                    <View key={idx} style={[styles.infoRow, idx > 0 && styles.line]}>
+                      <Text style={styles.infoLabel}>{detail.label}</Text>
+                      <Text style={styles.infoValue}>
+                        {detail.label === "Priority" ? priorityText(selectedOrder.priority) : detail.value}
+                      </Text>
+                    </View>
+                  ))}
+                </Card>
+
                 {selectedOrder.maintenanceRemarks.trim() ? (
-                  <View style={styles.remarksSection}>
-                    <Text style={styles.remarksLabel}>Mechanic Maintenance Remarks</Text>
-                    <Text style={styles.sectionText}>{selectedOrder.maintenanceRemarks}</Text>
-                  </View>
+                  <Card style={styles.card}>
+                    <Text style={styles.label}>Mechanic’s remarks</Text>
+                    <Text style={styles.rowBody}>{selectedOrder.maintenanceRemarks}</Text>
+                  </Card>
                 ) : null}
+
                 {selectedOrder.repairReferral ? (
-                  <View
-                    style={[
-                      styles.remarksSection,
-                      {
-                        backgroundColor: "#f8fafc",
-                        borderWidth: 1,
-                        borderColor: "#e2e8f0",
-                        borderRadius: 10,
-                        paddingHorizontal: 12,
-                      },
-                    ]}
-                  >
-                    <Text style={styles.remarksLabel}>VRMS Repair Handoff</Text>
-                    <Text style={styles.sectionText}>
-                      Referral:{" "}
-                      {repairReferralStatusLabel(selectedOrder.repairReferral.status)}
-                    </Text>
+                  <Card style={styles.card}>
+                    <Text style={styles.label}>Repair handoff to VRMS</Text>
+                    <Text style={styles.rowBody}>{repairReferralStatusLabel(selectedOrder.repairReferral.status)}</Text>
                     {selectedOrder.repairReferral.repairTicketNumber ? (
-                      <Text style={styles.sectionText}>
-                        Repair ticket: {selectedOrder.repairReferral.repairTicketNumber}
+                      <Text style={styles.rowBody}>
+                        Repair ticket <Text style={styles.mono}>{selectedOrder.repairReferral.repairTicketNumber}</Text>
                       </Text>
                     ) : null}
                     {selectedOrder.repairReferral.repairStatus ? (
-                      <Text style={styles.sectionText}>
-                        Repair status:{" "}
-                        {formatRepairStatus(selectedOrder.repairReferral.repairStatus)}
-                      </Text>
+                      <Text style={styles.rowBody}>Repair status: {formatRepairStatus(selectedOrder.repairReferral.repairStatus)}</Text>
                     ) : null}
                     {selectedOrder.repairReferral.outsideShopName ? (
-                      <Text style={styles.sectionText}>
-                        Outside shop: {selectedOrder.repairReferral.outsideShopName}
-                      </Text>
+                      <Text style={styles.rowBody}>Outside shop: {selectedOrder.repairReferral.outsideShopName}</Text>
                     ) : null}
                     {selectedOrder.repairReferral.outcomeReason ? (
-                      <Text style={styles.sectionText}>
-                        {selectedOrder.repairReferral.status === "REJECTED"
-                          ? "VRMS rejection reason"
-                          : "VRMS update"}: {selectedOrder.repairReferral.outcomeReason}
+                      <Text style={styles.rowBody}>
+                        {selectedOrder.repairReferral.status === "REJECTED" ? "Why VRMS turned it down" : "VRMS update"}:{" "}
+                        {selectedOrder.repairReferral.outcomeReason}
                       </Text>
                     ) : null}
-                  </View>
+                  </Card>
                 ) : selectedOrder.approvalStatus === "For Repair" ? (
-                  <View
-                    style={[
-                      styles.remarksSection,
-                      {
-                        backgroundColor: "#f8fafc",
-                        borderWidth: 1,
-                        borderColor: "#e2e8f0",
-                        borderRadius: 10,
-                        paddingHorizontal: 12,
-                      },
-                    ]}
-                  >
-                    <Text style={styles.remarksLabel}>VRMS Repair Handoff</Text>
-                    <Text style={styles.sectionText}>
-                      Referral status is not available yet. Refresh the work order after syncing.
-                    </Text>
-                  </View>
+                  <Card style={styles.card}>
+                    <Text style={styles.label}>Repair handoff to VRMS</Text>
+                    <Text style={styles.rowBody}>Not known yet. Pull down to refresh after the next sync.</Text>
+                  </Card>
                 ) : null}
 
                 {isAssignedMechanic ? (
-                  <View style={styles.extensionSection}>
-                    <View style={styles.extensionHeader}>
-                      <View style={styles.extensionHeading}>
-                        <Text style={styles.sectionTitle}>Schedule extension</Text>
-                        <Text style={styles.sectionText}>
-                          Request a due-date change for Admin review and track decisions here.
-                        </Text>
-                      </View>
-                      <TouchableOpacity
+                  <Card style={styles.card}>
+                    <View style={styles.cardHead}>
+                      <Text style={[type.h2, styles.flex]}>Schedule extension</Text>
+                      <Pressable
                         accessibilityRole="button"
                         accessibilityState={{ expanded: extensionPanelOpen }}
                         onPress={toggleExtensionPanel}
-                        style={styles.extensionToggle}
+                        style={styles.linkButton}
                       >
-                        <Text style={styles.extensionToggleText}>
-                          {extensionPanelOpen ? "Hide history" : "Request / history"}
-                        </Text>
-                      </TouchableOpacity>
+                        <Text style={styles.link}>{extensionPanelOpen ? "Hide" : "Ask for more time"}</Text>
+                      </Pressable>
                     </View>
                     {extensionPanelOpen ? (
-                      <View style={styles.extensionContent}>
+                      <View style={styles.extension}>
                         {extensionHistoryLoading ? (
-                          <ActivityIndicator
-                            accessible
-                            accessibilityLabel="Loading schedule extension history"
-                            accessibilityRole="progressbar"
-                            color="#1a1f6e"
-                          />
+                          <ActivityIndicator accessibilityLabel="Loading the extension history" color={ui.navy} />
                         ) : null}
                         {extensionHistoryError ? (
-                          <View style={styles.extensionErrorBlock}>
-                            <Text accessibilityRole="alert" style={styles.extensionError}>
+                          !extensionHistory ? (
+                            <ErrorLine message={extensionHistoryError} onRetry={() => void loadExtensionHistory(selectedOrder.id)} />
+                          ) : (
+                            <Text accessibilityRole="alert" style={styles.errorText}>
                               {extensionHistoryError}
                             </Text>
-                            {!extensionHistory ? (
-                              <TouchableOpacity
-                                accessibilityRole="button"
-                                onPress={() => void loadExtensionHistory(selectedOrder.id)}
-                                style={styles.extensionRetry}
-                              >
-                                <Text style={styles.extensionRetryText}>Retry</Text>
-                              </TouchableOpacity>
-                            ) : null}
-                          </View>
+                          )
                         ) : null}
-                        {extensionSuccessMessage ? (
-                          <Text style={styles.extensionSuccess}>{extensionSuccessMessage}</Text>
-                        ) : null}
+                        {extensionSuccessMessage ? <Text style={styles.okText}>{extensionSuccessMessage}</Text> : null}
                         {extensionHistory ? (
                           <>
-                            <Text style={styles.extensionCurrentDate}>
-                              Current target due date: {extensionHistory.currentTargetDueDate ?? "Not recorded"}
-                            </Text>
-                            <TouchableOpacity
-                              accessibilityRole="button"
-                              disabled={extensionHistoryLoading || extensionSubmitting}
-                              onPress={() => void loadExtensionHistory(selectedOrder.id)}
-                              style={styles.extensionRetry}
-                            >
-                              <Text style={styles.extensionRetryText}>Refresh extension history</Text>
-                            </TouchableOpacity>
+                            <View style={styles.infoRow}>
+                              <Text style={styles.infoLabel}>Current due date</Text>
+                              <Text style={[styles.infoValue, styles.mono]}>{extensionHistory.currentTargetDueDate ?? "Not recorded"}</Text>
+                            </View>
                             {canRequestExtension && !extensionHistory.currentTargetDueDate ? (
-                              <Text style={styles.extensionHint}>
-                                This schedule has no recorded target due date. Ask Operations to update the schedule before requesting an extension.
+                              <Text style={styles.rowHint}>
+                                This schedule has no due date yet. Ask Operations to set one before asking for more time.
                               </Text>
                             ) : null}
                             {canRequestExtension &&
                             extensionHistory.currentTargetDueDate &&
                             !hasPendingExtension &&
                             !extensionLimitReached ? (
-                              <View style={styles.extensionForm}>
-                                <Text style={styles.remarksLabel}>Proposed target due date</Text>
+                              <View style={styles.extension}>
+                                <Text style={styles.label}>New due date</Text>
                                 <TextInput
-                                  accessibilityLabel="Proposed target due date"
-                                  style={styles.partsInput}
+                                  accessibilityLabel="New due date"
+                                  style={styles.input}
                                   value={extensionRequestedDueDate}
                                   onChangeText={(value) => {
                                     setExtensionRequestedDueDate(value);
@@ -2117,2288 +1680,649 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                                     setExtensionSuccessMessage(null);
                                   }}
                                   placeholder="YYYY-MM-DD"
-                                  placeholderTextColor="#64748b"
+                                  placeholderTextColor={ui.faint}
                                   autoCapitalize="none"
                                   keyboardType="numbers-and-punctuation"
                                   maxLength={10}
                                 />
-                                {extensionRequestedDueDate.trim() &&
-                                !isValidDateOnly(extensionRequestedDueDate.trim()) ? (
-                                  <Text style={styles.extensionFieldError}>
-                                    Enter a real date in YYYY-MM-DD format.
-                                  </Text>
-                                ) : extensionRequestedDueDate.trim() &&
-                                  !extensionDateValid ? (
-                                  <Text style={styles.extensionFieldError}>
-                                    The proposed date must be later than {extensionHistory.currentTargetDueDate}.
-                                  </Text>
+                                {extensionRequestedDueDate.trim() && !isValidDateOnly(extensionRequestedDueDate.trim()) ? (
+                                  <Text style={styles.errorText}>Enter a real date as YYYY-MM-DD.</Text>
+                                ) : extensionRequestedDueDate.trim() && !extensionDateValid ? (
+                                  <Text style={styles.errorText}>Pick a date after {extensionHistory.currentTargetDueDate}.</Text>
                                 ) : null}
-                                <Text style={styles.remarksLabel}>Reason for extension</Text>
+                                <Text style={styles.label}>Why it needs more time</Text>
                                 <TextInput
-                                  accessibilityLabel="Reason for extension"
-                                  style={styles.extensionReasonInput}
+                                  accessibilityLabel="Why it needs more time"
+                                  style={[styles.input, styles.multiline]}
                                   value={extensionReason}
                                   onChangeText={(value) => {
                                     setExtensionReason(value);
                                     setExtensionHistoryError(null);
                                     setExtensionSuccessMessage(null);
                                   }}
-                                  placeholder="Explain why the schedule needs more time"
-                                  placeholderTextColor="#64748b"
+                                  placeholder="For example, waiting for a part"
+                                  placeholderTextColor={ui.faint}
                                   multiline
                                   maxLength={2000}
                                 />
-                                {!extensionReason.trim() ? (
-                                  <Text style={styles.extensionFieldError}>
-                                    A reason is required.
-                                  </Text>
-                                ) : null}
-                                <Text style={styles.extensionHint}>
-                                  {2 - extensionHistory.requests.length} request(s) remaining. A request does not change the due date until Admin approval.
+                                <Text style={styles.rowHint}>
+                                  {2 - extensionHistory.requests.length} of 2 requests left. The due date changes only when the Admin approves.
                                 </Text>
-                                <TouchableOpacity
-                                  accessibilityRole="button"
-                                  accessibilityState={{ disabled: !canSubmitExtension }}
+                                <Button
+                                  label={extensionSubmitting ? "Sending…" : "Send request"}
                                   disabled={!canSubmitExtension}
                                   onPress={() => void submitExtensionRequest()}
-                                  style={[
-                                    styles.extensionSubmit,
-                                    !canSubmitExtension && styles.extensionSubmitDisabled,
-                                  ]}
-                                >
-                                  <Text style={styles.extensionSubmitText}>
-                                    {extensionSubmitting ? "Sending request..." : "Send extension request"}
-                                  </Text>
-                                </TouchableOpacity>
+                                />
                               </View>
                             ) : null}
                             {canRequestExtension && hasPendingExtension ? (
-                              <Text style={styles.extensionHint}>
-                                An extension request is already awaiting Admin review.
-                              </Text>
+                              <Text style={styles.rowHint}>A request is waiting for the Admin.</Text>
                             ) : null}
                             {canRequestExtension && extensionLimitReached ? (
-                              <Text style={styles.extensionHint}>
-                                This schedule has reached the two-request limit.
-                              </Text>
+                              <Text style={styles.rowHint}>This schedule has used both of its requests.</Text>
                             ) : null}
                             {!canRequestExtension ? (
-                              <Text style={styles.extensionHint}>
-                                Requests are available while work is in progress. Overdue work must have been in progress before it became overdue.
+                              <Text style={styles.rowHint}>
+                                You can ask while the work is in progress, or when it became overdue while in progress.
                               </Text>
                             ) : null}
-                            <View style={styles.extensionHistory}>
-                              <Text style={styles.remarksLabel}>Request history</Text>
-                              {extensionHistory.requests.length === 0 ? (
-                                <Text style={styles.sectionText}>No extension requests yet.</Text>
-                              ) : extensionHistory.requests.map((request) => (
-                                <View key={request.id} style={styles.extensionHistoryItem}>
-                                  <View style={styles.extensionHistoryHeader}>
-                                    <Text style={styles.extensionHistoryStatus}>
-                                      {request.reviewStatus}
-                                    </Text>
-                                    <Text style={styles.extensionHistoryDate}>
-                                      {request.requestedDueDate}
-                                    </Text>
-                                  </View>
-                                  <Text style={styles.extensionHistoryBody}>
-                                    Requested {formatManilaTimestamp(request.requestedAt)} by {request.actorName}
-                                  </Text>
-                                  <Text style={styles.extensionHistoryBody}>{request.reason}</Text>
-                                  {request.reviewedAt ? (
-                                    <Text style={styles.extensionHistoryBody}>
-                                      Reviewed {formatManilaTimestamp(request.reviewedAt)}
-                                      {request.reviewedByName ? ` by ${request.reviewedByName}` : ""}
-                                    </Text>
-                                  ) : null}
-                                  {request.reviewReason ? (
-                                    <Text style={styles.extensionHistoryBody}>
-                                      Review reason: {request.reviewReason}
-                                    </Text>
-                                  ) : null}
+                            <Text style={[styles.label, styles.labelGap]}>Requests</Text>
+                            {extensionHistory.requests.length === 0 ? (
+                              <Text style={styles.muted}>None yet.</Text>
+                            ) : extensionHistory.requests.map((request, index) => (
+                              <View key={request.id} style={[styles.historyItem, index > 0 && styles.line]}>
+                                <View style={styles.infoRow}>
+                                  <Text style={styles.rowTitle}>{sentence(request.reviewStatus)}</Text>
+                                  <Text style={styles.mono}>{request.requestedDueDate}</Text>
                                 </View>
-                              ))}
-                            </View>
+                                <Text style={styles.rowHint}>
+                                  Asked {formatManilaTimestamp(request.requestedAt)} by {request.actorName}
+                                </Text>
+                                <Text style={styles.rowBody}>{request.reason}</Text>
+                                {request.reviewedAt ? (
+                                  <Text style={styles.rowHint}>
+                                    Reviewed {formatManilaTimestamp(request.reviewedAt)}
+                                    {request.reviewedByName ? ` by ${request.reviewedByName}` : ""}
+                                  </Text>
+                                ) : null}
+                                {request.reviewReason ? <Text style={styles.rowBody}>“{request.reviewReason}”</Text> : null}
+                              </View>
+                            ))}
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={extensionHistoryLoading || extensionSubmitting}
+                              onPress={() => void loadExtensionHistory(selectedOrder.id)}
+                              style={styles.linkButton}
+                            >
+                              <Text style={styles.link}>Refresh</Text>
+                            </Pressable>
                           </>
                         ) : null}
                       </View>
                     ) : null}
-                  </View>
+                  </Card>
                 ) : null}
 
-                {/* Parts Used Section */}
-                <View style={styles.partsSection}>
-                  <Text style={styles.sectionTitle}>
-                    Parts Used, Cost, and Photos
-                  </Text>
-                  <Text style={styles.sectionText}>
-                    Labor, materials, uploads, and supporting documentation for
-                    this work order.
-                  </Text>
+                <Card style={styles.card}>
+                  <Text style={type.h2}>Parts and photos</Text>
                   {recordedParts.length === 0 ? (
-                    <Text style={styles.emptyPartsText}>
-                      No parts recorded for this work order.
-                    </Text>
+                    <Text style={[styles.muted, styles.topGap]}>No parts recorded yet.</Text>
                   ) : (
-                    recordedParts.map(({ item, entry }) => (
-                      <View key={item.id} style={styles.partsItemCard}>
-                        <Text style={styles.partsItemTitle}>{item.label}</Text>
-                        <View style={styles.partsItemRow}>
-                          <View style={styles.partsItemColumn}>
-                            <Text style={styles.partsLabel}>Parts Used</Text>
-                            <Text style={styles.partsValue}>
-                              {entry.partsUsed}
-                            </Text>
-                          </View>
-                          <View style={styles.partsItemColumn}>
-                            <Text style={styles.partsLabel}>Quantity</Text>
-                            <Text style={styles.partsValue}>
-                              {entry.quantity || "N/A"}
-                            </Text>
-                          </View>
-                          <View style={styles.partsItemColumn}>
-                            <Text style={styles.partsLabel}>Unit price</Text>
-                            <Text style={styles.partsValue}>
-                              {formatPeso(Number.parseFloat(entry.materialCost || "0") || 0)}
-                            </Text>
-                          </View>
-                          <View style={styles.partsItemColumn}>
-                            <Text style={styles.partsLabel}>Line total</Text>
-                            <Text style={styles.partsValue}>
-                              {formatPeso(calculatePartLineTotal(entry.quantity, entry.materialCost))}
-                            </Text>
-                          </View>
-                        </View>
-                        {Array.isArray(entry.attachments) && entry.attachments.length > 0 ? (
-                          <View style={styles.partsItemRow}>
-                            {entry.attachments.map((file) => (
-                              <View key={file.id} style={styles.attachmentActionRow}>
+                    recordedParts.map(({ item, entry }, index) => (
+                      <View key={item.id} style={[styles.partBlock, index > 0 && styles.line]}>
+                        <Text style={styles.rowTitle}>{item.label}</Text>
+                        <Text style={styles.rowBody}>
+                          {entry.partsUsed || "No part name"} · {entry.quantity || "–"} ×{" "}
+                          {formatPeso(Number.parseFloat(entry.materialCost || "0") || 0)}
+                        </Text>
+                        <Text style={styles.money}>{formatPeso(calculatePartLineTotal(entry.quantity, entry.materialCost))}</Text>
+                        {Array.isArray(entry.attachments) && entry.attachments.length > 0
+                          ? entry.attachments.map((file) => (
+                              <View key={file.id} style={styles.fileRow}>
                                 {file.storageName ? (
-                                  <TouchableOpacity onPress={() => void viewAttachment(selectedOrder.id, file)}>
-                                    <Text style={[styles.partsValue, styles.attachmentLink]}>View {file.name}</Text>
-                                  </TouchableOpacity>
+                                  <Pressable onPress={() => void viewAttachment(selectedOrder.id, file)} style={styles.flex} accessibilityRole="button">
+                                    <Text style={styles.link} numberOfLines={1}>View {file.name}</Text>
+                                  </Pressable>
                                 ) : (
-                                  <Text style={styles.legacyAttachmentText}>Re-upload “{file.name}” to make it viewable.</Text>
+                                  <Text style={[styles.rowHint, styles.flex]}>Upload “{file.name}” again to view it.</Text>
                                 )}
-                                {isMechanicRole && selectedOrder.assignedMechanicId === user.id && file.storageName && (
-                                  <TouchableOpacity onPress={() => void removeAttachment(selectedOrder.id, item.id, file.id)}>
-                                    <Text style={styles.attachmentDelete}>Delete</Text>
-                                  </TouchableOpacity>
-                                )}
+                                {isMechanicRole && selectedOrder.assignedMechanicId === user.id && file.storageName ? (
+                                  <Pressable onPress={() => void removeAttachment(selectedOrder.id, item.id, file.id)} style={styles.linkButton} accessibilityRole="button">
+                                    <Text style={styles.danger}>Delete</Text>
+                                  </Pressable>
+                                ) : null}
                               </View>
-                            ))}
-                          </View>
+                            ))
+                          : null}
+                      </View>
+                    ))
+                  )}
+                </Card>
+              </View>
+            ) : null}
+
+            {activeStep === "execution" ? (
+              <View
+                style={styles.section}
+                onLayout={(event) => {
+                  executionDetailCardTopRef.current = event.nativeEvent.layout.y;
+                  if (keyboardVisibleRef.current && focusedExecutionCardLayoutRef.current) {
+                    requestAnimationFrame(() => centerFocusedExecutionCard());
+                  }
+                }}
+              >
+                <Card style={styles.listCard}>
+                  {isChiefMechanicRole ? (
+                    <Text style={[styles.rowHint, styles.listNote]}>
+                      The mechanic’s progress. Checked and Changed count as done.
+                    </Text>
+                  ) : null}
+                  {selectedOrder.executionItems.length === 0 ? (
+                    <Text style={[styles.muted, styles.listNote]}>No checklist items for this template yet.</Text>
+                  ) : (
+                    selectedOrder.executionItems.map((item, index) => (
+                      <View
+                        key={item.id}
+                        style={[styles.itemBlock, (index > 0 || isChiefMechanicRole) && styles.line]}
+                        onLayout={(event) => {
+                          const { y, height } = event.nativeEvent.layout;
+                          executionCardLayoutsRef.current.set(item.id, { y, height });
+                        }}
+                      >
+                        <Text style={styles.rowTitle}>{item.label}</Text>
+                        {item.instruction ? <Text style={styles.rowBody}>{item.instruction}</Text> : null}
+                        {item.expectedResult ? <Text style={styles.rowBody}>Expected: {item.expectedResult}</Text> : null}
+                        {item.requiresNote || item.requiresPhoto ? (
+                          <Text style={styles.rowHint}>
+                            Needs a {[item.requiresNote ? "note" : null, item.requiresPhoto ? "photo" : null].filter(Boolean).join(" and a ")}
+                          </Text>
+                        ) : null}
+                        <View style={styles.choices}>
+                          {[
+                            { key: "checked" as const, label: "Checked" },
+                            { key: "changed" as const, label: "Changed" },
+                            { key: "notChecked" as const, label: "Not checked" },
+                          ].map((option) => (
+                            <Choice
+                              key={option.key}
+                              label={option.label}
+                              on={item.status === option.key}
+                              disabled={executionReadOnly}
+                              onPress={() => {
+                                haptic.tick();
+                                updateExecutionStatus(selectedOrder.id, item.id, option.key);
+                              }}
+                            />
+                          ))}
+                        </View>
+                        {executionReadOnly && item.status === "pending" ? <Text style={styles.rowHint}>Not marked yet</Text> : null}
+                        {!executionReadOnly || item.note ? (
+                          <TextInput
+                            style={[styles.input, executionReadOnly && styles.inputReadOnly]}
+                            editable={!executionReadOnly}
+                            placeholder={item.requiresNote ? "Note (needed)" : "Note"}
+                            placeholderTextColor={ui.faint}
+                            value={item.note}
+                            onFocus={() => focusExecutionCard(executionCardLayoutsRef.current.get(item.id) ?? null)}
+                            onChangeText={(text) => updateExecutionNote(selectedOrder.id, item.id, text)}
+                          />
                         ) : null}
                       </View>
                     ))
                   )}
+                </Card>
+                <View
+                  style={styles.card}
+                  onLayout={(event) => {
+                    const { y, height } = event.nativeEvent.layout;
+                    maintenanceRemarksLayoutRef.current = { y, height };
+                  }}
+                >
+                  <Text style={styles.label}>Work remarks</Text>
+                  <TextInput
+                    style={[styles.input, styles.multiline, executionReadOnly && styles.inputReadOnly]}
+                    editable={!executionReadOnly}
+                    placeholder="What was done, and anything the chief should know"
+                    placeholderTextColor={ui.faint}
+                    multiline
+                    value={selectedOrder.maintenanceRemarks}
+                    onFocus={() => focusExecutionCard(maintenanceRemarksLayoutRef.current)}
+                    onChangeText={(text) => updateMaintenanceRemarks(selectedOrder.id, text)}
+                  />
                 </View>
               </View>
-            </>
-          )}
+            ) : null}
 
-          {/* Step 2: Execution */}
-          {activeStep === "execution" && (
-            <View
-              style={styles.detailCard}
-              onLayout={(event) => {
-                executionDetailCardTopRef.current = event.nativeEvent.layout.y;
-                if (keyboardVisibleRef.current && focusedExecutionCardLayoutRef.current) {
-                  requestAnimationFrame(() => centerFocusedExecutionCard());
-                }
-              }}
-            >
-              <Text style={styles.sectionTitle}>Execution Checklist</Text>
-              <Text style={styles.sectionText}>
-                {isChiefMechanicRole
-                  ? "Read-only view of the Mechanic's checklist progress. Checked and Changed items count as complete."
-                  : "Mark each item as Checked, Changed, or Not Checked and capture notes."}
-              </Text>
-              {selectedOrder.executionItems.length === 0 ? (
-                <Text style={styles.emptyPartsText}>
-                  No checklist items are available for this template yet.
-                </Text>
-              ) : (
-                selectedOrder.executionItems.map((item) => {
-                  const statusLabel =
-                    item.status === "changed"
-                      ? "PARTS CHANGE REQUIRED"
-                      : item.status === "checked"
-                        ? "CHECKED"
-                        : item.status === "notChecked"
-                          ? "NOT CHECKED"
-                          : "PENDING";
+            {activeStep === "parts" ? (
+              <View style={styles.section}>
+                <Card style={styles.card}>
+                  <Text style={styles.label}>Labor cost (₱)</Text>
+                  <TextInput
+                    style={[styles.input, !canEditDetails && styles.inputReadOnly]}
+                    editable={canEditDetails}
+                    keyboardType="decimal-pad"
+                    placeholder="0.00"
+                    placeholderTextColor={ui.faint}
+                    value={selectedOrder.laborCost == null ? "" : String(selectedOrder.laborCost)}
+                    onChangeText={(text) => updateLaborCost(selectedOrder.id, text)}
+                  />
+                  <Text style={styles.rowHint}>The total adds the parts below and the labor when you send it.</Text>
+                </Card>
 
+                {selectedOrder.executionItems.filter((item) => item.status === "changed" || item.requiresPhoto).map((item) => {
+                  const partEntry = selectedOrder.partDetails[item.id] ?? createDefaultPartDetailEntry();
+                  const partsQuery = partEntry.partsUsed.trim().toLowerCase();
+                  const suggestions = partsQuery
+                    ? partNameSuggestions.filter((name) => name.toLowerCase().includes(partsQuery)).slice(0, 5)
+                    : [];
                   return (
-                    <View
-                      key={item.id}
-                      style={styles.checklistItemCard}
-                      onLayout={(event) => {
-                        const { y, height } = event.nativeEvent.layout;
-                        executionCardLayoutsRef.current.set(item.id, { y, height });
-                      }}
-                    >
-                      <Text style={styles.checklistItemLabel}>
-                        {item.label}
-                      </Text>
-                      {item.instruction ? <Text style={styles.sectionText}>{item.instruction}</Text> : null}
-                      {item.expectedResult ? <Text style={styles.sectionText}>Expected: {item.expectedResult}</Text> : null}
-                      {item.requiresNote || item.requiresPhoto ? (
-                        <Text style={styles.sectionText}>
-                          Required evidence: {[item.requiresNote ? "note" : null, item.requiresPhoto ? "photo" : null].filter(Boolean).join(" and ")}.
-                        </Text>
+                    <Card key={item.id} style={styles.card}>
+                      <Text style={type.h2}>{item.label}</Text>
+                      {item.requiresPhoto ? <Text style={styles.rowHint}>Needs a photo</Text> : null}
+                      {item.status === "changed" ? (
+                        <>
+                          <Text style={[styles.label, styles.labelGap]}>Part used</Text>
+                          <TextInput
+                            accessibilityLabel={`Part used for ${item.label}`}
+                            style={[styles.input, executionReadOnly && styles.inputReadOnly]}
+                            editable={!executionReadOnly}
+                            value={partEntry.partsUsed}
+                            onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "partsUsed", text)}
+                            placeholder="Part name"
+                            placeholderTextColor={ui.faint}
+                            onFocus={() => setActivePartSuggestionItemId(item.id)}
+                          />
+                          {activePartSuggestionItemId === item.id && !executionReadOnly && partsQuery ? (
+                            <View style={styles.suggestions}>
+                              {suggestions.length ? (
+                                suggestions.map((name) => (
+                                  <Pressable
+                                    key={name}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Use part name ${name}`}
+                                    onPress={() => {
+                                      updatePartDetailField(selectedOrder.id, item.id, "partsUsed", name);
+                                      setActivePartSuggestionItemId(null);
+                                    }}
+                                    style={styles.suggestion}
+                                  >
+                                    <Text style={styles.rowBody}>{name}</Text>
+                                  </Pressable>
+                                ))
+                              ) : (
+                                <Text style={[styles.rowHint, styles.suggestionEmpty]}>No earlier part has this name. A new name is fine.</Text>
+                              )}
+                            </View>
+                          ) : null}
+                          <View style={styles.fieldRow}>
+                            <View style={styles.flex}>
+                              <Text style={styles.label}>Quantity</Text>
+                              <TextInput
+                                style={[styles.input, executionReadOnly && styles.inputReadOnly]}
+                                editable={!executionReadOnly}
+                                value={partEntry.quantity}
+                                keyboardType="numeric"
+                                onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "quantity", text)}
+                                onFocus={() => setActivePartSuggestionItemId(null)}
+                                placeholder="0"
+                                placeholderTextColor={ui.faint}
+                              />
+                            </View>
+                            <View style={styles.flex}>
+                              <Text style={styles.label}>Unit price (₱)</Text>
+                              <TextInput
+                                style={[styles.input, executionReadOnly && styles.inputReadOnly]}
+                                editable={!executionReadOnly}
+                                value={partEntry.materialCost}
+                                keyboardType="decimal-pad"
+                                onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "materialCost", text)}
+                                onFocus={() => setActivePartSuggestionItemId(null)}
+                                placeholder="0.00"
+                                placeholderTextColor={ui.faint}
+                              />
+                            </View>
+                          </View>
+                          <Text style={styles.rowHint}>
+                            Line total <Text style={styles.mono}>{formatPeso(calculatePartLineTotal(partEntry.quantity, partEntry.materialCost))}</Text>
+                          </Text>
+                        </>
                       ) : null}
-                      <View style={styles.checklistItemStatus}>
-                        <Text style={styles.statusLabel}>{statusLabel}</Text>
-                      </View>
-                      <View style={styles.pillButtonRow}>
-                        {[
-                          { key: "checked", label: "Checked" },
-                          { key: "changed", label: "Changed" },
-                          { key: "notChecked", label: "Not Checked" },
-                        ].map((option) => (
-                          <TouchableOpacity
-                            key={option.key}
-                            disabled={executionReadOnly}
-                            style={[
-                              styles.pillButton,
-                              item.status === option.key && {
-                                backgroundColor: "#1a1f6e",
-                              },
-                            ]}
-                            onPress={() =>
-                              updateExecutionStatus(
-                                selectedOrder.id,
-                                item.id,
-                                option.key as ExecutionItem["status"],
-                              )
-                            }
+                      <View style={[styles.cardHead, styles.labelGap]}>
+                        <Text style={[styles.label, styles.flex]}>Photos {partEntry.attachments.length}/5</Text>
+                        {!executionReadOnly ? (
+                          <Pressable
+                            onPress={() => openAttachSheet(selectedOrder.id, item.id)}
+                            style={styles.addPhoto}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Add a photo for ${item.label}`}
                           >
-                            <Text
-                              style={[
-                                styles.pillButtonText,
-                                item.status === option.key &&
-                                  styles.pillButtonTextActive,
-                              ]}
-                            >
-                              {option.label}
-                            </Text>
-                          </TouchableOpacity>
+                            <Camera size={18} color={ui.navy} />
+                            <Text style={styles.link}>Add</Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                      {partEntry.attachments.length === 0 ? (
+                        <Text style={styles.muted}>No photos yet.</Text>
+                      ) : (
+                        partEntry.attachments.map((attachment) => (
+                          <View key={attachment.id} style={styles.fileRow}>
+                            {attachment.storageName ? (
+                              <Pressable onPress={() => void viewAttachment(selectedOrder.id, attachment)} style={styles.flex} accessibilityRole="button">
+                                <Text style={styles.link} numberOfLines={1}>
+                                  {attachment.name} <Text style={styles.rowHint}>{attachment.sizeMb} MB</Text>
+                                </Text>
+                              </Pressable>
+                            ) : (
+                              <Text style={[styles.rowHint, styles.flex]}>Upload “{attachment.name}” again to view it.</Text>
+                            )}
+                            {isMechanicRole && selectedOrder.assignedMechanicId === user.id && attachment.storageName && !mechanicOrderLocked ? (
+                              <Pressable onPress={() => void removeAttachment(selectedOrder.id, item.id, attachment.id)} style={styles.linkButton} accessibilityRole="button">
+                                <Text style={styles.danger}>Delete</Text>
+                              </Pressable>
+                            ) : null}
+                          </View>
+                        ))
+                      )}
+                    </Card>
+                  );
+                })}
+
+                {getChangedExecutionItems(selectedOrder.executionItems).length > 0 ? renderCosts() : null}
+
+                {selectedOrder.executionItems.every((item) => item.status !== "changed" && !item.requiresPhoto) ? (
+                  <Text style={[styles.muted, styles.listNote]}>No changed items and no photos needed for this work order.</Text>
+                ) : null}
+              </View>
+            ) : null}
+
+            {activeStep === "inspection" && isChiefMechanicRole ? (
+              <View style={styles.section}>
+                <Text style={[styles.rowHint, styles.listNote]}>Check the work {selectedOrder.mechanic} sent.</Text>
+                {canChiefReviewSelectedOrder ? renderCosts() : null}
+                <Card style={styles.listCard}>
+                  {selectedOrder.inspectionItems.map((item, index) => (
+                    <View key={item.id} style={[styles.itemBlock, index > 0 && styles.line]}>
+                      <Text style={styles.rowTitle}>{item.label}</Text>
+                      <View style={styles.choices}>
+                        {[
+                          { key: "pass" as const, label: "Pass" },
+                          { key: "fail" as const, label: "Fail" },
+                        ].map((option) => (
+                          <Choice
+                            key={option.key}
+                            label={option.label}
+                            on={item.status === option.key}
+                            tone={option.key === "fail" ? "fail" : "on"}
+                            onPress={() => {
+                              haptic.tick();
+                              updateInspectionStatus(selectedOrder.id, item.id, option.key);
+                            }}
+                          />
                         ))}
                       </View>
                       <TextInput
-                        style={styles.noteInput}
-                        editable={!executionReadOnly}
-                        placeholder={item.requiresNote ? "Add required note" : "Add note"}
-                        placeholderTextColor="#94a3b8"
+                        style={styles.input}
+                        placeholder="Remark"
+                        placeholderTextColor={ui.faint}
                         value={item.note}
-                        onFocus={() =>
-                          focusExecutionCard(executionCardLayoutsRef.current.get(item.id) ?? null)
-                        }
-                        onChangeText={(text) =>
-                          updateExecutionNote(selectedOrder.id, item.id, text)
-                        }
+                        onChangeText={(text) => updateInspectionNote(selectedOrder.id, item.id, text)}
                       />
                     </View>
-                  );
-                })
-              )}
-
-              <View
-                style={styles.remarksSection}
-                onLayout={(event) => {
-                  const { y, height } = event.nativeEvent.layout;
-                  maintenanceRemarksLayoutRef.current = { y, height };
-                }}
-              >
-                <Text style={styles.remarksLabel}>Maintenance Work Remarks</Text>
-                <Text style={styles.sectionText}>Describe the maintenance work performed and any additional information about this activity.</Text>
-                <TextInput
-                  style={styles.remarksInput}
-                  editable={!executionReadOnly}
-                  placeholder="Describe the work performed"
-                  placeholderTextColor="#94a3b8"
-                  multiline
-                  value={selectedOrder.maintenanceRemarks}
-                  onFocus={() => focusExecutionCard(maintenanceRemarksLayoutRef.current)}
-                  onChangeText={(text) => updateMaintenanceRemarks(selectedOrder.id, text)}
-                />
-              </View>
-
-            </View>
-          )}
-
-          {/* Step 3: Parts, Cost & Photos */}
-          {activeStep === "parts" && (
-            <View style={styles.detailCard}>
-              <Text style={styles.sectionTitle}>Parts, Cost & Photos</Text>
-              <Text style={styles.sectionText}>
-                Record parts used against changed checklist items. Existing names are suggested, but any new part name is allowed.
-              </Text>
-              <View style={styles.remarksSection}>
-                <Text style={styles.remarksLabel}>Labor Cost (₱) *</Text>
-                <TextInput
-                  style={styles.partsInput}
-                  editable={isMechanicRole && !selectedOrder.mechanicSubmitted && !mechanicOrderLocked}
-                  keyboardType="decimal-pad"
-                  placeholder="Enter labor cost"
-                  placeholderTextColor="#94a3b8"
-                  value={selectedOrder.laborCost == null ? "" : String(selectedOrder.laborCost)}
-                  onChangeText={(text) => updateLaborCost(selectedOrder.id, text)}
-                />
-                <Text style={styles.sectionText}>
-                  Total maintenance cost is computed from itemized parts and labor when submitted.
-                </Text>
-              </View>
-
-              {selectedOrder.executionItems.filter((item) => item.status === "changed" || item.requiresPhoto).map((item) => {
-                const partEntry = selectedOrder.partDetails[item.id] ?? {
-                  partsUsed: "",
-                  quantity: "",
-                  materialCost: "",
-                  attachments: [],
-                  attachmentName: "",
-                };
-                const partsQuery = partEntry.partsUsed.trim().toLowerCase();
-                const suggestions = partsQuery
-                  ? partNameSuggestions
-                    .filter((name) => name.toLowerCase().includes(partsQuery))
-                    .slice(0, 5)
-                  : [];
-
-                return (
-                  <View key={item.id} style={styles.partsItemCard}>
-                    <Text style={styles.partsItemTitle}>{item.label}{item.requiresPhoto ? " · Photo required" : ""}</Text>
-                    {item.status === "changed" ? <>
-                    <View style={styles.partsItemRow}>
-                      <View style={styles.partsItemColumn}>
-                        <Text style={styles.partsLabel}>Parts Used</Text>
-                        <TextInput
-                          accessibilityLabel={`Parts used for ${item.label}`}
-                          style={styles.partsInput}
-                          editable={!executionReadOnly}
-                          value={partEntry.partsUsed}
-                          onChangeText={(text) =>
-                            updatePartDetailField(
-                              selectedOrder.id,
-                              item.id,
-                              "partsUsed",
-                              text,
-                            )
-                          }
-                          placeholder="Enter parts used"
-                          placeholderTextColor="#94a3b8"
-                          onFocus={() => setActivePartSuggestionItemId(item.id)}
-                        />
-                              {activePartSuggestionItemId === item.id &&
-                              !executionReadOnly &&
-                              partsQuery ? (
-                                <View style={styles.partsSuggestions}>
-                                  {suggestions.length ? suggestions.map((name) => (
-                                    <Pressable
-                                      key={name}
-                                      accessibilityRole="button"
-                                      accessibilityLabel={`Use part name ${name}`}
-                                      onPress={() => {
-                                        updatePartDetailField(
-                                          selectedOrder.id,
-                                          item.id,
-                                          "partsUsed",
-                                          name,
-                                        );
-                                        setActivePartSuggestionItemId(null);
-                                      }}
-                                      style={styles.partsSuggestion}
-                                    >
-                                      <Text style={styles.partsSuggestionText}>{name}</Text>
-                                    </Pressable>
-                                  )) : (
-                                    <Text style={styles.partsSuggestionEmpty}>
-                                      No matching prior names. You can enter a new part name.
-                                    </Text>
-                                  )}
-                                </View>
-                              ) : null}
-                      </View>
-                      <View style={styles.partsItemColumn}>
-                        <Text style={styles.partsLabel}>
-                          Number of Materials Used
-                        </Text>
-                        <TextInput
-                          style={styles.partsInput}
-                          editable={!executionReadOnly}
-                          value={partEntry.quantity}
-                          keyboardType="numeric"
-                          onChangeText={(text) =>
-                            updatePartDetailField(
-                              selectedOrder.id,
-                              item.id,
-                              "quantity",
-                              text,
-                            )
-                          }
-                          onFocus={() => setActivePartSuggestionItemId(null)}
-                          placeholder="0"
-                          placeholderTextColor="#94a3b8"
-                        />
-                      </View>
-                    </View>
-                    <View style={styles.partsItemRow}>
-                      <View style={styles.partsItemColumn}>
-                        <Text style={styles.partsLabel}>Unit price (₱)</Text>
-                        <TextInput
-                          style={styles.partsInput}
-                          editable={!executionReadOnly}
-                          value={partEntry.materialCost}
-                          keyboardType="decimal-pad"
-                          onChangeText={(text) =>
-                            updatePartDetailField(
-                              selectedOrder.id,
-                              item.id,
-                              "materialCost",
-                              text,
-                            )
-                          }
-                          onFocus={() => setActivePartSuggestionItemId(null)}
-                          placeholder="0.00"
-                          placeholderTextColor="#94a3b8"
-                        />
-                        <Text style={styles.sectionText}>
-                          Line total: {formatPeso(calculatePartLineTotal(partEntry.quantity, partEntry.materialCost))}
-                        </Text>
-                      </View>
-                    </View>
-                    </> : null}
-                    <Text style={styles.partsLabel}>Photos / Attachments</Text>
-                    <TouchableOpacity
-                      style={styles.uploadButton}
-                      disabled={executionReadOnly}
-                      onPress={() =>
-                        addAttachmentToItem(selectedOrder.id, item.id)
-                      }
-                    >
-                      <Text style={styles.uploadButtonText}>
-                        Add Attachments ({partEntry.attachments.length}/5)
-                      </Text>
-                    </TouchableOpacity>
-                    {partEntry.attachments.length === 0 ? (
-                      <Text style={styles.noFileText}>
-                        No attachments added yet.
-                      </Text>
-                    ) : (
-                      partEntry.attachments.map((attachment) => (
-                        <View key={attachment.id} style={styles.partsItemRow}>
-                          {attachment.storageName ? (
-                            <TouchableOpacity onPress={() => void viewAttachment(selectedOrder.id, attachment)}>
-                              <Text style={[styles.partsValue, styles.attachmentLink]}>
-                                {attachment.name} ({attachment.sizeMb} MB) · View
-                              </Text>
-                            </TouchableOpacity>
-                          ) : (
-                            <Text style={styles.legacyAttachmentText}>Re-upload “{attachment.name}” to make it viewable.</Text>
-                          )}
-                          {isMechanicRole && selectedOrder.assignedMechanicId === user.id && attachment.storageName && !mechanicOrderLocked && (
-                            <TouchableOpacity onPress={() => void removeAttachment(selectedOrder.id, item.id, attachment.id)}>
-                              <Text style={styles.attachmentDelete}>Delete</Text>
-                            </TouchableOpacity>
-                          )}
-                        </View>
-                      ))
-                    )}
-                  </View>
-                );
-              })}
-
-              {getChangedExecutionItems(selectedOrder.executionItems).length > 0 && (
-                <View style={styles.costSummaryRow} accessibilityLabel="Material, labor, and total cost preview">
-                  {(() => {
-                    const materials = calculateWorkOrderPartsCost(selectedOrder);
-                    const labor = Number(selectedOrder.laborCost);
-                    const laborAmount = Number.isFinite(labor) && labor >= 0 ? labor : 0;
-                    return [
-                      { label: "Materials subtotal", value: materials },
-                      { label: "Labor", value: laborAmount },
-                      { label: "Total maintenance cost", value: Math.round((materials + laborAmount + Number.EPSILON) * 100) / 100 },
-                    ].map((cost) => (
-                      <View key={cost.label} style={styles.costCard}>
-                        <Text style={styles.costLabel}>{cost.label}</Text>
-                        <Text style={styles.costValue}>{formatPeso(cost.value)}</Text>
-                      </View>
-                    ));
-                  })()}
-                </View>
-              )}
-
-              {selectedOrder.executionItems.every((item) => item.status !== "changed" && !item.requiresPhoto) && (
-                <Text style={styles.emptyPartsText}>
-                  No changed items or required photo evidence for this work order.
-                </Text>
-              )}
-
-            </View>
-          )}
-
-          {/* Chief mechanic inspection */}
-          {activeStep === "inspection" && isChiefMechanicRole && (
-            <View style={styles.detailCard}>
-              <Text style={styles.sectionTitle}>Inspection Checklist</Text>
-              <Text style={styles.sectionText}>
-                Verify the execution submitted by {selectedOrder.mechanic}.
-              </Text>
-              {canChiefReviewSelectedOrder ? (
-                <View style={styles.costSummaryRow} accessibilityLabel="Maintenance cost summary">
-                  {[
-                    { label: "Materials subtotal", value: calculateWorkOrderPartsCost(selectedOrder) },
-                    { label: "Labor", value: selectedOrder.laborCost },
-                    { label: "Total maintenance cost", value: Math.round((calculateWorkOrderPartsCost(selectedOrder) + (Number(selectedOrder.laborCost) || 0) + Number.EPSILON) * 100) / 100 },
-                  ].map((cost) => (
-                    <View key={cost.label} style={styles.costCard}>
-                      <Text style={styles.costLabel}>{cost.label}</Text>
-                      <Text style={styles.costValue}>
-                        {cost.value == null ? "Not recorded" : `₱${cost.value.toFixed(2)}`}
-                      </Text>
-                    </View>
                   ))}
-                </View>
-              ) : null}
-              {selectedOrder.inspectionItems.map((item) => (
-                <View key={item.id} style={styles.checklistItemCard}>
-                  <Text style={styles.checklistItemLabel}>{item.label}</Text>
-                  <View style={styles.pillButtonRow}>
-                    {[
-                      { key: "pass" as const, label: "Pass" },
-                      { key: "fail" as const, label: "Fail" },
-                    ].map((option) => (
-                      <TouchableOpacity
-                        key={option.key}
-                        style={[
-                          styles.pillButton,
-                          item.status === option.key && {
-                            backgroundColor:
-                              option.key === "pass" ? "#15803d" : "#b91c1c",
-                          },
-                        ]}
-                        onPress={() =>
-                          updateInspectionStatus(
-                            selectedOrder.id,
-                            item.id,
-                            option.key,
-                          )
-                        }
-                      >
-                        <Text
-                          style={[
-                            styles.pillButtonText,
-                            item.status === option.key &&
-                              styles.pillButtonTextActive,
-                          ]}
-                        >
-                          {option.label}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
+                </Card>
+                <Card style={styles.card}>
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoLabel}>Result</Text>
+                    <Text style={styles.infoValue}>{inspectionResultLabel(inspectionRemark)}</Text>
                   </View>
+                  <Text style={[styles.label, styles.labelGap]}>Inspection remarks</Text>
                   <TextInput
-                    style={styles.noteInput}
-                    placeholder="Add inspection remarks"
-                    placeholderTextColor="#94a3b8"
-                    value={item.note}
-                    onChangeText={(text) =>
-                      updateInspectionNote(selectedOrder.id, item.id, text)
-                    }
+                    style={[styles.input, styles.multiline]}
+                    placeholder="Needed when you return it"
+                    placeholderTextColor={ui.faint}
+                    multiline
+                    value={selectedOrder.inspectorRemarks}
+                    onChangeText={(text) => updateInspectorRemarks(selectedOrder.id, text)}
                   />
-                </View>
-              ))}
-              <View style={styles.chiefMechanicSection}>
-                <Text style={styles.sectionTitle}>
-                  Inspection Results Approval / Verification
-                </Text>
-                <View style={styles.inspectionStatusBanner}>
-                  <Text style={styles.inspectionStatusLabel}>
-                    Inspection Result
-                  </Text>
-                  <Text style={styles.inspectionStatusValue}>
-                    {inspectionResultLabel(
-                      getAutomaticInspectionRemark(
-                        selectedOrder.inspectionItems,
-                      ),
-                    )}
-                  </Text>
-                </View>
-                <Text style={styles.dropdownLabel}>Inspection Remarks</Text>
-                <TextInput
-                  style={styles.remarksInput}
-                  placeholder="Add inspection remarks"
-                  placeholderTextColor="#94a3b8"
-                  multiline
-                  value={selectedOrder.inspectorRemarks}
-                  onChangeText={(text) =>
-                    updateInspectorRemarks(selectedOrder.id, text)
-                  }
-                />
-                {selectedOrder.rejectionRemarks.trim() ? (
-                  <View style={styles.remarksSection}>
-                    <Text style={styles.remarksLabel}>Previous Rejection Remarks</Text>
-                    <Text style={styles.sectionText}>{selectedOrder.rejectionRemarks}</Text>
-                  </View>
-                ) : null}
+                  {selectedOrder.rejectionRemarks.trim() ? (
+                    <>
+                      <Text style={[styles.label, styles.labelGap]}>Last time it was returned</Text>
+                      <Text style={styles.rowBody}>“{selectedOrder.rejectionRemarks}”</Text>
+                    </>
+                  ) : null}
+                </Card>
               </View>
+            ) : null}
+          </ScrollView>
+
+          {showAction ? (
+            <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
+              {isMechanicRole && canManuallyStart && !startDateReached ? (
+                <Text style={styles.barNote}>
+                  {selectedOrder.startDate
+                    ? `Can start on ${formatReadableDate(selectedOrder.startDate)}`
+                    : "Can start once Operations sets a start date"}
+                </Text>
+              ) : null}
+              <Button label={actionLabel} tone="navy" disabled={actionDisabled} onPress={runAction} />
             </View>
-          )}
-        </ScrollView>
+          ) : null}
+        </KeyboardAvoidingView>
 
-        {isMechanicRole && canManuallyStart && !startDateReached ? (
-          <View style={styles.startDateNotice}>
-            <Text style={styles.startDateNoticeText}>
-              Available to start {selectedOrder.startDate
-                ? `on ${formatReadableDate(selectedOrder.startDate)}`
-                : "after Operations sets a scheduled start date"}.
-            </Text>
+        <Sheet ref={menuSheet}>
+          <Pressable
+            onPress={() => {
+              menuSheet.current?.close();
+              void exportPDF();
+            }}
+            disabled={isExportingPDF}
+            style={styles.menuRow}
+            accessibilityRole="button"
+            accessibilityLabel="Export the details and checklist to PDF"
+          >
+            <FileDown size={20} color={ui.inkSoft} />
+            <Text style={type.body}>{isExportingPDF ? "Preparing the PDF…" : "Export to PDF"}</Text>
+          </Pressable>
+        </Sheet>
+
+        <Sheet ref={startSheet} title="Start work?">
+          <Text style={type.body}>{selectedOrder.plate} moves to In progress and you can mark the checklist.</Text>
+          <View style={styles.sheetButtons}>
+            <Button label="Not yet" tone="soft" style={styles.flex} onPress={() => startSheet.current?.close()} />
+            <Button
+              label="Start work"
+              tone="gold"
+              style={styles.flex}
+              onPress={() => {
+                startSheet.current?.close();
+                void performWorkflowAction("START");
+              }}
+            />
           </View>
-        ) : null}
+        </Sheet>
 
-        {/* Bottom Navigation */}
-        <View style={styles.bottomBar}>
-          <TouchableOpacity
-            style={styles.bottomButtonSecondary}
-            onPress={() => {
-              const currentIndex = visibleSteps.findIndex(
-                (step) => step.key === activeStep,
-              );
-              const previousStep = visibleSteps[Math.max(0, currentIndex - 1)];
-              setActivePartSuggestionItemId(null);
-              setActiveStep(previousStep.key);
-            }}
-          >
-            <Text style={styles.bottomButtonSecondaryText}>Previous</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.bottomButtonPrimary}
-            onPress={() => {
-              const currentIndex = visibleSteps.findIndex(
-                (step) => step.key === activeStep,
-              );
-              const nextStep =
-                visibleSteps[
-                  Math.min(visibleSteps.length - 1, currentIndex + 1)
-                ];
-              setActivePartSuggestionItemId(null);
-              setActiveStep(nextStep.key);
-            }}
-          >
-            <Text style={styles.bottomButtonPrimaryText}>Next</Text>
-          </TouchableOpacity>
-          {(!isChiefMechanicRole || (canChiefReviewSelectedOrder && activeStep === "inspection")) ? <TouchableOpacity
-            style={[
-              styles.bottomButtonPrimary,
-              styles.inspectionActionButton,
-              (selectedOrder.status === "Completed" ||
-                selectedOrder.approvalStatus === "Verified") &&
-                styles.completedActionButton,
-              isChiefMechanicRole && getAutomaticInspectionRemark(selectedOrder.inspectionItems) ===
-                "Unverified" && styles.inspectionActionDisabled,
-            ]}
-            onPress={() => {
-              if (isMechanicRole) {
-                if (["Pending", "Due", "Overdue", "Rejected"].includes(selectedOrder.status) && !selectedOrder.mechanicSubmitted) void performWorkflowAction("START");
-                else handleCompleteOrder();
-              } else handleInspectionAction();
-            }}
-            disabled={savingAction || selectedOrder.status === "Completed" || selectedOrder.status === "Cancelled" ||
-              (isChiefMechanicRole && (!selectedOrder.mechanicSubmitted || getAutomaticInspectionRemark(selectedOrder.inspectionItems) === "Unverified")) ||
-              (isMechanicRole && selectedOrder.mechanicSubmitted) ||
-              (isMechanicRole && canManuallyStart && !startDateReached)}
-          >
-            <Text
-              style={[
-                styles.bottomButtonPrimaryText,
-                (selectedOrder.status === "Completed" ||
-                  selectedOrder.approvalStatus === "Verified") &&
-                  styles.completedActionButtonText,
-              ]}
+        <Sheet
+          ref={checklistSheet}
+          title={checklistNoItems ? "No checklist yet" : "Finish the checklist first"}
+          onClosed={() => setChecklistRequiredError(null)}
+        >
+          <Text style={type.body}>{checklistRequiredError?.split("\n")[0]}</Text>
+          {checklistRequiredError
+            ?.split("\n")
+            .slice(1)
+            .filter((line) => line.startsWith("- "))
+            .map((line, index) => (
+              <Text key={`${index}-${line}`} style={styles.rowBody}>
+                • {line.slice(2)}
+              </Text>
+            ))}
+          {checklistNoItems ? <Text style={styles.rowHint}>Ask Operations to assign or refresh the checklist.</Text> : null}
+          <Button label="Got it" onPress={() => checklistSheet.current?.close()} />
+        </Sheet>
+
+        <Sheet ref={attachSheet} title="Add a photo">
+          {([
+            { source: "camera" as const, label: "Take a photo", icon: Camera },
+            { source: "gallery" as const, label: "Choose from gallery", icon: ImageIcon },
+            { source: "files" as const, label: "Choose a file", icon: FileDown },
+          ]).map((option) => (
+            <Pressable
+              key={option.source}
+              onPress={() => {
+                attachSheet.current?.close();
+                const target = attachTarget.current;
+                if (target) void addAttachmentToItem(target.orderId, target.itemId, option.source);
+              }}
+              style={styles.menuRow}
+              accessibilityRole="button"
             >
-              {savingAction ? "Saving?" : isMechanicRole
-                ? selectedOrder.status === "Completed" || selectedOrder.approvalStatus === "Verified"
-                  ? "Completed"
-                  : selectedOrder.mechanicSubmitted
-                    ? "Awaiting Chief Review"
-                    : ["Pending", "Due", "Overdue", "Rejected"].includes(selectedOrder.status)
-                      ? "Start Work"
-                      : "Mark Done & Submit"
-                : getInspectionActionLabel(getAutomaticInspectionRemark(selectedOrder.inspectionItems))}
-            </Text>
-          </TouchableOpacity>
-          : null}
-        </View>
-      </KeyboardAvoidingView>
+              <option.icon size={20} color={ui.inkSoft} />
+              <Text style={type.body}>{option.label}</Text>
+            </Pressable>
+          ))}
+        </Sheet>
+
+        <Modal
+          visible={previewAttachmentUri !== null}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setPreviewAttachmentUri(null)}
+        >
+          <Pressable
+            style={styles.previewBackdrop}
+            onPress={() => setPreviewAttachmentUri(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Close the photo"
+          >
+            {previewAttachmentUri ? (
+              <View style={styles.previewFrame} onStartShouldSetResponder={() => true}>
+                <Image
+                  source={{ uri: previewAttachmentUri }}
+                  style={styles.previewImage}
+                  resizeMode="contain"
+                  onError={() => {
+                    setPreviewAttachmentUri(null);
+                    showToast("Couldn't show the photo", { description: "Upload it again." });
+                  }}
+                />
+              </View>
+            ) : null}
+          </Pressable>
+        </Modal>
+      </View>
     );
   }
 
   // Loading, or the work order left this person's list (the toast and Back already ran)
   return (
-    <View style={styles.container}>
-      <ActivityIndicator style={{ marginTop: 48 }} color="#1a1f6e" accessibilityLabel="Loading the work order" />
+    <View style={[styles.page, { paddingTop: insets.top }]}>
+      <View style={styles.topbar}>
+        <Pressable onPress={closeOrder} style={styles.back} accessibilityRole="button" accessibilityLabel={`Back to ${route.params.from ?? "Maintenance"}`}>
+          <ChevronLeft size={24} color={ui.navy} />
+          <Text style={styles.backText}>{route.params.from ?? "Maintenance"}</Text>
+        </Pressable>
+      </View>
+      <View style={styles.headerWrap}>
+        <SkeletonRows count={3} />
+      </View>
     </View>
   );
 }
 
+const PRIORITY_TEXT: Record<WorkOrder["priority"], string> = { HIGH: "High", MEDIUM: "Medium", LOW: "Low" };
+const priorityText = (priority: WorkOrder["priority"]) => PRIORITY_TEXT[priority] ?? priority;
+const sentence = (value: string) => value.charAt(0) + value.slice(1).toLowerCase();
+
+/** A choice chip: navy when picked (red for a failed inspection item). */
+function Choice({ label, on, onPress, disabled = false, tone = "on" }: { label: string; on: boolean; onPress: () => void; disabled?: boolean; tone?: "on" | "fail" }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="radio"
+      accessibilityState={{ selected: on, disabled }}
+      style={({ pressed }) => [
+        styles.choice,
+        on && { backgroundColor: tone === "fail" ? ui.lateFg : ui.navy, borderColor: tone === "fail" ? ui.lateFg : ui.navy },
+        disabled && !on && styles.choiceDisabled,
+        pressed && !disabled && { opacity: 0.8 },
+      ]}
+    >
+      <Text style={[styles.choiceText, on && styles.choiceTextOn]} maxFontSizeMultiplier={1.3}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  chiefQueueToggle: { flexDirection: "row", backgroundColor: "#e2e8f0", borderRadius: 12, padding: 4, gap: 4, marginBottom: 12 },
-  chiefQueueTab: { flex: 1, minHeight: 44, paddingHorizontal: 8, borderRadius: 9, alignItems: "center", justifyContent: "center" },
-  chiefQueueTabActive: { backgroundColor: "#ffffff", shadowColor: "#000", shadowOpacity: 0.06, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } },
-  chiefQueueTabText: { color: "#475569", fontSize: 11, fontWeight: "700", textAlign: "center" },
-  chiefQueueTabTextActive: { color: "#1a1f6e" },
-  chiefOrderCard: { padding: 12, gap: 8 },
-  chiefCardBody: { gap: 8 },
-  chiefVehicleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  chiefPlate: { flex: 1, minWidth: 0, color: "#0d0d0d", fontSize: 16, fontWeight: "800" },
-  chiefMetadata: { color: "#475569", fontSize: 13, fontWeight: "600" },
-  chiefChecklist: { gap: 6 },
-  chiefChecklistHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  chiefChecklistLabel: { color: "#64748b", fontSize: 11, fontWeight: "700" },
-  chiefChecklistUnavailable: { color: "#64748b", fontSize: 11 },
-  chiefOrderFooter: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
-    paddingTop: 8,
-    marginTop: 2,
-  },
-  chiefDateCreated: { flex: 1, color: "#64748b", fontSize: 11 },
-  chiefCardAction: { flexDirection: "row", alignItems: "center", gap: 2 },
-  chiefCardActionText: { color: "#1a1f6e", fontSize: 12, fontWeight: "700" },
-  progressPercent: { color: "#1a1f6e", fontSize: 12, fontWeight: "800" },
-  progressTrack: { height: 7, marginTop: 7, borderRadius: 99, overflow: "hidden", backgroundColor: "#e2e8f0" },
-  progressFill: { height: "100%", borderRadius: 99, backgroundColor: "#1a1f6e" },
-  filterPanel: { padding: 12, backgroundColor: "#ffffff", borderRadius: 12, marginBottom: 12 },
-  filterMenuSection: { marginBottom: 8 },
-  filterMenuHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
-  filterSelectedValue: { color: "#1a1f6e", fontSize: 14, fontWeight: "600", marginTop: 3 },
-  filterMenuButton: { minWidth: 44, minHeight: 44, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: "#f1f5f9" },
-  filterMenuButtonText: { color: "#1a1f6e", fontSize: 18, fontWeight: "800", letterSpacing: 1 },
-  filterOptionsMenu: { marginTop: 6, borderWidth: 1, borderColor: "#e2e8f0", borderRadius: 10, overflow: "hidden" },
-  filterOption: { minHeight: 44, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#ffffff", borderBottomWidth: 1, borderBottomColor: "#f1f5f9" },
-  filterOptionText: { color: "#334155", fontSize: 14 },
-  filterOptionTextSelected: { color: "#1a1f6e", fontWeight: "700" },
-  filterOptionCheck: { color: "#1a1f6e", fontWeight: "800", fontSize: 16 },
-  container: { flex: 1, backgroundColor: "#f1f5f9", padding: 16 },
-  listPageScroll: { flex: 1, backgroundColor: "#f1f5f9" },
-  listPageContent: { flexGrow: 1, padding: 16, paddingBottom: 24 },
-  detailScroll: { flex: 1, minHeight: 0 },
-  pageHeader: {
-    marginBottom: 12,
-  },
-  searchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 12,
-  },
-  searchInputWrap: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    borderRadius: 12,
-    backgroundColor: "#ffffff",
-    paddingLeft: 14,
-  },
-  prioritySortHint: { color: "#64748b", fontSize: 12, marginTop: -8, marginBottom: 8 },
-  searchInput: {
-    flex: 1,
-    minWidth: 0,
-    paddingHorizontal: 0,
-    paddingVertical: 12,
-    color: "#0d0d0d",
-    fontSize: 14,
-  },
-  searchClearButton: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  searchHistorySection: {
-    marginTop: -4,
-    marginBottom: 12,
-  },
-  searchHistoryHeader: {
-    minHeight: 40,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  searchHistoryExpandButton: {
-    flex: 1,
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  searchHistoryHeading: {
-    color: "#334155",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  searchHistoryExpandText: { color: "#1a1f6e", fontSize: 12, fontWeight: "700" },
-  searchHistoryClear: {
-    minHeight: 44,
-    justifyContent: "center",
-    paddingHorizontal: 8,
-  },
-  searchHistoryClearText: {
-    color: "#1a1f6e",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  searchHistoryItem: {
-    minHeight: 44,
-    justifyContent: "center",
-    paddingHorizontal: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: "#e2e8f0",
-  },
-  searchHistoryText: {
-    color: "#334155",
-    fontSize: 14,
-  },
-  searchHistoryStatus: {
-    color: "#64748b",
-    fontSize: 13,
-    paddingVertical: 8,
-  },
-  searchHistoryError: {
-    color: "#a32121",
-    fontSize: 13,
-    lineHeight: 18,
-    marginBottom: 8,
-  },
-  filterButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: "#1a1f6e",
-  },
-  filterButtonText: { color: "#ffffff", fontSize: 20, fontWeight: "700" },
-  listContent: { paddingBottom: 20, gap: 12 },
-  pagination: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 8 },
-  pageButton: { minHeight: 44, paddingHorizontal: 16, borderRadius: 10, backgroundColor: "#1a1f6e", alignItems: "center", justifyContent: "center" },
-  pageButtonDisabled: { backgroundColor: "#94a3b8" },
-  pageButtonText: { color: "#ffffff", fontWeight: "700" },
-  pageIndicator: { color: "#475569", fontWeight: "600" },
-  groupSection: { gap: 10 },
-  groupHeader: {
-    backgroundColor: "#ffffff",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    gap: 6,
-    shadowColor: "#000",
-    shadowOpacity: 0.02,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-  },
-  groupLabel: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "#94a3b8",
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
-  },
-  groupMechanicName: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#1a1f6e",
-  },
-  groupCount: {
-    fontSize: 12,
-    fontWeight: "500",
-    color: "#64748b",
-  },
-  orderCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 14,
-    gap: 10,
-    shadowColor: "#000",
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  orderCardHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  verificationMessage: {
-    color: "#92400e",
-    fontSize: 12,
-    fontWeight: "700",
-    marginTop: 8,
-  },
-  orderNumber: { fontSize: 16, fontWeight: "800", color: "#1a1f6e" },
-  statusBadge: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1.5,
-  },
-  statusPending: workOrderStatusColors.pending,
-  statusDue: workOrderStatusColors.due,
-  statusInProgress: workOrderStatusColors.inProgress,
-  statusVerification: workOrderStatusColors.verification,
-  statusRejected: workOrderStatusColors.rejected,
-  statusRepair: workOrderStatusColors.repair,
-  statusOverdue: workOrderStatusColors.overdue,
-  statusCompleted: workOrderStatusColors.completed,
-  statusBadgeText: { fontSize: 11, fontWeight: "700" },
-  chiefReviewBadge: { backgroundColor: "#fef3c7", borderColor: "#fcd34d", borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
-  chiefReviewBadgeText: { color: "#92400e", fontSize: 11, fontWeight: "700" },
-  priorityBadge: { alignSelf: "flex-start", borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 4 },
-  priorityHigh: { backgroundColor: "#fee2e2", borderColor: "#fca5a5" },
-  priorityMedium: { backgroundColor: "#fef3c7", borderColor: "#fcd34d" },
-  priorityLow: { backgroundColor: "#d1fae5", borderColor: "#6ee7b7" },
-  priorityBadgeText: { fontSize: 11, fontWeight: "800" },
-  priorityHighText: { color: "#9f1239" },
-  priorityMediumText: { color: "#92400e" },
-  priorityLowText: { color: "#065f46" },
-  cardBody: { gap: 4 },
-  cardRow: { marginTop: 8 },
-  cardBoldLabel: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#0d0d0d",
-  },
-  cardLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#64748b",
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  cardValue: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#0d0d0d",
-  },
-  orderCardFooter: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
-    paddingTop: 8,
-    marginTop: 4,
-  },
-  emptyStateCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 20,
-    alignItems: "center",
-  },
-  emptyStateTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#0d0d0d",
-    marginBottom: 6,
-  },
-  emptyStateText: {
-    color: "#64748b",
-    fontSize: 13,
-    textAlign: "center",
-  },
-  cardHint: { color: "#64748b", fontSize: 12 },
-  cardArrow: { color: "#1a1f6e", fontSize: 22, fontWeight: "700" },
-
-  /* Detail View Styles */
-  detailHeaderBar: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 6,
-    paddingVertical: 4,
-  },
-  backButton: { minHeight: 44, justifyContent: "center" },
-  backButtonText: { color: "#1a1f6e", fontWeight: "700", fontSize: 13 },
-  exportButton: {
-    minHeight: 44,
-    paddingHorizontal: 8,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: "#1a1f6e",
-    borderRadius: 8,
-  },
-  exportButtonContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  exportButtonText: { color: "#ffffff", fontWeight: "700", fontSize: 11 },
-
-  templateBanner: {
-    backgroundColor: "#f5f3ff",
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#ddd6fe",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    marginBottom: 8,
-  },
-  templateBannerText: {
-    color: "#4c1d95",
-    fontWeight: "700",
-    fontSize: 12,
-  },
-
-  stepBar: {
-    flexDirection: "row",
-    backgroundColor: "#ffffff",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 2,
-    gap: 4,
-    marginBottom: 8,
-  },
-  stepButton: {
-    flex: 1,
-    minHeight: 44,
-    justifyContent: "center",
-    alignItems: "center",
-    borderRadius: 8,
-    paddingHorizontal: 4,
-  },
-  stepButtonActive: { backgroundColor: "#1a1f6e" },
-  stepButtonText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#64748b",
-    textAlign: "center",
-  },
-  stepButtonTextActive: { color: "#ffffff" },
-  detailContent: { paddingBottom: 16, gap: 12 },
-  detailCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 18,
-    gap: 14,
-    shadowColor: "#000",
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  detailStatusRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  sectionTitle: { fontSize: 18, fontWeight: "800", color: "#0d0d0d" },
-  sectionText: { color: "#64748b", fontSize: 13, marginTop: 2 },
-  extensionSection: {
-    borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
-    paddingTop: 14,
-    marginTop: 4,
-    gap: 12,
-  },
-  extensionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  extensionHeading: { flex: 1, gap: 2 },
-  extensionToggle: {
-    minHeight: 44,
-    justifyContent: "center",
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    backgroundColor: "#eff6ff",
-  },
-  extensionToggleText: { color: "#1d4ed8", fontSize: 12, fontWeight: "700" },
-  extensionContent: { gap: 10 },
-  extensionForm: { gap: 8 },
-  extensionReasonInput: {
-    minHeight: 84,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    backgroundColor: "#ffffff",
-    color: "#0d0d0d",
-    fontSize: 13,
-    textAlignVertical: "top",
-  },
-  extensionCurrentDate: { color: "#334155", fontSize: 13, fontWeight: "700" },
-  extensionHint: { color: "#475569", fontSize: 12, lineHeight: 18 },
-  extensionFieldError: { color: "#991b1b", fontSize: 12 },
-  extensionErrorBlock: { gap: 6 },
-  extensionError: { color: "#991b1b", fontSize: 13 },
-  extensionSuccess: { color: "#065f46", fontSize: 13, fontWeight: "700" },
-  extensionRetry: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
-  extensionRetryText: { color: "#1d4ed8", fontWeight: "700" },
-  extensionSubmit: {
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 8,
-    backgroundColor: "#1a1f6e",
-    paddingHorizontal: 12,
-  },
-  extensionSubmitDisabled: { opacity: 0.55 },
-  extensionSubmitText: { color: "#ffffff", fontWeight: "700" },
-  extensionHistory: { gap: 8, marginTop: 4 },
-  extensionHistoryItem: {
-    borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
-    paddingTop: 10,
-    gap: 4,
-  },
-  extensionHistoryHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 8,
-  },
-  extensionHistoryStatus: { color: "#334155", fontSize: 12, fontWeight: "800" },
-  extensionHistoryDate: { color: "#0f172a", fontSize: 12, fontWeight: "700" },
-  extensionHistoryBody: { color: "#475569", fontSize: 12, lineHeight: 17 },
-
-  /* Schedule Details */
-  scheduleGrid: {
-    display: "flex",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 16,
-  },
-  scheduleItem: {
-    flex: 1,
-    minWidth: "48%",
-    paddingBottom: 12,
-  },
-  scheduleLabel: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "#94a3b8",
-    textTransform: "uppercase",
-    marginBottom: 6,
-    letterSpacing: 0.6,
-  },
-  scheduleValue: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: "#0d0d0d",
-  },
-
-  /* Execution Checklist */
-  checklistItemCard: {
-    backgroundColor: "#f8fafc",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 14,
-    gap: 11,
-    marginBottom: 12,
-  },
-  checklistItemLabel: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#0d0d0d",
-  },
-  checklistItemStatus: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    backgroundColor: "#f1f5f9",
-    borderRadius: 8,
-  },
-  statusLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#64748b",
-  },
-  pillButtonRow: {
-    flexDirection: "row",
-    gap: 8,
-    flexWrap: "wrap",
-  },
-  pillButton: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-    backgroundColor: "#f8fafc",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  pillButtonText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#64748b",
-  },
-  pillButtonTextActive: { color: "#ffffff" },
-
-  chiefMechanicSection: {
-    borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
-    paddingTop: 12,
-    marginTop: 8,
-    gap: 8,
-  },
-  dropdownSection: {
-    gap: 8,
-    paddingTop: 4,
-  },
-  dropdownLabel: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#64748b",
-    textTransform: "uppercase",
-  },
-  dropdownButton: {
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: "#ffffff",
-  },
-  dropdownButtonText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#0d0d0d",
-  },
-  dropdownMenu: {
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    borderRadius: 10,
-    backgroundColor: "#ffffff",
-    overflow: "hidden",
-  },
-  dropdownOption: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: "#e2e8f0",
-  },
-  dropdownOptionText: {
-    fontSize: 13,
-    color: "#0d0d0d",
-  },
-
-  /* Parts & Photos */
-  partsSection: {
-    borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
-    paddingTop: 16,
-    marginTop: 16,
-    gap: 12,
-  },
-  emptyPartsText: {
-    fontSize: 13,
-    color: "#94a3b8",
-    fontStyle: "italic",
-  },
-  partsItemCard: {
-    backgroundColor: "#f8fafc",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 14,
-    gap: 12,
-    marginBottom: 12,
-  },
-  partsItemTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#0d0d0d",
-  },
-  partsItemRow: {
-    flexDirection: "row",
-    gap: 12,
-  },
-  partsItemColumn: {
-    flex: 1,
-  },
-  partsLabel: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "#94a3b8",
-    textTransform: "uppercase",
-    marginBottom: 6,
-    letterSpacing: 0.6,
-  },
-  partsValue: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#0d0d0d",
-  },
-  attachmentLink: {
-    color: "#1a1f6e",
-    textDecorationLine: "underline",
-  },
-  activeFilterDot: {
-    position: "absolute",
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    top: 7,
-    right: 7,
-    backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#1a1f6e",
-  },
-  attachmentDelete: {
-    color: "#b91c1c",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  legacyAttachmentText: {
-    color: "#92400e",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  attachmentActionRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  attachmentPreviewBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.94)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 28,
-  },
-  attachmentPreviewImageFrame: {
-    width: "88%",
-    height: "76%",
-  },
-  attachmentPreviewImage: {
-    width: "100%",
-    height: "85%",
-  },
-  checklistRequiredBackdrop: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-    backgroundColor: "rgba(12, 17, 47, 0.66)",
-  },
-  checklistRequiredCard: {
-    width: "100%",
-    maxWidth: 420,
-    maxHeight: "88%",
-    padding: 22,
-    borderRadius: 22,
-    backgroundColor: "#ffffff",
-    shadowColor: "#0c112f",
-    shadowOpacity: 0.24,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 18,
-  },
-  checklistRequiredHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    marginBottom: 14,
-  },
-  checklistRequiredIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#fff6df",
-  },
-  checklistRequiredTitle: {
-    flex: 1,
-    color: "#1a1f6e",
-    fontSize: 19,
-    fontWeight: "800",
-    lineHeight: 25,
-  },
-  checklistRequiredBody: {
-    maxHeight: 360,
-    flexGrow: 0,
-    flexShrink: 1,
-  },
-  checklistRequiredBodyContent: {
-    gap: 12,
-    paddingBottom: 4,
-  },
-  checklistRequiredMessage: {
-    color: "#334155",
-    fontSize: 15,
-    fontWeight: "600",
-    lineHeight: 22,
-  },
-  checklistRequiredItem: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    paddingHorizontal: 2,
-  },
-  checklistRequiredBullet: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    marginTop: 7,
-    backgroundColor: "#d4a93f",
-  },
-  checklistRequiredItemText: {
-    flex: 1,
-    color: "#475569",
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  checklistRequiredGuidance: {
-    marginTop: 4,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: "#f1f5f9",
-  },
-  checklistRequiredGuidanceText: {
-    color: "#334155",
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  checklistRequiredButton: {
-    minHeight: 50,
-    marginTop: 18,
-    borderRadius: 13,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#1a1f6e",
-    shadowColor: "#1a1f6e",
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-  },
-  checklistRequiredButtonText: {
-    color: "#ffffff",
-    fontSize: 15,
-    fontWeight: "800",
-  },
-  pdfExportBackdrop: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-    backgroundColor: "rgba(12, 17, 47, 0.66)",
-  },
-  pdfExportCard: {
-    width: "100%",
-    maxWidth: 380,
-    padding: 26,
-    borderRadius: 22,
-    alignItems: "center",
-    backgroundColor: "#ffffff",
-    shadowColor: "#0c112f",
-    shadowOpacity: 0.24,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 18,
-  },
-  pdfExportStatusIcon: {
-    width: 58,
-    height: 58,
-    marginBottom: 18,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  pdfExportSuccessIcon: {
-    backgroundColor: "#e8f7ed",
-  },
-  pdfExportErrorIcon: {
-    backgroundColor: "#fff0ef",
-  },
-  pdfExportCancelledIcon: {
-    backgroundColor: "#fff6df",
-  },
-  pdfExportInfoIcon: {
-    backgroundColor: "#eef2ff",
-  },
-  pdfExportTitle: {
-    color: "#1a1f6e",
-    fontSize: 24,
-    fontWeight: "800",
-    lineHeight: 31,
-    textAlign: "center",
-  },
-  pdfExportMessage: {
-    marginTop: 8,
-    color: "#334155",
-    fontSize: 15,
-    lineHeight: 22,
-    textAlign: "center",
-  },
-  pdfExportButton: {
-    width: "100%",
-    minHeight: 50,
-    marginTop: 22,
-    borderRadius: 13,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#1a1f6e",
-    shadowColor: "#1a1f6e",
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-  },
-  pdfExportButtonText: {
-    color: "#ffffff",
-    fontSize: 15,
-    fontWeight: "800",
-  },
-  partsInput: {
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    backgroundColor: "#ffffff",
-    color: "#0d0d0d",
-    fontSize: 13,
-  },
-  partsSuggestions: {
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-    borderRadius: 8,
-    backgroundColor: "#ffffff",
-    overflow: "hidden",
-  },
-  partsSuggestion: {
-    minHeight: 44,
-    justifyContent: "center",
-    paddingHorizontal: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: "#e2e8f0",
-  },
-  partsSuggestionText: { color: "#1e293b", fontSize: 13 },
-  partsSuggestionEmpty: { color: "#475569", fontSize: 12, padding: 10 },
-  uploadButton: {
-    minHeight: 44,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    borderRadius: 8,
-    backgroundColor: "#f1f5f9",
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 4,
-  },
-  uploadButtonText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#64748b",
-  },
-  noFileText: {
-    fontSize: 12,
-    color: "#cbd5e1",
-    fontStyle: "italic",
-  },
-  costSummaryRow: {
-    flexDirection: "row",
-    gap: 12,
-    marginTop: 8,
-  },
-  costCard: {
-    flex: 1,
-    backgroundColor: "#f8fafc",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    paddingHorizontal: 12,
-    paddingVertical: 14,
-  },
-  costLabel: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "#64748b",
-    textTransform: "uppercase",
-    marginBottom: 4,
-  },
-  costValue: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#0d0d0d",
-  },
-
-  /* Inspection Checklist */
-  inspectionHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12,
-  },
-  reviewBadge: {
-    backgroundColor: "#fef3c7",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 6,
-  },
-  reviewBadgeText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#b45309",
-  },
-  inspectionItemCard: {
-    backgroundColor: "#f8fafc",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 12,
-    gap: 10,
-    marginBottom: 12,
-  },
-  inspectionItemLabel: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#0d0d0d",
-  },
-  inspectionPillRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  inspectionPillButton: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    backgroundColor: "#f8fafc",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  inspectionPillPass: {
-    backgroundColor: "#dcfce7",
-    borderColor: "#86efac",
-  },
-  inspectionPillFail: {
-    backgroundColor: "#fee2e2",
-    borderColor: "#fca5a5",
-  },
-  inspectionPillText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#64748b",
-  },
-  inspectionPillTextActive: { color: "#ffffff" },
-
-  remarksSection: {
-    gap: 8,
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
-  },
-  remarksLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#64748b",
-    textTransform: "uppercase",
-  },
-  remarksInput: {
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: "#ffffff",
-    color: "#0d0d0d",
-    fontSize: 13,
-    textAlignVertical: "top",
-  },
-  inspectionStatusBanner: {
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: "#f8fafc",
-    gap: 3,
-  },
-  inspectionStatusLabel: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "#64748b",
-    textTransform: "uppercase",
-  },
-  inspectionStatusValue: {
-    fontSize: 15,
-    fontWeight: "800",
-    color: "#1a1f6e",
-  },
-
-  resultsRow: {
-    flexDirection: "row",
-    gap: 12,
-    marginTop: 12,
-  },
-  resultsCard: {
-    flex: 1,
-    backgroundColor: "#f8fafc",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-  },
-  resultsLabel: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "#64748b",
-    textTransform: "uppercase",
-    marginBottom: 4,
-  },
-  resultsValue: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#0d0d0d",
-  },
-
-  noteInput: {
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    backgroundColor: "#ffffff",
-    color: "#0d0d0d",
-    fontSize: 13,
-  },
-
-  bottomBar: {
-    flexDirection: "row",
-    gap: 8,
-    backgroundColor: "#ffffff",
-    borderRadius: 14,
-    padding: 8,
-    marginTop: 8,
-    flexShrink: 0,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    shadowColor: "#000",
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  startDateNotice: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-    marginTop: 8,
-    backgroundColor: "#fff7ed",
-    borderWidth: 1,
-    borderColor: "#fed7aa",
-  },
-  startDateNoticeText: { color: "#9a3412", fontSize: 12, fontWeight: "600" },
-  bottomButtonSecondary: {
-    flex: 1,
-    minHeight: 44,
-    justifyContent: "center",
-    alignItems: "center",
-    borderRadius: 10,
-    backgroundColor: "#f1f5f9",
-  },
-  bottomButtonSecondaryText: {
-    color: "#0d0d0d",
-    fontWeight: "700",
-    fontSize: 13,
-  },
-  bottomButtonPrimary: {
-    flex: 1,
-    minHeight: 44,
-    justifyContent: "center",
-    alignItems: "center",
-    borderRadius: 10,
-    backgroundColor: "#1a1f6e",
-  },
-  bottomButtonPrimaryText: {
-    color: "#ffffff",
-    fontWeight: "700",
-    fontSize: 13,
-    textAlign: "center",
-  },
-  inspectionActionButton: {
-    flex: 1.35,
-    paddingHorizontal: 8,
-  },
-  inspectionActionDisabled: {
-    backgroundColor: "#94a3b8",
-  },
-  completedActionButton: {
-    backgroundColor: "#e2e8f0",
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-  },
-  completedActionButtonText: {
-    color: "#475569",
-  },
-  inspectionDecisionFooter: {
-    flex: 1.25,
-    minHeight: 44,
-    justifyContent: "center",
-    alignItems: "center",
-    borderRadius: 10,
-    paddingHorizontal: 6,
-    backgroundColor: "#1a1f6e",
-  },
-  inspectionDecisionFooterText: {
-    color: "#ffffff",
-    fontWeight: "800",
-    fontSize: 12,
-    textAlign: "center",
-  },
-
-  /* AI Features Styles */
-  headerRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12,
-  },
-  aiInsightsHeaderButton: {
-    backgroundColor: "#1a1f6e",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-  },
-  aiInsightsHeaderButtonText: {
-    color: "#ffffff",
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  aiCardContainer: {
-    backgroundColor: "#f0fdf4",
-    borderColor: "#bbf7d0",
-    borderWidth: 1.5,
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 14,
-    gap: 10,
-  },
-  aiCardHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  aiCardTitle: {
-    fontSize: 15,
-    fontWeight: "800",
-    color: "#15803d",
-  },
-  aiRefreshButton: {
-    backgroundColor: "#16a34a",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-  aiRefreshButtonText: {
-    color: "#ffffff",
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  aiLoadingBlock: {
-    paddingVertical: 14,
-    alignItems: "center",
-    gap: 8,
-  },
-  aiLoadingText: {
-    fontSize: 12,
-    color: "#166534",
-    fontWeight: "600",
-  },
-  aiCardContent: {
-    gap: 10,
-  },
-  aiAdvisoryText: {
-    fontSize: 13,
-    color: "#166534",
-    lineHeight: 18,
-    fontWeight: "500",
-  },
-  aiSectionsContainer: {
-    gap: 8,
-  },
-  aiSectionCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#bbf7d0",
-    padding: 10,
-    gap: 4,
-  },
-  aiSectionTitle: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#15803d",
-    textTransform: "uppercase",
-    marginBottom: 4,
-  },
-  aiBulletRow: {
-    flexDirection: "row",
-    gap: 6,
-    alignItems: "flex-start",
-  },
-  aiBulletDot: {
-    fontSize: 14,
-    color: "#16a34a",
-    fontWeight: "700",
-  },
-  aiBulletText: {
-    fontSize: 12,
-    color: "#334155",
-    lineHeight: 16,
-    flex: 1,
-  },
-  aiChecklistSection: {
-    marginTop: 8,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderColor: "#dcfce7",
-    gap: 8,
-  },
-  aiChecklistHeaderRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 8,
-  },
-  aiChecklistTitle: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#15803d",
-    flex: 1,
-  },
-  aiStepItem: {
-    flexDirection: "row",
-    gap: 8,
-    backgroundColor: "#ffffff",
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#dcfce7",
-  },
-  aiStepNumber: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#15803d",
-  },
-  aiStepTextContainer: {
-    flex: 1,
-    gap: 2,
-  },
-  aiStepTitle: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#0f172a",
-  },
-  aiStepPriority: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: "#dc2626",
-  },
-  aiStepDesc: {
-    fontSize: 12,
-    color: "#475569",
-    lineHeight: 16,
-  },
-
-  /* Screenshot-Matched Gemini AI UI Styles */
-  aiWebCardContainer: {
-    backgroundColor: "#ffffff",
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    marginBottom: 16,
-    overflow: "hidden",
-    shadowColor: "#000",
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 },
-  },
-  aiWebHeaderBar: {
-    backgroundColor: "#f8fafc",
-    borderBottomWidth: 1,
-    borderColor: "#f1f5f9",
-    padding: 16,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12,
-    flexWrap: "wrap",
-  },
-  aiWebHeaderLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    flex: 1,
-    minWidth: 220,
-  },
-  aiWebSparkleBadge: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    backgroundColor: "#eff6ff",
-    borderWidth: 1,
-    borderColor: "#dbeafe",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  aiWebSparkleIcon: {
-    fontSize: 18,
-  },
-  aiWebHeaderTextGroup: {
-    flex: 1,
-    gap: 2,
-  },
-  aiWebTitle: {
-    fontSize: 15,
-    fontWeight: "800",
-    color: "#0f172a",
-  },
-  aiWebSubtitle: {
-    fontSize: 12,
-    color: "#64748b",
-    lineHeight: 16,
-  },
-  aiWebReGenerateButton: {
-    backgroundColor: "#1a1f6e",
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    shadowColor: "#1a1f6e",
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  aiWebReGenerateText: {
-    color: "#ffffff",
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  aiWebLoadingBlock: {
-    padding: 24,
-    alignItems: "center",
-    gap: 10,
-  },
-  aiWebLoadingText: {
-    fontSize: 13,
-    color: "#475569",
-    textAlign: "center",
-    lineHeight: 18,
-    fontWeight: "500",
-  },
-  aiWebBody: {
-    padding: 16,
-    gap: 16,
-  },
-  aiWebSectionBlock: {
-    gap: 10,
-  },
-  aiWebSectionHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginBottom: 4,
-  },
-  aiWebSectionHeaderIcon: {
-    fontSize: 14,
-  },
-  aiWebSectionHeaderTitle: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#2563eb",
-    letterSpacing: 0.5,
-  },
-  aiWebStepList: {
-    gap: 10,
-  },
-  aiWebStepCard: {
-    backgroundColor: "#f8fafc",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 14,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    gap: 12,
-  },
-  aiWebStepLeft: {
-    flexDirection: "row",
-    gap: 12,
-    flex: 1,
-  },
-  aiWebStepCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: "#dbeafe",
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 1,
-  },
-  aiWebStepCircleText: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#2563eb",
-  },
-  aiWebStepContent: {
-    flex: 1,
-    gap: 3,
-  },
-  aiWebStepTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#0f172a",
-  },
-  aiWebStepDesc: {
-    fontSize: 12,
-    color: "#475569",
-    lineHeight: 17,
-  },
-  aiWebPriorityBadge: {
-    backgroundColor: "#dbeafe",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    alignSelf: "flex-start",
-  },
-  aiWebPriorityText: {
-    fontSize: 10,
-    fontWeight: "800",
-    color: "#1d4ed8",
-    letterSpacing: 0.5,
-  },
-  aiWebGrid: {
-    gap: 12,
-  },
-  aiWebGridCard: {
-    backgroundColor: "#f0f9ff",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#e0f2fe",
-    padding: 14,
-    gap: 8,
-  },
-  aiWebGridCardHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  aiWebGridCardIcon: {
-    fontSize: 14,
-  },
-  aiWebGridCardTitle: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#0284c7",
-    letterSpacing: 0.5,
-  },
-  aiWebGridCardBody: {
-    gap: 6,
-  },
-  aiWebBulletRow: {
-    flexDirection: "row",
-    gap: 6,
-    alignItems: "flex-start",
-  },
-  aiWebBulletDot: {
-    fontSize: 14,
-    color: "#0284c7",
-    fontWeight: "700",
-  },
-  aiWebBulletText: {
-    fontSize: 12,
-    color: "#334155",
-    lineHeight: 17,
-    flex: 1,
-  },
-  /* Manual Generate Prompt Styles */
-  aiWebPromptContainer: {
-    backgroundColor: "#ffffff",
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 24,
-    marginBottom: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-    shadowColor: "#000",
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 },
-  },
-  aiWebPromptBadge: {
-    width: 52,
-    height: 52,
-    borderRadius: 18,
-    backgroundColor: "#eff6ff",
-    borderWidth: 1,
-    borderColor: "#dbeafe",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  aiWebPromptIcon: {
-    fontSize: 24,
-  },
-  aiWebPromptTextGroup: {
-    alignItems: "center",
-    gap: 4,
-    maxWidth: 320,
-  },
-  aiWebPromptTitle: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#0f172a",
-    textAlign: "center",
-  },
-  aiWebPromptSubtext: {
-    fontSize: 12,
-    color: "#64748b",
-    textAlign: "center",
-    lineHeight: 18,
-  },
-  aiWebGenerateButton: {
-    backgroundColor: "#1a1f6e",
-    borderRadius: 14,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    marginTop: 4,
-    shadowColor: "#1a1f6e",
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-  },
-  aiWebGenerateButtonText: {
-    color: "#ffffff",
-    fontSize: 13,
-    fontWeight: "700",
-  },
+  page: { flex: 1, backgroundColor: ui.page },
+  flex: { flex: 1 },
+  topbar: { flexDirection: "row", alignItems: "center", minHeight: 56, paddingHorizontal: 8, backgroundColor: ui.page },
+  back: { flexDirection: "row", alignItems: "center", minHeight: TOUCH, paddingRight: 12 },
+  backText: { color: ui.navy, fontWeight: "600", fontSize: 16 },
+  scrollContent: { paddingBottom: 24 },
+  headerWrap: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 14, gap: 10 },
+  header: { padding: 14 },
+  headerTop: { flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" },
+  headerTitle: { fontSize: 16, fontWeight: "600", color: ui.ink, marginTop: 6 },
+  headerLine: { fontSize: 14, color: ui.body, marginTop: 2 },
+  mono: { fontFamily: "monospace", fontWeight: "500", color: ui.inkSoft },
+  offPath: { marginTop: 12, alignSelf: "flex-start", fontSize: 13, fontWeight: "700", color: ui.body, backgroundColor: ui.soft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, overflow: "hidden" },
+  remark: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: ui.backRow, borderWidth: 1, borderColor: ui.backRing },
+  remarkTitle: { fontSize: 13, fontWeight: "700", color: ui.soonFg },
+  remarkText: { fontSize: 15, color: ui.ink, marginTop: 2 },
+  section: { paddingHorizontal: 16, paddingTop: 14, gap: 12 },
+  card: { backgroundColor: ui.card, borderRadius: radius.card, padding: 16 },
+  listCard: { paddingVertical: 4 },
+  cardHead: { flexDirection: "row", alignItems: "center", gap: 8 },
+  cardButton: { marginTop: 12 },
+  topGap: { marginTop: 8 },
+  muted: { fontSize: 14, color: ui.muted, marginTop: 4 },
+  label: { fontSize: 13, fontWeight: "600", color: ui.mutedStrong, marginBottom: 6 },
+  labelGap: { marginTop: 14 },
+  rowTitle: { fontSize: 15, fontWeight: "600", color: ui.ink },
+  rowBody: { fontSize: 14, color: ui.body, marginTop: 2, lineHeight: 20 },
+  rowHint: { fontSize: 13, color: ui.muted, marginTop: 4 },
+  line: { borderTopWidth: 1, borderTopColor: ui.hairline },
+  listNote: { paddingHorizontal: 16, paddingVertical: 12 },
+  infoRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, paddingVertical: 12, paddingHorizontal: 16 },
+  infoLabel: { fontSize: 14, color: ui.muted, flexShrink: 0, maxWidth: "45%" },
+  infoValue: { fontSize: 14, color: ui.ink, fontWeight: "500", flex: 1, textAlign: "right" },
+  itemBlock: { paddingHorizontal: 16, paddingVertical: 14, gap: 4 },
+  choices: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
+  choice: { minHeight: 40, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, borderColor: ui.trackerIdle, backgroundColor: ui.card, alignItems: "center", justifyContent: "center" },
+  choiceDisabled: { opacity: 0.5 },
+  choiceText: { fontSize: 14, fontWeight: "600", color: ui.inkSoft },
+  choiceTextOn: { color: "#ffffff" },
+  input: { minHeight: TOUCH, borderRadius: radius.field, borderWidth: 1, borderColor: ui.tabLine, backgroundColor: ui.card, paddingHorizontal: 14, fontSize: 16, color: ui.ink, marginTop: 8 },
+  inputReadOnly: { backgroundColor: ui.page, color: ui.body },
+  multiline: { minHeight: 96, paddingTop: 12, textAlignVertical: "top" },
+  fieldRow: { flexDirection: "row", gap: 10, marginTop: 14 },
+  suggestions: { marginTop: 6, borderRadius: radius.field, borderWidth: 1, borderColor: ui.tabLine, overflow: "hidden" },
+  suggestion: { minHeight: TOUCH, justifyContent: "center", paddingHorizontal: 14, borderTopWidth: 1, borderTopColor: ui.hairline },
+  suggestionEmpty: { padding: 12, marginTop: 0 },
+  addPhoto: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: TOUCH, paddingHorizontal: 8 },
+  fileRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: TOUCH },
+  partBlock: { paddingVertical: 12, gap: 2 },
+  costRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 10 },
+  money: { fontFamily: "monospace", fontSize: 14, fontWeight: "500", color: ui.ink },
+  moneyTotal: { fontWeight: "700", fontSize: 16 },
+  link: { color: ui.navy, fontWeight: "700", fontSize: 14 },
+  linkButton: { minHeight: TOUCH, justifyContent: "center", paddingHorizontal: 6 },
+  danger: { color: ui.lateFg, fontWeight: "700", fontSize: 14 },
+  errorText: { fontSize: 14, color: ui.lateFg, fontWeight: "600", marginTop: 4 },
+  okText: { fontSize: 14, color: ui.ok, fontWeight: "600", marginTop: 4 },
+  extension: { gap: 4, marginTop: 8 },
+  historyItem: { paddingVertical: 10 },
+  aiStep: { flexDirection: "row", gap: 12, paddingVertical: 12 },
+  aiNumber: { width: 24, fontFamily: "monospace", fontWeight: "700", color: ui.navy, fontSize: 15 },
+  aiSection: { marginTop: 14 },
+  bar: { paddingHorizontal: 16, paddingTop: 10, backgroundColor: ui.card, borderTopWidth: 1, borderTopColor: ui.chip, gap: 8 },
+  barNote: { fontSize: 14, color: ui.body },
+  menuRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52 },
+  sheetButtons: { flexDirection: "row", gap: 10 },
+  previewBackdrop: { flex: 1, backgroundColor: "rgba(15, 20, 69, 0.92)", alignItems: "center", justifyContent: "center", padding: 16 },
+  previewFrame: { width: "100%", height: "80%" },
+  previewImage: { width: "100%", height: "100%" },
 });
