@@ -31,6 +31,7 @@ import {
   initializeDatabase,
 } from "./database/database";
 import { DashboardScreen } from "./screens/DashboardScreen";
+import { DashboardWithRepairs } from "./screens/DashboardWithRepairs";
 import type { DashboardWorkOrderFilter } from "./screens/workOrderDashboardFilter";
 import { MobilePageHeader } from "./components/MobilePageHeader";
 import { LoginScreen } from "./screens/LoginScreen";
@@ -648,19 +649,21 @@ export default function App() {
     ]);
   };
 
+  const openWorkOrder = (scheduleId: string) => {
+    setNotificationOrderId(scheduleId);
+    setSelectedWorkOrderId(scheduleId);
+    setDashboardWorkOrderFilter(null);
+    goToTab("work-orders");
+    reloadTab("work-orders");
+  };
+
   const openNotification = (notification: MaintenanceNotification) => {
     void inbox.markRead(notification);
     const scheduleId =
       notification.actionTarget?.type === "MAINTENANCE_SCHEDULE"
         ? notification.actionTarget.id
         : notification.scheduleId;
-    if (scheduleId) {
-      setNotificationOrderId(scheduleId);
-      setSelectedWorkOrderId(scheduleId);
-      setDashboardWorkOrderFilter(null);
-      goToTab("work-orders");
-      reloadTab("work-orders");
-    }
+    if (scheduleId) openWorkOrder(scheduleId);
   };
 
   const openDashboardWorkOrders = (filter: DashboardWorkOrderFilter) => {
@@ -937,7 +940,22 @@ export default function App() {
           searchLabel="Search work orders and notifications"
         />
         <NavbarRefreshLine visible={isPageRefreshing && focusedTab.current === key} />
-        {key === "dashboard" ? (
+        {key === "dashboard" && holdsVrms ? (
+          <DashboardWithRepairs
+            key={reloadKeys.dashboard}
+            user={user}
+            syncService={syncService}
+            onLogout={() => logout()}
+            onLoadingChange={loadingFor(key)}
+            onOpenWorkOrders={openDashboardWorkOrders}
+            onOpenWorkOrder={openWorkOrder}
+            onOpenTicket={(ticketId) =>
+              navigationRef.isReady() &&
+              navigationRef.navigate("dashboard", { screen: "Ticket", params: { ticketId, from: "Dashboard" } })
+            }
+            onOpenToCheck={() => goToTab("repairs")}
+          />
+        ) : key === "dashboard" ? (
           <DashboardScreen
             key={reloadKeys.dashboard}
             user={user}
@@ -945,6 +963,7 @@ export default function App() {
             onLogout={() => logout()}
             onLoadingChange={loadingFor(key)}
             onOpenWorkOrders={openDashboardWorkOrders}
+            onOpenWorkOrder={openWorkOrder}
           />
         ) : key === "work-orders" ? (
           <WorkOrderScreen

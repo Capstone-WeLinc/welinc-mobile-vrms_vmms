@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronRight, ClipboardCheck, Wrench } from "lucide-react-native";
 import { Ionicons } from "@expo/vector-icons";
 import {
   Pressable,
@@ -13,7 +14,14 @@ import { getMaintenanceSchedules } from "../database/database";
 import type { MaintenanceSchedule } from "../database/tables";
 import type { AuthenticatedUser } from "../services/AuthService";
 import { SyncService, type SyncResult } from "../services/SyncService";
-import { MobilePageHeader } from "../components/MobilePageHeader";
+import {
+  buildTodayRows,
+  chiefSummary,
+  syncPill,
+  vmmsTodaySchedules,
+  type TodayRow,
+  type VrmsTodaySource,
+} from "../services/todayList";
 import { MaintenanceStatusLegend } from "../components/MaintenanceStatusLegend";
 import type {
   DashboardWorkOrderFilter,
@@ -136,6 +144,10 @@ interface DashboardScreenProps {
   onLogout: () => Promise<void>;
   onLoadingChange?: (loading: boolean) => void;
   onOpenWorkOrders: (filter: DashboardWorkOrderFilter) => void;
+  /** AC-35: a Today row for a VMMS work order opens it. */
+  onOpenWorkOrder?: (scheduleId: string) => void;
+  /** AC-35: the Repairs part of Today, for a person who also holds VRMS. */
+  repairs?: { today: VrmsTodaySource; onOpenTicket: (ticketId: string) => void; onOpenToCheck: () => void };
 }
 
 export function DashboardScreen({
@@ -144,6 +156,8 @@ export function DashboardScreen({
   onLogout,
   onLoadingChange,
   onOpenWorkOrders,
+  onOpenWorkOrder,
+  repairs,
 }: DashboardScreenProps) {
   const [schedules, setSchedules] = useState<MaintenanceSchedule[]>([]);
   const [pullRefreshing, setPullRefreshing] = useState(false);
@@ -158,6 +172,12 @@ export function DashboardScreen({
   const isChiefMechanic = accessRole === "chiefMechanic";
   const canViewPerformance = isChiefMechanic || accessRole === "mechanic";
   const mechanicPerformance = canViewPerformance ? summarizeMechanicWork(schedules) : [];
+  const todayRows = useMemo(
+    () => buildTodayRows(repairs?.today.items ?? [], vmmsTodaySchedules(schedules, user.id, accessRole)),
+    [repairs?.today.items, schedules, user.id, accessRole],
+  );
+  const pill = useMemo(() => syncPill(syncState, lastSync, new Date()), [syncState, lastSync]);
+  const chiefLine = chiefSummary(repairs?.today.chief ?? null);
 
   const loadCache = useCallback(async () => {
     const cachedSchedules = await getMaintenanceSchedules();
@@ -224,33 +244,36 @@ export function DashboardScreen({
       }
     >
       <View style={styles.header}>
-        <MobilePageHeader
-          title="Dashboard"
-          subtitle={isChiefMechanic
-            ? "Your assigned mechanics."
-            : "Your maintenance work and checklist progress."}
-        />
-
-        <View
-          style={[styles.status, syncState === "error" && styles.statusError]}
-        >
-          <Text style={styles.statusText}>
-            {syncState === "online"
-              ? "Online"
-              : syncState === "offline"
-                ? "Offline"
-                : syncState === "error"
-                  ? "Sync failed"
-                  : "Checking connection…"}
-          </Text>
-          {lastSync ? (
-            <Text style={styles.timestamp}>
-              Last sync: {new Date(lastSync).toLocaleString()}
-            </Text>
+        {/* AC-35: an Offline pill and "Last synced" replace the sync box */}
+        <View style={styles.syncLine}>
+          {pill.offline ? (
+            <View style={styles.offlinePill}>
+              <Text style={styles.offlineText}>{syncState === "error" ? "Sync failed" : "Offline"}</Text>
+            </View>
           ) : null}
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {pill.lastSynced ? <Text style={styles.timestamp}>{pill.lastSynced}</Text> : null}
         </View>
-
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+        <View style={styles.todaySection}>
+          <Text style={styles.sectionTitle}>Today</Text>
+          {repairs?.today.error ? (
+            <View style={styles.retryLine}>
+              <Text style={[styles.error, styles.flexOne]}>Repairs didn&apos;t load.</Text>
+              <Pressable accessibilityRole="button" onPress={repairs.today.retry} hitSlop={8}>
+                <Text style={styles.retryText}>Retry</Text>
+              </Pressable>
+            </View>
+          ) : null}
+          <View style={styles.todayList}>
+            {chiefLine && repairs ? (
+              <TodayItem icon="VRMS" title={chiefLine} line="Waiting for you in Repairs" onPress={repairs.onOpenToCheck} />
+            ) : null}
+            {todayRows.map((row) => (
+              <TodayRowView key={row.key} row={row} onOpenTicket={repairs?.onOpenTicket} onOpenWorkOrder={onOpenWorkOrder} />
+            ))}
+            {!todayRows.length && !chiefLine ? <Text style={styles.todayEmpty}>Nothing late or due today.</Text> : null}
+          </View>
+        </View>
         {canViewPerformance ? (
           <View style={styles.performanceSection}>
             <Text style={styles.sectionTitle}>
@@ -455,7 +478,101 @@ export function DashboardScreen({
   );
 }
 
+const BAND_TEXT = ["Late", "Due today", "In progress"] as const;
+
+function TodayRowView({
+  row,
+  onOpenTicket,
+  onOpenWorkOrder,
+}: {
+  row: TodayRow;
+  onOpenTicket?: (ticketId: string) => void;
+  onOpenWorkOrder?: (scheduleId: string) => void;
+}) {
+  if (row.system === "VRMS") {
+    const tag = row.item.sentBack ? `Sent back · ${BAND_TEXT[row.band]}` : BAND_TEXT[row.band];
+    return (
+      <TodayItem
+        icon="VRMS"
+        plate={row.item.plate}
+        title={row.item.issue}
+        tag={tag}
+        late={row.band === 0}
+        onPress={() => onOpenTicket?.(row.item.ticketId)}
+      />
+    );
+  }
+  return (
+    <TodayItem
+      icon="VMMS"
+      title={row.schedule.title}
+      tag={BAND_TEXT[row.band]}
+      late={row.band === 0}
+      onPress={() => onOpenWorkOrder?.(row.schedule.id)}
+    />
+  );
+}
+
+function TodayItem({
+  icon,
+  plate,
+  title,
+  line,
+  tag,
+  late,
+  onPress,
+}: {
+  icon: "VRMS" | "VMMS";
+  plate?: string;
+  title: string;
+  line?: string;
+  tag?: string;
+  late?: boolean;
+  onPress: () => void;
+}) {
+  const Icon = icon === "VRMS" ? Wrench : ClipboardCheck;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${icon === "VRMS" ? "Repair" : "Maintenance"}. ${plate ?? ""} ${title}. ${tag ?? line ?? ""}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.todayItem, pressed && styles.todayPressed]}
+    >
+      <View style={styles.todayIcon}>
+        <Icon size={20} strokeWidth={1.8} color="#1a1f6e" />
+      </View>
+      <View style={styles.flexOne}>
+        <View style={styles.todayTitleLine}>
+          {plate ? <Text style={styles.todayPlate}>{plate}</Text> : null}
+          <Text numberOfLines={1} style={styles.todayTitle}>{title}</Text>
+        </View>
+        {tag ? <Text style={[styles.todayTag, late && styles.todayLate]}>{tag}</Text> : null}
+        {line ? <Text style={styles.todayLine}>{line}</Text> : null}
+      </View>
+      <ChevronRight size={18} color="#94a3b8" />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  flexOne: { flex: 1, minWidth: 0 },
+  syncLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 20 },
+  offlinePill: { backgroundColor: "#fef3c7", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+  offlineText: { color: "#7a4a00", fontSize: 12, fontWeight: "700" },
+  todaySection: { gap: 8 },
+  todayList: { backgroundColor: "#ffffff", borderRadius: 14, overflow: "hidden" },
+  todayItem: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 12, minHeight: 60, borderBottomWidth: 1, borderBottomColor: "#eef0f5" },
+  todayPressed: { backgroundColor: "#f8fafc" },
+  todayIcon: { width: 40, height: 40, borderRadius: 999, backgroundColor: "#eef0f6", alignItems: "center", justifyContent: "center" },
+  todayTitleLine: { flexDirection: "row", alignItems: "center", gap: 8 },
+  todayPlate: { fontSize: 13, fontWeight: "700", color: "#0f172a", backgroundColor: "#f1f5f9", paddingHorizontal: 6, paddingVertical: 1, borderRadius: 4 },
+  todayTitle: { flex: 1, fontSize: 15, fontWeight: "600", color: "#0f172a" },
+  todayTag: { fontSize: 13, color: "#475569", marginTop: 2 },
+  todayLate: { color: "#b42318", fontWeight: "700" },
+  todayLine: { fontSize: 13, color: "#64748b", marginTop: 2 },
+  todayEmpty: { padding: 16, color: "#64748b" },
+  retryLine: { flexDirection: "row", alignItems: "center", gap: 12 },
+  retryText: { color: "#1a1f6e", fontWeight: "700" },
   content: {
     padding: 18,
     paddingBottom: 40,
