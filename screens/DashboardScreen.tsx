@@ -478,7 +478,7 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
     paddingBottom: 40,
-    backgroundColor: "#f1f5f9",
+    backgroundColor: "#f2f4f8",
     flexGrow: 1,
   },
   header: { gap: 16 },

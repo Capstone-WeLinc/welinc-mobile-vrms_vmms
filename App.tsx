@@ -6,7 +6,6 @@ import {
   ActivityIndicator,
   Dimensions,
   Easing,
-  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -58,6 +57,8 @@ import {
 import { useSearchHistory } from "./services/useSearchHistory";
 import { isValidPhoneNumber, normalizePhoneNumber } from "./services/phoneNumber";
 import { SyncService } from "./services/SyncService";
+import { SignOutSheet } from "./components/SignOutSheet";
+import type { SheetHandle } from "./vrms/ui/Sheet";
 import { setVrmsAuthHandlers, vrmsApi } from "./vrms/api/client";
 import {
   homeScreen,
@@ -175,61 +176,6 @@ function FieldLabel({ children, required = false }: { children: string; required
   );
 }
 
-function ConfirmationDialog({
-  visible,
-  title,
-  message,
-  confirmLabel,
-  variant,
-  onConfirm,
-  onCancel,
-}: {
-  visible: boolean;
-  title: string;
-  message: string;
-  confirmLabel: string;
-  variant: "primary" | "danger";
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onCancel}
-    >
-      <View style={styles.confirmationBackdrop}>
-        <View style={styles.confirmationDialog}>
-          <Text style={styles.confirmationTitle}>{title}</Text>
-          <View style={styles.confirmationDivider} />
-          <Text style={styles.confirmationMessage}>{message}</Text>
-
-          <View style={styles.confirmationActions}>
-            <TouchableOpacity
-              style={[
-                styles.confirmationButton,
-                variant === "danger"
-                  ? styles.confirmationDangerButton
-                  : styles.confirmationPrimaryButton,
-              ]}
-              onPress={onConfirm}
-            >
-              <Text style={styles.confirmationPrimaryText}>{confirmLabel}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.confirmationButton, styles.confirmationSecondaryButton]}
-              onPress={onCancel}
-            >
-              <Text style={styles.confirmationSecondaryText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
 export default function App() {
   const [startupStatus, setStartupStatus] = useState<
     "loading" | "ready" | "error"
@@ -258,7 +204,7 @@ export default function App() {
   const [profileEditing, setProfileEditing] = useState(false);
   const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
   const [passwordSaving, setPasswordSaving] = useState(false);
-  const [confirmation, setConfirmation] = useState<"logout" | null>(null);
+  const signOutSheet = useRef<SheetHandle>(null);
   const [passwordForm, setPasswordForm] = useState({
     current: "",
     next: "",
@@ -479,14 +425,10 @@ export default function App() {
   const [unsentCount, setUnsentCount] = useState(0);
   const confirmLogout = () => {
     setUnsentCount(0);
-    setConfirmation("logout");
+    signOutSheet.current?.open();
     if (userId && holdsVrms) {
       void waitingCount(userId).then(setUnsentCount).catch(() => undefined);
     }
-  };
-
-  const closeConfirmation = () => {
-    setConfirmation(null);
   };
 
   const saveProfile = async () => {
@@ -912,21 +854,14 @@ export default function App() {
           </SafeAreaView>
         ) : null}
 
-        <ConfirmationDialog
-          visible={confirmation !== null}
-          title="Confirm sign out"
-          message={
-            unsentCount > 0
-              ? `${unsentCount === 1 ? "1 change hasn't" : `${unsentCount} changes haven't`} been sent. Signing out deletes ${unsentCount === 1 ? "it" : "them"}.`
-              : "Are you sure you want to sign out of your account?"
-          }
-          confirmLabel="Sign out"
-          variant="danger"
-          onConfirm={() => {
-            closeConfirmation();
+        <SignOutSheet
+          ref={signOutSheet}
+          unsent={unsentCount}
+          onSignOut={() => {
+            signOutSheet.current?.close();
             void logout();
           }}
-          onCancel={closeConfirmation}
+          onCancel={() => signOutSheet.current?.close()}
         />
       </>
     );
@@ -1379,19 +1314,19 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#f1f5f9" },
+  safeArea: { flex: 1, backgroundColor: "#f2f4f8" },
   centered: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
     padding: 24,
-    backgroundColor: "#f1f5f9",
+    backgroundColor: "#f2f4f8",
   },
   message: { marginTop: 12, color: "#64748b" },
   error: { color: "#ef4444", textAlign: "center" },
   errorDetails: { marginTop: 8, color: "#9b1c1c", textAlign: "center" },
-  shell: { flex: 1, backgroundColor: "#f1f5f9" },
-  tabScreen: { flex: 1, backgroundColor: "#f1f5f9" },
+  shell: { flex: 1, backgroundColor: "#f2f4f8" },
+  tabScreen: { flex: 1, backgroundColor: "#f2f4f8" },
   flexOne: { flex: 1 },
   notificationSectionTitle: { fontSize: 13, fontWeight: "700", color: "#475569", textTransform: "uppercase", letterSpacing: 0.4 },
   notificationRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 8 },
@@ -1575,93 +1510,9 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     paddingVertical: 8,
   },
-  confirmationBackdrop: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 16,
-    backgroundColor: "rgba(0, 0, 0, 0.45)",
-  },
-  confirmationDialog: {
-    width: "100%",
-    maxWidth: 420,
-    backgroundColor: "#ffffff",
-    borderRadius: 12,
-    padding: 24,
-    shadowColor: "#0f172a",
-    shadowOpacity: 0.28,
-    shadowRadius: 28,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 10,
-  },
-  confirmationTitle: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: "#141827",
-    textTransform: "uppercase",
-    letterSpacing: 0.7,
-  },
-  confirmationDivider: {
-    height: 1,
-    backgroundColor: "#dde3eb",
-    marginVertical: 16,
-  },
-  confirmationMessage: {
-    color: "#141827",
-    fontSize: 16,
-    lineHeight: 24,
-    textAlign: "center",
-  },
-  confirmationPasswordInput: {
-    height: 48,
-    marginTop: 20,
-    borderWidth: 2,
-    borderColor: "#9a8f8f",
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    color: "#141827",
-    fontSize: 14,
-    backgroundColor: "#ffffff",
-  },
-  confirmationActions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-    marginTop: 24,
-  },
-  confirmationButton: {
-    minHeight: 44,
-    flexGrow: 1,
-    flexBasis: 120,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 8,
-    paddingHorizontal: 16,
-  },
-  confirmationPrimaryButton: {
-    backgroundColor: "#070b45",
-  },
-  confirmationDangerButton: {
-    backgroundColor: "#b50000",
-  },
-  confirmationSecondaryButton: {
-    backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#c8ced8",
-  },
-  confirmationPrimaryText: {
-    color: "#ffffff",
-    fontSize: 15,
-    fontWeight: "800",
-  },
-  confirmationSecondaryText: {
-    color: "#141827",
-    fontSize: 15,
-    fontWeight: "700",
-  },
   profileScroll: {
     flex: 1,
-    backgroundColor: "#f1f5f9",
+    backgroundColor: "#f2f4f8",
   },
   profileContent: {
     padding: 12,
