@@ -75,6 +75,23 @@ export function appendGroups(loaded: VrmsInboxGroup[], page: VrmsInboxGroup[]): 
   return [...loaded, ...page.filter((group) => !seen.has(group.key))];
 }
 
+/**
+ * A refresh of the first page while older pages are loaded: the new first page, then the loaded
+ * groups it doesn't hold that are older than its oldest, so "Load older" keeps its place.
+ */
+export function refreshFirstPage(loaded: VrmsInboxGroup[], page: VrmsInboxGroup[], olderLoaded: boolean): VrmsInboxGroup[] {
+  if (!olderLoaded || page.length === 0) return page;
+  const keys = new Set(page.map((group) => group.key));
+  const oldest = Math.min(...page.map((group) => Date.parse(group.latest.createdAt)));
+  return [...page, ...loaded.filter((group) => !keys.has(group.key) && Date.parse(group.latest.createdAt) <= oldest)];
+}
+
+/** Every group read on the phone (Mark all as read) before the server answers. */
+export function readAllLocally(groups: VrmsInboxGroup[], at: string): VrmsInboxGroup[] {
+  const read = (item: VrmsGroupItem): VrmsGroupItem => (item.isRead ? item : { ...item, isRead: true, readAt: at });
+  return groups.map((group) => (group.unreadCount === 0 && group.latest.isRead ? group : { ...group, unreadCount: 0, latest: read(group.latest), items: group.items.map(read) }));
+}
+
 /** The offline copy of the first page, kept per person. */
 export type CachedInboxPage = { userId: string; groups: VrmsInboxGroup[]; nextCursor: string | null; unreadGroups: number; savedAt: string };
 

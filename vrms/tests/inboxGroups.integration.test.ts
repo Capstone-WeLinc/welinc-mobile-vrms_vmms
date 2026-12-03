@@ -1,7 +1,7 @@
 // VRMS spec 0035 child 0002, task 8 (AC-31, AC-32): the grouped Inbox's names, now tags and local
 // read changes.
 import type { VrmsGroupItem, VrmsInboxGroup } from "../../services/inboxRows";
-import { appendGroups, cachedPageFor, nowTagFor, readTicketLocally, vrmsEventName } from "../logic/inboxGroups";
+import { appendGroups, cachedPageFor, nowTagFor, readAllLocally, readTicketLocally, refreshFirstPage, vrmsEventName } from "../logic/inboxGroups";
 
 const item = (id: string, over: Partial<VrmsGroupItem> = {}): VrmsGroupItem => ({
   id,
@@ -66,6 +66,22 @@ describe("local reads and pages", () => {
   it("appends an older page without repeating a group", () => {
     const loaded = [group("t1", [item("a")])];
     expect(appendGroups(loaded, [group("t1", [item("a")]), group("t3", [item("d")])]).map((one) => one.key)).toEqual(["t1", "t3"]);
+  });
+
+  it("keeps the older pages and their place when the first page refreshes", () => {
+    const t = (hour: number) => `2026-12-03T${String(hour).padStart(2, "0")}:00:00.000Z`;
+    const loaded = [group("t1", [item("a", { createdAt: t(9) })]), group("t2", [item("b", { createdAt: t(8), repairTicketId: "t2" })]), group("t3", [item("c", { createdAt: t(2), repairTicketId: "t3" })])];
+    const page = [group("t9", [item("z", { createdAt: t(10), repairTicketId: "t9" })]), group("t1", [item("a", { createdAt: t(9) })])];
+    expect(refreshFirstPage(loaded, page, true).map((one) => one.key)).toEqual(["t9", "t1", "t2", "t3"]);
+    expect(refreshFirstPage(loaded, page, false).map((one) => one.key)).toEqual(["t9", "t1"]);
+  });
+
+  it("marks every group read at once for Mark all as read", () => {
+    const groups = [group("t1", [item("a"), item("b")]), group("t2", [item("c", { isRead: true, readAt: "x", repairTicketId: "t2" })])];
+    const next = readAllLocally(groups, "now");
+    expect(next.map((one) => one.unreadCount)).toEqual([0, 0]);
+    expect(next[0].items.every((one) => one.isRead && one.readAt === "now")).toBe(true);
+    expect(next[1]).toBe(groups[1]);
   });
 
   it("uses the offline copy only for the person who saved it", () => {

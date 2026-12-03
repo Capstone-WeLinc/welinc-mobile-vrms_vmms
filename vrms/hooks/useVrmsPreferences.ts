@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 
 import type { PreferenceReset, VrmsPreferencesSource } from '../../services/repairNotifications';
 import { vrmsApi, vrmsErrorMessage } from '../api/client';
-import { applyReset, type PreferencesView } from '../logic/preferences';
+import { applyReset, normalizeChanges, type PreferencesView } from '../logic/preferences';
 import type { PushPermission } from '../logic/push';
 import { readPushPermission } from '../push/pushDevice';
 
@@ -47,9 +47,10 @@ async function save(changes: PreferenceReset[]): Promise<void> {
   const before = state.view;
   if (!before || changes.length === 0) return;
   const mine = ++saveSeq;
-  set({ view: applyReset(before, changes) });
+  const sent = normalizeChanges(before, changes);
+  set({ view: applyReset(before, sent) });
   try {
-    const { data } = await vrmsApi.put<PreferencesView>(URL, changes);
+    const { data } = await vrmsApi.put<PreferencesView>(URL, sent);
     if (mine === saveSeq) set({ view: data });
   } catch (error) {
     if (mine === saveSeq) set({ view: before });
