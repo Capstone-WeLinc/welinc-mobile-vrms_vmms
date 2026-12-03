@@ -1,0 +1,328 @@
+import { useFocusEffect } from '@react-navigation/native';
+import { Camera, ChevronLeft, MoreHorizontal } from 'lucide-react-native';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { cachedPermissions } from '../api/endpoints';
+import { AddPhotoSheet, HistoryTab, InfoTab, PhotosTab } from '../components/ticket/OtherTabs';
+import { WorkTab } from '../components/ticket/WorkTab';
+import { useTicket } from '../hooks/useTicket';
+import { useTicketPhotos } from '../hooks/useTicketPhotos';
+import { markLastWorked } from '../hooks/useWorkingOn';
+import { phoneMoves } from '../logic/moves';
+import { duePill, lateText, priorityTag, stepProgress } from '../logic/myTickets';
+import { photoGroupFor } from '../logic/photos';
+import { blockedText, canEditSteps, headerLine, menuItems, showsAi, stepsMode, trackerFor, TRACKER_STEPS, type MenuItem } from '../logic/ticketRules';
+import type { RepairsScreenProps } from '../navigation';
+import { useVrmsSession } from '../session';
+import { effectiveBlock } from '../sync/overlay';
+import type { TicketDetail, TicketIssue, VrmsPermissions } from '../types';
+import { haptic, showToast } from '../ui/feedback';
+import { Button, Card, DueTag, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from '../ui/primitives';
+import { Sheet, type SheetHandle } from '../ui/Sheet';
+import { TOUCH, type, ui } from '../ui/tokens';
+
+// VRMS spec 0035 child 0002, T2e with the H3 header (AC-13 to AC-18, AC-20): a pushed screen
+// with no tab bar. The header folds into the top bar on scroll; the bottom bar comes from
+// moves[]; Not applied changes list under the header.
+
+type Tab = 'work' | 'photos' | 'info' | 'history';
+
+export type TicketExtras = {
+  /** The transfer sheet, the Suggest composer and the Suggest card (task 4). */
+  onMenu?: (item: MenuItem, ticket: TicketDetail) => void;
+  renderIssueFooter?: (issue: TicketIssue, ticket: TicketDetail) => ReactNode;
+  renderAboveTabs?: (ticket: TicketDetail) => ReactNode;
+  suggestableIssues?: (ticket: TicketDetail) => number;
+};
+
+export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsScreenProps<'Ticket'> & { extras?: TicketExtras }) {
+  const { userId, offline } = useVrmsSession();
+  const insets = useSafeAreaInsets();
+  const { ticketId, from = 'Repairs' } = route.params;
+  const state = useTicket(userId, ticketId, !offline);
+  const ticket = state.ticket as TicketDetail | null;
+  const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline);
+  const [tab, setTab] = useState<Tab>('work');
+  const [folded, setFolded] = useState(false);
+  const [permissions, setPermissions] = useState<VrmsPermissions | null>(null);
+  const [barError, setBarError] = useState<string | null>(null);
+  const menu = useRef<SheetHandle>(null);
+  const startSheet = useRef<SheetHandle>(null);
+  const addSheet = useRef<SheetHandle>(null);
+
+  useEffect(() => {
+    void cachedPermissions().then(setPermissions).catch(() => undefined);
+    void markLastWorked(ticketId).catch(() => undefined);
+  }, [ticketId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void state.reload();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
+  );
+
+  // AC-2: a ticket that answers 404 says so and goes back
+  useEffect(() => {
+    if (state.error && /not found|404|can't open/i.test(state.error)) {
+      showToast("You can't open this ticket anymore");
+      navigation.goBack();
+    }
+  }, [navigation, state.error]);
+
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => setFolded(event.nativeEvent.contentOffset.y > 96);
+
+  if (!ticket) {
+    return (
+      <View style={[styles.page, { paddingTop: insets.top }]}>
+        <TopBar from={from} onBack={() => navigation.goBack()} />
+        {state.error ? <ErrorLine message={state.error} onRetry={() => void state.reload()} /> : <SkeletonRows count={3} />}
+      </View>
+    );
+  }
+
+  const progress = stepProgress(ticket);
+  const tracker = trackerFor(ticket.status);
+  const mode = stepsMode(ticket);
+  const moves = phoneMoves(ticket);
+  const items = menuItems(ticket, extras.suggestableIssues?.(ticket) ?? 0, permissions);
+  const queuedPhotoRows = [...state.waiting, ...state.refused].filter((row) => row.kind === 'ticket.photo');
+
+  const runMove = async (to: string) => {
+    setBarError(null);
+    const result = await state.move({ status: to, lastUpdatedAt: ticket.updatedAt });
+    if (result.ok) {
+      haptic.success();
+      showToast(result.waiting ? 'Saved. It sends when you’re back.' : to === 'IN_PROGRESS' ? 'Work started' : 'Done');
+    } else {
+      haptic.warning();
+      setBarError(result.message);
+    }
+  };
+
+  const pick = (item: MenuItem) => {
+    menu.current?.close();
+    if (item === 'history') setTab('history');
+    else if (item === 'editSteps') navigation.navigate('EditSteps', { ticketId, issueId: ticket.issues[0]?.id ?? '' });
+    else extras.onMenu?.(item, ticket);
+  };
+
+  return (
+    <View style={[styles.page, { paddingTop: insets.top }]}>
+      <TopBar
+        from={from}
+        onBack={() => navigation.goBack()}
+        onMore={() => menu.current?.open()}
+        folded={folded ? { plate: ticket.vehiclePlate, count: `${progress.ticked}/${progress.total}` } : null}
+      />
+      <ScrollView onScroll={onScroll} scrollEventThrottle={32} stickyHeaderIndices={[1]} contentContainerStyle={{ paddingBottom: 24 }}>
+        <View style={styles.headerWrap}>
+          <Card style={styles.header}>
+            <View style={styles.headerTop}>
+              <Plate plate={ticket.vehiclePlate} size={24} />
+              <PriorityTag label={priorityTag(ticket.priority)} />
+              <View style={{ flex: 1 }} />
+              <DueTag pill={duePill(ticket)} />
+            </View>
+            <Text style={styles.headerLine}>{headerLine(ticket.status, lateText(ticket))}</Text>
+            {tracker.kind === 'path' ? (
+              <Tracker steps={TRACKER_STEPS} current={tracker.current} notes={tracker.current === 1 ? { 1: `${progress.ticked}/${progress.total} steps` } : {}} />
+            ) : (
+              <Text style={styles.offPath}>{tracker.label}</Text>
+            )}
+            {ticket.lastRejection && ticket.status === 'IN_PROGRESS' ? (
+              <View style={styles.remark}>
+                <Text style={styles.remarkTitle}>Sent back by {ticket.lastRejection.byName}</Text>
+                <Text style={styles.remarkText}>“{ticket.lastRejection.remarks}”</Text>
+              </View>
+            ) : null}
+          </Card>
+          {state.refused.length > 0 ? (
+            <Card style={styles.notApplied}>
+              <Text style={[type.h2, { color: ui.lateFg }]}>Not applied</Text>
+              {state.refused.map((row) => (
+                <View key={row.id} style={styles.naRow}>
+                  <Text style={styles.naText}>{row.last_error ?? 'Not applied'}</Text>
+                  {row.kind === 'ticket.photo' ? (
+                    <>
+                      <Pressable onPress={() => void state.retry(row)} style={styles.naButton} accessibilityRole="button">
+                        <Text style={styles.link}>Retry</Text>
+                      </Pressable>
+                      <Pressable onPress={() => void state.dismiss(row)} style={styles.naButton} accessibilityRole="button">
+                        <Text style={styles.link}>Remove</Text>
+                      </Pressable>
+                    </>
+                  ) : (
+                    <Pressable onPress={() => void state.dismiss(row)} style={styles.naButton} accessibilityRole="button">
+                      <Text style={styles.link}>Dismiss</Text>
+                    </Pressable>
+                  )}
+                </View>
+              ))}
+            </Card>
+          ) : null}
+          {extras.renderAboveTabs?.(ticket)}
+        </View>
+        <UnderlineTabs
+          tabs={[
+            { key: 'work', label: 'Work' },
+            { key: 'photos', label: 'Photos', count: photos.before.length + photos.after.length + queuedPhotoRows.length },
+            { key: 'info', label: 'Info' },
+            { key: 'history', label: 'History' },
+          ]}
+          current={tab}
+          onChange={setTab}
+        />
+        {tab === 'work' ? (
+          <WorkTab
+            userId={userId}
+            ticket={ticket}
+            mode={mode}
+            showAi={showsAi(permissions, false)}
+            offline={offline}
+            canEdit={canEditSteps(ticket)}
+            onTick={(issueId, stepId, checked) => {
+              void markLastWorked(ticketId).catch(() => undefined);
+              void state.toggleStep(issueId, stepId, checked);
+            }}
+            onEditSteps={(issueId) => navigation.navigate('EditSteps', { ticketId, issueId })}
+            onSuggestChange={(issue) => extras.onMenu?.('suggest', { ...ticket, issues: [issue] })}
+            renderIssueFooter={extras.renderIssueFooter ? (issue) => extras.renderIssueFooter!(issue, ticket) : undefined}
+            onOpenTicket={(id) => navigation.push('Ticket', { ticketId: id, from: 'Repairs' })}
+          />
+        ) : null}
+        {tab === 'photos' ? <PhotosTab userId={userId} ticket={ticket} photos={photos} queueRows={queuedPhotoRows} offline={offline} addSheet={addSheet} /> : null}
+        {tab === 'info' ? <InfoTab ticket={ticket} /> : null}
+        {tab === 'history' ? <HistoryTab ticket={ticket} userId={userId} offline={offline} /> : null}
+      </ScrollView>
+      {moves.length > 0 ? (
+        <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
+          {barError ? <Text style={styles.barError}>{barError}</Text> : null}
+          {moves.map((move) => {
+            const blocked = effectiveBlock(move, state.waiting);
+            const text = blockedText(blocked);
+            return text ? (
+              <Text key={`${move.to}-note`} style={styles.barNote}>
+                {text}
+              </Text>
+            ) : null;
+          })}
+          <View style={styles.barRow}>
+            {ticket.status === 'IN_PROGRESS' && photos.canAdd ? (
+              <Pressable style={styles.camera} onPress={() => addSheet.current?.open()} accessibilityRole="button" accessibilityLabel="Add an After photo">
+                <Camera size={22} color={ui.navy} />
+              </Pressable>
+            ) : null}
+            {moves.map((move) => {
+              const blocked = Boolean(effectiveBlock(move, state.waiting)) || Boolean(state.waitingMoveTo) || state.moving;
+              const label = move.to === 'FOR_VERIFICATION' && ticket.lastRejection ? 'Send for verification again' : move.label;
+              return (
+                <Button
+                  key={move.to}
+                  label={label}
+                  tone="navy"
+                  disabled={blocked}
+                  style={{ flex: 1 }}
+                  onPress={() => {
+                    if (move.to === 'IN_PROGRESS' && ticket.status === 'ASSIGNED') startSheet.current?.open();
+                    else if (move.to === 'FOR_VERIFICATION') navigation.navigate('SendFlow', { ticketId });
+                    else void runMove(move.to);
+                  }}
+                />
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+      <Sheet ref={menu}>
+        {items.map((item) => (
+          <Pressable key={item} onPress={() => pick(item)} style={styles.menuRow} accessibilityRole="button">
+            <Text style={type.body}>{MENU_LABEL[item]}</Text>
+          </Pressable>
+        ))}
+      </Sheet>
+      <Sheet ref={startSheet} title="Start work?">
+        <Text style={type.body}>
+          {ticket.vehiclePlate} moves to In progress and you can tick steps. Photos you take from now on go in After.
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Button label="Not yet" tone="soft" style={{ flex: 1 }} onPress={() => startSheet.current?.close()} />
+          <Button
+            label="Start work"
+            tone="gold"
+            style={{ flex: 1 }}
+            onPress={() => {
+              startSheet.current?.close();
+              void runMove('IN_PROGRESS');
+            }}
+          />
+        </View>
+      </Sheet>
+      <AddPhotoSheet
+        sheetRef={addSheet}
+        group={photoGroupFor(ticket.workStartedAt)}
+        onPick={(source) => {
+          addSheet.current?.close();
+          void photos.add(source);
+        }}
+      />
+    </View>
+  );
+}
+
+const MENU_LABEL: Record<MenuItem, string> = {
+  transfer: 'Ask for a transfer',
+  editSteps: 'Edit steps',
+  suggest: 'Suggest a known fix',
+  history: 'Full history',
+};
+
+function TopBar({ from, onBack, onMore, folded = null }: { from: string; onBack: () => void; onMore?: () => void; folded?: { plate: string; count: string } | null }) {
+  return (
+    <View style={[styles.topbar, folded && styles.topbarFolded]}>
+      <Pressable onPress={onBack} style={styles.back} accessibilityRole="button" accessibilityLabel={`Back to ${from}`}>
+        <ChevronLeft size={24} color={ui.navy} />
+        <Text style={styles.backText}>{from}</Text>
+      </Pressable>
+      {folded ? (
+        <View style={styles.foldTitle} pointerEvents="none">
+          <Plate plate={folded.plate} size={16} />
+          <Text style={styles.foldCount}>{folded.count}</Text>
+        </View>
+      ) : null}
+      <View style={{ flex: 1 }} />
+      {onMore ? <IconButton icon={MoreHorizontal} label="More" tone="plain" onPress={onMore} /> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: ui.page },
+  topbar: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 8, backgroundColor: ui.page },
+  topbarFolded: { backgroundColor: ui.card, borderBottomWidth: 1, borderBottomColor: ui.chip },
+  back: { flexDirection: 'row', alignItems: 'center', minHeight: TOUCH, paddingRight: 12 },
+  backText: { color: ui.navy, fontWeight: '600', fontSize: 16 },
+  foldTitle: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  foldCount: { fontFamily: 'monospace', fontSize: 13, fontWeight: '600', color: ui.muted },
+  headerWrap: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 14, gap: 10 },
+  header: { padding: 14 },
+  headerTop: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  headerLine: { fontSize: 14, color: ui.body, marginTop: 4 },
+  offPath: { marginTop: 12, alignSelf: 'flex-start', fontSize: 13, fontWeight: '700', color: ui.body, backgroundColor: ui.soft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' },
+  remark: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: ui.backRow, borderWidth: 1, borderColor: ui.backRing },
+  remarkTitle: { fontSize: 13, fontWeight: '700', color: ui.soonFg },
+  remarkText: { fontSize: 15, color: ui.ink, marginTop: 2 },
+  notApplied: { padding: 14, gap: 8 },
+  naRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  naText: { flex: 1, fontSize: 14, color: ui.body },
+  naButton: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 6 },
+  link: { color: ui.navy, fontWeight: '700', fontSize: 14 },
+  bar: { paddingHorizontal: 16, paddingTop: 10, backgroundColor: ui.card, borderTopWidth: 1, borderTopColor: ui.chip, gap: 8 },
+  barRow: { flexDirection: 'row', gap: 10 },
+  barNote: { fontSize: 14, color: ui.body },
+  barError: { fontSize: 14, color: ui.lateFg, fontWeight: '600' },
+  camera: { width: 56, minHeight: 52, borderRadius: 16, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
+  menuRow: { minHeight: 52, justifyContent: 'center' },
+});
