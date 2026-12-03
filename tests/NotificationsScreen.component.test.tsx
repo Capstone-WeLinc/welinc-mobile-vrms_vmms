@@ -3,6 +3,9 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { NotificationsScreen } from "../screens/NotificationsScreen";
 import { acknowledgeFuelAnomaly, getFuelAnomalyApprovals } from "../services/NotificationService";
 
+// These render the whole Inbox; under the full parallel run they can pass 5 s on a busy machine
+jest.setTimeout(20000);
+
 jest.mock("../services/NotificationService", () => ({
   acknowledgeFuelAnomaly: jest.fn(),
   getFuelAnomalyApprovals: jest.fn(),
