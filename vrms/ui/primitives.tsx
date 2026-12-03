@@ -1,9 +1,9 @@
-import { Check, WifiOff, type LucideIcon } from 'lucide-react-native';
+import { Check, Clock, WifiOff, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
-import type { DuePill } from '../logic/myTickets';
+import type { DueChip as DueChipValue, DuePill } from '../logic/myTickets';
 import { TOUCH, radius, type, ui } from './tokens';
 
 // VRMS spec 0035 child 0002: the shared pieces of the redesigned Repairs screens, drawn from
@@ -34,6 +34,21 @@ export function DueTag({ pill }: { pill: DuePill | null }) {
     <View style={[styles.due, { backgroundColor: late ? ui.lateBg : ui.soonBg }]}>
       <Text style={[styles.dueText, { color: late ? ui.lateFg : ui.soonFg }]} maxFontSizeMultiplier={1.3}>
         {pill.text}
+      </Text>
+    </View>
+  );
+}
+
+/** H3's due chip on the ticket header: a clock and the date, grey, amber when soon, red when late. */
+export function DueChip({ chip }: { chip: DueChipValue | null }) {
+  if (!chip) return null;
+  const colors =
+    chip.tone === 'late' ? { bg: ui.lateBg, fg: ui.lateFg } : chip.tone === 'soon' ? { bg: ui.soonBg, fg: ui.soonFg } : { bg: ui.soft, fg: ui.inkSoft };
+  return (
+    <View style={[styles.dueChip, { backgroundColor: colors.bg }]} accessibilityLabel={chip.text}>
+      <Clock size={14} color={colors.fg} strokeWidth={2.2} />
+      <Text style={[styles.dueChipText, { color: colors.fg }]} maxFontSizeMultiplier={1.3}>
+        {chip.text}
       </Text>
     </View>
   );
@@ -235,21 +250,53 @@ export function UnderlineTabs<T extends string>({
   );
 }
 
-/** The job's tracker (AC-8, AC-13): done steps navy with a tick, the current one ringed. */
-export function Tracker({ steps, current, notes = {} }: { steps: readonly string[]; current: number; notes?: Record<number, string> }) {
+/**
+ * The job's tracker (AC-8, AC-13): done steps navy with a tick, the current one ringed (amber
+ * when the job was sent back). Each step draws its own half lines behind its dot, so no line is
+ * ever drawn over a neighbour's dot or tick.
+ */
+export function Tracker({
+  steps,
+  current,
+  notes = {},
+  nowLabel,
+  warn = false,
+}: {
+  steps: readonly string[];
+  current: number;
+  notes?: Record<number, string>;
+  /** Replaces the current step's label (H3: "Sent back"). */
+  nowLabel?: string;
+  /** The current step in amber (sent back). */
+  warn?: boolean;
+}) {
+  const accent = warn ? ui.warnDot : ui.navy;
   return (
     <View style={styles.tracker} accessibilityRole="list">
       {steps.map((label, index) => {
         const done = index < current;
         const now = index === current;
+        const shown = now && nowLabel ? nowLabel : label;
         return (
-          <View key={label} style={styles.trackerStep} accessibilityLabel={`${label}${done ? ', done' : now ? ', now' : ''}`}>
-            {index > 0 ? <View style={[styles.trackerLine, (done || now) && { backgroundColor: ui.navy }]} /> : null}
-            <View style={[styles.trackerDot, done && styles.trackerDone, now && styles.trackerNow]}>
-              {done ? <Check size={12} color="#ffffff" strokeWidth={3} /> : now ? <View style={styles.trackerNowDot} /> : null}
+          <View key={label} style={styles.trackerStep} accessibilityLabel={`${shown}${done ? ', done' : now ? ', now' : ''}`}>
+            {index > 0 ? (
+              <View style={[styles.trackerHalf, styles.trackerHalfLeft]}>
+                <View style={[styles.trackerLine, (done || now) && { backgroundColor: ui.navy }]} />
+              </View>
+            ) : null}
+            {index < steps.length - 1 ? (
+              <View style={[styles.trackerHalf, styles.trackerHalfRight]}>
+                <View style={[styles.trackerLine, done && { backgroundColor: ui.navy }]} />
+              </View>
+            ) : null}
+            <View style={[styles.trackerDot, done && styles.trackerDone, now && { borderColor: accent }]}>
+              {done ? <Check size={12} color="#ffffff" strokeWidth={3.4} /> : now ? <View style={[styles.trackerNowDot, { backgroundColor: accent }]} /> : null}
             </View>
-            <Text style={[styles.trackerLabel, (done || now) && { color: now ? ui.navy : ui.mutedStrong }]} maxFontSizeMultiplier={1.3}>
-              {label}
+            <Text
+              style={[styles.trackerLabel, (done || now) && { color: now ? (warn ? ui.soonFg : ui.navy) : ui.mutedStrong }]}
+              maxFontSizeMultiplier={1.3}
+            >
+              {shown}
             </Text>
             {notes[index] ? <Text style={styles.trackerNote}>{notes[index]}</Text> : null}
           </View>
@@ -307,15 +354,21 @@ export function Button({
 }
 
 export const styles = StyleSheet.create({
-  tracker: { flexDirection: 'row', alignItems: 'flex-start', marginTop: 14, marginBottom: 4 },
+  tracker: { flexDirection: 'row', alignItems: 'flex-start', marginTop: 16, marginBottom: 2 },
   trackerStep: { flex: 1, alignItems: 'center', gap: 6 },
-  trackerLine: { position: 'absolute', top: 9, left: '-50%', right: '50%', height: 2, backgroundColor: ui.ringTrack },
+  // Half lines: from the step's edge to 13 dp short of its dot's centre (the dot's 10 dp radius
+  // plus a 3 dp gap), drawn before the dot so the dot always sits on top
+  trackerHalf: { position: 'absolute', top: 9, height: 2 },
+  trackerHalfLeft: { left: 0, right: '50%', paddingRight: 13 },
+  trackerHalfRight: { left: '50%', right: 0, paddingLeft: 13 },
+  trackerLine: { flex: 1, height: 2, borderRadius: 1, backgroundColor: ui.ringTrack },
   trackerDot: { width: 20, height: 20, borderRadius: 10, backgroundColor: ui.card, borderWidth: 2, borderColor: ui.trackerIdle, alignItems: 'center', justifyContent: 'center' },
   trackerDone: { backgroundColor: ui.navy, borderColor: ui.navy },
-  trackerNow: { borderColor: ui.navy },
   trackerNowDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: ui.navy },
   trackerLabel: { fontSize: 12, fontWeight: '600', color: ui.mutedStrong, textAlign: 'center' },
-  trackerNote: { fontSize: 12, color: ui.mutedStrong, textAlign: 'center' },
+  trackerNote: { fontFamily: 'monospace', fontSize: 11, fontWeight: '600', color: ui.navy, textAlign: 'center' },
+  dueChip: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, borderRadius: radius.pill },
+  dueChipText: { fontSize: 13, fontWeight: '600' },
   button: { minHeight: 52, borderRadius: radius.button, borderWidth: 1.5, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 16 },
   buttonText: { fontSize: 16, fontWeight: '700' },
   priority: { fontSize: 11, fontWeight: '700', letterSpacing: 0.3, borderRadius: radius.tag, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
