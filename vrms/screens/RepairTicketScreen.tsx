@@ -188,7 +188,14 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             onSuggestChange={(issue) => extras.onMenu?.('suggest', { ...ticket, issues: [issue] })}
             renderIssueFooter={extras.renderIssueFooter ? (issue) => extras.renderIssueFooter!(issue, ticket) : undefined}
             onOpenTicket={(id) => navigation.push('Ticket', { ticketId: id, from: 'Repairs' })}
-            onRateComment={(diagnosisId, helpful, rating) => navigation.navigate('AiRatingForm', { diagnosisId, ...(helpful === null ? {} : { helpful }), ...(rating ? { rating } : {}) })}
+            onRate={(diagnosisId, rating) =>
+              navigation.navigate('AiRatingForm', {
+                diagnosisId,
+                ...(rating?.helpful === undefined ? {} : { helpful: rating.helpful }),
+                ...(rating?.rating ? { rating: rating.rating } : {}),
+                ...(rating?.comment ? { comment: rating.comment } : {}),
+              })
+            }
           />
         ) : null}
         {tab === 'photos' ? <PhotosTab userId={userId} ticket={ticket} photos={photos} queueRows={queuedPhotoRows} offline={offline} addSheet={addSheet} /> : null}

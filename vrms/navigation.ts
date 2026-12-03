@@ -20,7 +20,7 @@ export type RepairsStackParamList = {
   RejectTransferForm: { requestId: string; plate: string; requesterName?: string };
   TransferForm: { ticketId: string };
   SuggestFixForm: { ticketId: string; issueId: string };
-  AiRatingForm: { diagnosisId: string; helpful?: boolean; rating?: number };
+  AiRatingForm: { diagnosisId: string; helpful?: boolean; rating?: number; comment?: string };
 };
 
 export type RepairsScreenProps<Name extends keyof RepairsStackParamList> = NativeStackScreenProps<RepairsStackParamList, Name>;

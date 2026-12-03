@@ -36,12 +36,28 @@ export async function fetchTruckHistory(vehicleId: string): Promise<TruckHistory
   return data.data.flatMap((row) => (row.kind === 'ticket' ? [row.ticket] : []));
 }
 
+/** What one similar repair was and how it was fixed; null when the server can't tell. */
+export type CaseSummary = {
+  plate: string | null;
+  category: string | null;
+  problem: string | null;
+  fix: string | null;
+  parts: { name: string; quantity: number | null }[];
+  hours: number | null;
+  closedAt: string | null;
+  followedKnownFix: boolean | null;
+};
+
+export type AiFeedback = { helpful: boolean; rating: number | null; comment: string | null; updatedAt: string };
+
 export type Diagnosis = {
   id: string;
   createdAt: string;
   /** The server answers `High`, `Moderate` or `Low`. */
   confidence: string;
-  similar: { ticketId: string; repairNumber: string; description: string }[];
+  /** `summary` and `myFeedback` are absent on a server without them. */
+  similar: { ticketId: string; repairNumber: string; description: string; summary?: CaseSummary | null }[];
+  myFeedback?: AiFeedback | null;
   result: {
     summary: string;
     estimatedHours: number;

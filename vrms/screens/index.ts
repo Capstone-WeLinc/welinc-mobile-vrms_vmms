@@ -39,3 +39,4 @@ export { useVrmsInboxGrouped, vrmsNowTag } from '../hooks/useVrmsInboxGrouped';
 export { vrmsEventName } from '../logic/inboxGroups';
 export { useVrmsToday } from '../hooks/useVrmsToday';
 export { clearVrmsPreferences, useVrmsPreferences } from '../hooks/useVrmsPreferences';
+export { useRepairsSearch } from '../hooks/useRepairsSearch';
