@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react-native";
 import { toast } from "sonner-native";
+import { SystemTag } from "../components/SystemTag";
 import { workOrderStatusTextColor } from "./workOrderStatusColors";
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { acknowledgeFuelAnomaly, getFuelAnomalyApprovals, type FuelAnomalyApproval, type MaintenanceNotification } from "../services/NotificationService";
@@ -187,6 +188,7 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
               <Text style={styles.when}>{time(item.createdAt)}</Text>
             </View>
             <Text numberOfLines={2} style={[styles.line, !inNew && styles.muted]}>{item.message}</Text>
+            <SystemTag system="VMMS" />
           </View>
         </TouchableOpacity>
       );
@@ -214,7 +216,7 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
               <Text style={styles.when}>{time(latest.createdAt)}</Text>
             </View>
             <Text numberOfLines={open ? undefined : 2} style={[styles.line, !inNew && styles.muted]}>{latest.message}</Text>
-            {tag ? <Text style={styles.nowTag}>{tag}</Text> : null}
+            <SystemTag system="VRMS" extra={tag ?? undefined} />
           </View>
         </TouchableOpacity>
         {earlier > 0 ? (
@@ -341,7 +343,6 @@ const styles = StyleSheet.create({
   muted: { color: "#64748b" },
   when: { marginLeft: "auto", fontSize: 12, color: "#64748b" },
   line: { fontSize: 14, color: "#334155", marginTop: 2 },
-  nowTag: { marginTop: 4, fontSize: 13, color: "#64748b" },
   fold: { flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 30, paddingBottom: 10, minHeight: 32 },
   foldText: { fontSize: 13, color: "#475569", fontWeight: "600" },
   earlier: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingLeft: 30, paddingRight: 14, paddingBottom: 10 },

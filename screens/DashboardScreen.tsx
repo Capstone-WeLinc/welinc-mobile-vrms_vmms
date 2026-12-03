@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react-native";
+import { SystemTag } from "../components/SystemTag";
 import NetInfo from "@react-native-community/netinfo";
 import { Ionicons } from "@expo/vector-icons";
 import {
@@ -580,10 +581,11 @@ function TodayItem({
           {plate ? <Text style={styles.todayPlate}>{plate}  </Text> : null}
           {title}
         </Text>
-        <Text numberOfLines={1} style={[styles.todayLine, late && styles.todayLate]}>
-          {kind ? `${kind} · ` : ""}
-          {line}
-        </Text>
+        {kind ? (
+          <SystemTag system={kind === "Repair" ? "VRMS" : "VMMS"} extra={line} late={late} />
+        ) : (
+          <Text numberOfLines={1} style={styles.todayLine}>{line}</Text>
+        )}
       </View>
       <ChevronRight size={18} color="#94a3b8" />
     </Pressable>
