@@ -238,10 +238,10 @@ export function SuggestFixFormScreen({ navigation, route }: RepairsScreenProps<'
   const ticket = state.hasDetail ? (state.ticket as TicketDetail | null) : null;
   const issue = ticket?.issues.find((one) => one.id === route.params.issueId) ?? null;
   if (!ticket || !issue) return <Loading title="Suggest a known fix" error={state.error} onRetry={() => void state.reload()} onCancel={() => navigation.goBack()} />;
-  return <SuggestFixForm navigation={navigation} userId={userId} ticket={ticket} issueId={issue.id} permissions={permissions} />;
+  return <SuggestFixForm navigation={navigation} offline={offline} userId={userId} ticket={ticket} issueId={issue.id} permissions={permissions} />;
 }
 
-function SuggestFixForm({ navigation, userId, ticket, issueId, permissions }: { navigation: RepairsScreenProps<'SuggestFixForm'>['navigation']; userId: string; ticket: TicketDetail; issueId: string; permissions: ReturnType<typeof useVrmsSession>['permissions'] }) {
+function SuggestFixForm({ navigation, offline, userId, ticket, issueId, permissions }: { navigation: RepairsScreenProps<'SuggestFixForm'>['navigation']; offline: boolean; userId: string; ticket: TicketDetail; issueId: string; permissions: ReturnType<typeof useVrmsSession>['permissions'] }) {
   const issue = ticket.issues.find((one) => one.id === issueId)!;
   const [reason] = useState(() => composerReason(issue, permissions));
   const [draft] = useState(() => suggestionDraft(issue, reason, ticket.lastRejection?.remarks ?? null));
@@ -258,7 +258,7 @@ function SuggestFixForm({ navigation, userId, ticket, issueId, permissions }: { 
       const local = (await readMeta<LocalSuggestions>('vrms_suggestions_local').catch(() => null)) ?? {};
       await writeMeta('vrms_suggestions_local', { ...local, [issue.id]: { state: 'sent', at: new Date().toISOString() } }).catch(() => undefined);
       haptic.success();
-      showToast('Suggestion sent');
+      showToast(offline ? 'Saved. It sends when you’re back.' : 'Suggestion sent. An admin reviews it.');
       done(() => navigation.goBack());
     } finally {
       setBusy(false);

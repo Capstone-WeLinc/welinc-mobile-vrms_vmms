@@ -1,3 +1,4 @@
+import type { OutboxRow, SuggestionPayload } from '../sync/replayRules';
 import type { TicketDetail, TicketIssue, TicketView, VrmsPermissions } from '../types';
 import { hasKey } from './permissions';
 
@@ -67,6 +68,25 @@ export function canEditSteps(ticket: Pick<TicketView, 'status' | 'can'>): boolea
 }
 
 export type LocalSuggestions = Record<string, { state: 'dismissed' | 'sent'; at: string }>;
+
+export type SuggestionMark = { state: 'waiting' } | { state: 'sent'; at: string };
+
+/** AC-23: an issue's suggestion, still on this phone or sent. A refused one is neither: it lists under Not applied. */
+export function suggestionMark(
+  issueId: string,
+  rows: { waiting: Pick<OutboxRow, 'kind' | 'payload'>[]; refused: Pick<OutboxRow, 'kind' | 'payload'>[] },
+  local: LocalSuggestions,
+): SuggestionMark | null {
+  const holds = (list: Pick<OutboxRow, 'kind' | 'payload'>[]) => list.some((row) => suggestedIssue(row) === issueId);
+  if (holds(rows.waiting)) return { state: 'waiting' };
+  const mine = local[issueId];
+  return mine?.state === 'sent' && !holds(rows.refused) ? { state: 'sent', at: mine.at } : null;
+}
+
+/** The issue a queued or refused suggestion is about. */
+export function suggestedIssue(row: Pick<OutboxRow, 'kind' | 'payload'>): string | null {
+  return row.kind === 'knowledge.suggestion' ? (JSON.parse(row.payload) as SuggestionPayload).repairIssueId : null;
+}
 
 export type SuggestReason =
   | { kind: 'CHANGE'; entryId: string; added: string[]; reworded: string[] }

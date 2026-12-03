@@ -2,13 +2,13 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { suggestReason, type LocalSuggestions, type MenuItem } from '../../logic/ticketRules';
+import { suggestedIssue, suggestionMark, suggestReason, type LocalSuggestions, type MenuItem } from '../../logic/ticketRules';
 import type { RepairsScreenProps } from '../../navigation';
 import { readMeta, writeMeta } from '../../repositories/ticketCache';
 import type { TicketDetail, VrmsPermissions } from '../../types';
 import { showToast } from '../../ui/feedback';
 import { Button, Card } from '../../ui/primitives';
-import { TOUCH, ui } from '../../ui/tokens';
+import { TOUCH } from '../../ui/tokens';
 import type { TicketExtras } from '../../screens/RepairTicketScreen';
 
 // VRMS spec 0035 child 0002, the mechanic's extras on the ticket: Ask for a transfer (AC-21) and
@@ -44,11 +44,18 @@ export function useMechanicExtras(navigation: RepairsScreenProps<'Ticket'>['navi
         if (issue) navigation.navigate('SuggestFixForm', { ticketId: row.id, issueId: issue.id });
       }
     },
+    suggestionOf: (issueId, rows) => suggestionMark(issueId, rows, local),
+    // A refused suggestion that was dismissed can be made again
+    onDismissed: (row) => {
+      const issueId = suggestedIssue(row);
+      if (!issueId) return;
+      const { [issueId]: _gone, ...next } = local;
+      setLocal(next);
+      void writeMeta('vrms_suggestions_local', next).catch(() => undefined);
+    },
     renderIssueFooter: (issue, row) => {
       const reason = suggestReason(issue, { permissions, review: false, local });
-      if (!reason) {
-        return local[issue.id]?.state === 'sent' ? <Text style={styles.sent}>Suggested to the knowledge base</Text> : null;
-      }
+      if (!reason) return null;
       const came = issue.knowledgeHint?.recurringCount ?? 0;
       return (
         <Card style={styles.suggestCard}>
@@ -80,5 +87,4 @@ const styles = StyleSheet.create({
   button: { minHeight: TOUCH, borderRadius: 12 },
   notNow: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 10 },
   notNowText: { fontSize: 14, fontWeight: '600', color: '#4c3a8f' },
-  sent: { marginHorizontal: 16, marginTop: 10, fontSize: 13, fontWeight: '600', color: ui.ok },
 });

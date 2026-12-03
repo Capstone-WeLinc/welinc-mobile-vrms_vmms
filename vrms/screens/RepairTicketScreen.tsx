@@ -5,19 +5,20 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AddPhotoSheet, HistoryTab, InfoTab, PhotosTab } from '../components/ticket/OtherTabs';
-import { NotAppliedCard, OfflineStrip, TransferCard, StepsBanner } from '../components/ticket/TicketCards';
+import { NotAppliedCard, OfflineStrip, StepsBanner, TransferCard } from '../components/ticket/TicketCards';
 import { WorkTab } from '../components/ticket/WorkTab';
-import { staleStepEdits } from '../logic/refused';
 import { useTicket } from '../hooks/useTicket';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { markLastWorked } from '../hooks/useWorkingOn';
 import { phoneMoves } from '../logic/moves';
 import { dueChip, priorityTag, stepProgress } from '../logic/myTickets';
 import { photoGroupFor } from '../logic/photos';
-import { blockedText, canEditSteps, menuItems, showsAi, stepsMode, trackerFor, TRACKER_STEPS, type MenuItem } from '../logic/ticketRules';
+import { blockedText, canEditSteps, menuItems, showsAi, stepsMode, trackerFor, TRACKER_STEPS, type MenuItem, type SuggestionMark } from '../logic/ticketRules';
+import { staleStepEdits } from '../logic/refused';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
 import { effectiveBlock } from '../sync/overlay';
+import type { OutboxRow } from '../sync/replayRules';
 import type { TicketDetail, TicketIssue } from '../types';
 import { haptic, showToast } from '../ui/feedback';
 import { Button, Card, DueChip, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from '../ui/primitives';
@@ -35,6 +36,9 @@ export type TicketExtras = {
   /** The transfer sheet, the Suggest composer and the Suggest card (task 4). */
   onMenu?: (item: MenuItem, ticket: TicketDetail) => void;
   renderIssueFooter?: (issue: TicketIssue, ticket: TicketDetail) => ReactNode;
+  /** The issue's suggestion, waiting to send or sent (AC-23). */
+  suggestionOf?: (issueId: string, rows: { waiting: OutboxRow[]; refused: OutboxRow[] }) => SuggestionMark | null;
+  onDismissed?: (row: OutboxRow) => void;
   suggestableIssues?: (ticket: TicketDetail) => number;
   /** Takes a move before the screen does (Return and Verify and close open their sheets). */
   onMove?: (to: string, ticket: TicketDetail) => boolean;
@@ -162,7 +166,11 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
           </Card>
           {offline ? <OfflineStrip waiting={state.waiting.length} /> : null}
           {refused.length > 0 ? (
-            <NotAppliedCard ticket={ticket} rows={refused} onRetry={(row) => void state.retry(row)} onDismiss={(row) => void state.dismiss(row)} />
+            <NotAppliedCard ticket={ticket} rows={refused} onRetry={(row) => void state.retry(row)} onDismiss={(row) => {
+                void state.dismiss(row);
+                extras.onDismissed?.(row);
+              }}
+            />
           ) : null}
           <TransferCard ticket={ticket} userId={userId} waiting={state.waiting} offline={offline} />
         </View>
@@ -200,6 +208,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                 onDismiss={(rows) => rows.forEach((row) => void state.dismiss(row))}
               />
             )}
+            suggestionOf={(issueId) => extras.suggestionOf?.(issueId, state) ?? null}
             renderIssueFooter={extras.renderIssueFooter ? (issue) => extras.renderIssueFooter!(issue, ticket) : undefined}
             onOpenTicket={(id) => navigation.push('Ticket', { ticketId: id, from: 'Repairs' })}
             onRate={(diagnosisId, rating) =>

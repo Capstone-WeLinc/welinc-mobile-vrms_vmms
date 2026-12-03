@@ -1,4 +1,4 @@
-import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, ChevronUp, History, Lightbulb, ListChecks, Lock, ShieldAlert, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react-native';
+import { AlertTriangle, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, CloudOff, History, Lightbulb, ListChecks, Lock, ShieldAlert, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -8,7 +8,8 @@ import { fetchKnowledgeEntry } from '../../api/endpoints';
 import { askDiagnosis, fetchLatestDiagnosis, type AiFeedback, type CaseSummary, type Diagnosis } from '../../api/ticketReads';
 import { myRating, type LocalRatings } from '../../logic/aiRating';
 import { hoursText, stepProgress } from '../../logic/myTickets';
-import { changedStepsLine, type StepsMode } from '../../logic/ticketRules';
+import { ago } from '../../logic/format';
+import { changedStepsLine, type StepsMode, type SuggestionMark } from '../../logic/ticketRules';
 import { readKnowledgeEntry, readMeta } from '../../repositories/ticketCache';
 import type { KnowledgeEntryDetail, TicketDetail, TicketIssue, TicketView } from '../../types';
 import { haptic } from '../../ui/feedback';
@@ -35,6 +36,8 @@ type Props = {
   renderIssueTop?: (issue: TicketIssue) => React.ReactNode;
   /** Rendered under an issue's steps (the Suggest card, AC-23). */
   renderIssueFooter?: (issue: TicketIssue) => React.ReactNode;
+  /** The issue's suggestion, waiting to send or sent (AC-23). */
+  suggestionOf: (issueId: string) => SuggestionMark | null;
   onOpenTicket: (ticketId: string) => void;
   /** Opens the AI rating form, with what was said before. */
   onRate: (diagnosisId: string, rating: Partial<AiFeedback> | null) => void;
@@ -58,12 +61,13 @@ export function WorkTab(props: Props) {
   );
 }
 
-function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange, renderIssueTop, renderIssueFooter, userId, offline, ticket }: Props & { issue: TicketIssue }) {
+function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange, renderIssueTop, renderIssueFooter, suggestionOf, userId, offline, ticket }: Props & { issue: TicketIssue }) {
   const steps = [...issue.steps].sort((a, b) => a.position - b.position);
   const progress = stepProgress({ issues: [issue] });
   const nextId = steps.find((step) => !step.checkedAt)?.id;
   const fixSheet = useRef<SheetHandle>(null);
   const safety = issue.knowledgeEntry?.safetyNotes;
+  const suggestion = suggestionOf(issue.id);
   return (
     <Card style={styles.issue}>
       <View style={styles.issueHead}>
@@ -131,7 +135,13 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
           <ChevronRight size={18} color={ui.faint} />
         </Pressable>
       ) : null}
-      {renderIssueFooter?.(issue)}
+      {suggestion ? (
+        <View style={{ marginHorizontal: 16, marginTop: 8 }}>
+          <SuggestionLine mark={suggestion} sent="Suggested to the knowledge base" />
+        </View>
+      ) : (
+        renderIssueFooter?.(issue)
+      )}
       {issue.knowledgeEntry ? (
         <KnowledgeSheet
           ref={fixSheet}
@@ -139,6 +149,7 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
           issue={issue}
           plate={ticket.vehiclePlate}
           offline={offline}
+          suggestion={suggestion}
           onSuggestChange={() => {
             fixSheet.current?.close();
             onSuggestChange(issue);
@@ -149,12 +160,25 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
   );
 }
 
+function SuggestionLine({ mark, sent }: { mark: SuggestionMark; sent: string }) {
+  const waiting = mark.state === 'waiting';
+  const Icon = waiting ? CloudOff : CheckCircle2;
+  const color = waiting ? ui.body : ui.ok;
+  return (
+    <View style={styles.suggestion}>
+      <Icon size={15} color={color} strokeWidth={2.2} />
+      <Text style={[styles.suggestionText, { color }]}>{mark.state === 'waiting' ? 'Suggestion waiting to send' : `${sent} · ${ago(mark.at)}`}</Text>
+    </View>
+  );
+}
+
 const KnowledgeSheet = ({
   ref,
   userId,
   issue,
   plate,
   offline,
+  suggestion,
   onSuggestChange,
 }: {
   ref: React.Ref<SheetHandle>;
@@ -162,6 +186,7 @@ const KnowledgeSheet = ({
   issue: TicketIssue;
   plate: string;
   offline: boolean;
+  suggestion: SuggestionMark | null;
   onSuggestChange: () => void;
 }) => {
   const [entry, setEntry] = useState<KnowledgeEntryDetail | null>(null);
@@ -275,10 +300,14 @@ const KnowledgeSheet = ({
               ))}
             </View>
           ) : null}
-          <Pressable onPress={onSuggestChange} style={styles.kfSuggest} accessibilityRole="button">
-            <Lightbulb size={16} color={ui.navy} strokeWidth={2.2} />
-            <Text style={styles.link}>Suggest a change to this fix</Text>
-          </Pressable>
+          {suggestion ? (
+            <SuggestionLine mark={suggestion} sent="You suggested a change" />
+          ) : (
+            <Pressable onPress={onSuggestChange} style={styles.kfSuggest} accessibilityRole="button">
+              <Lightbulb size={16} color={ui.navy} strokeWidth={2.2} />
+              <Text style={styles.link}>Suggest a change to this fix</Text>
+            </Pressable>
+          )}
         </>
       ) : null}
     </Sheet>
@@ -555,5 +584,7 @@ const styles = StyleSheet.create({
   kfFold: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14, backgroundColor: ui.softPress, marginTop: 6 },
   kfStep: { flexDirection: 'row', gap: 12 },
   kfNumber: { width: 26, height: 26, lineHeight: 26, borderRadius: 13, overflow: 'hidden', textAlign: 'center', backgroundColor: ui.navyTint, color: ui.navy, fontFamily: 'monospace', fontSize: 13, fontWeight: '600' },
+  suggestion: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  suggestionText: { flex: 1, fontSize: 13, fontWeight: '600' },
   kfSuggest: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: TOUCH },
 });

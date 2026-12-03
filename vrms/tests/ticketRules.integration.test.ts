@@ -38,6 +38,7 @@ import {
   suggestReason,
   composerReason,
   suggestionDraft,
+  suggestionMark,
   trackerFor,
   truckHistoryFacts,
 } from "../logic/ticketRules";
@@ -353,4 +354,13 @@ describe("the send flow's start (AC-19)", () => {
   it("rounds typed hours to a quarter and empties a bad value", () => {
     expect([parseHours("1.3"), parseHours("2,5"), parseHours("0.05"), parseHours(""), parseHours("abc"), parseHours("999")]).toEqual([1.25, 2.5, 0.25, null, null, 200]);
   });
+});
+
+test("an issue's suggestion reads waiting, then sent; a refused one reads neither (AC-23)", () => {
+  const row = { kind: "knowledge.suggestion", payload: JSON.stringify({ kind: "NEW_ENTRY", repairIssueId: "i1", body: "x" }) } as const;
+  const local = { i1: { state: "sent", at: "2026-12-04T01:00:00Z" } } as const;
+  expect(suggestionMark("i1", { waiting: [row], refused: [] }, local)).toEqual({ state: "waiting" });
+  expect(suggestionMark("i2", { waiting: [row], refused: [] }, local)).toBeNull();
+  expect(suggestionMark("i1", { waiting: [], refused: [] }, local)).toEqual({ state: "sent", at: local.i1.at });
+  expect(suggestionMark("i1", { waiting: [], refused: [row] }, local)).toBeNull();
 });
