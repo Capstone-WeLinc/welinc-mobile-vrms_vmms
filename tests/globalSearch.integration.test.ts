@@ -69,6 +69,18 @@ test("builds only role-visible work-order search items with associated vehicle d
   expect(mechanicItems[0].searchText).toContain("Truck Model A");
 });
 
+test("finds a work order by its chief mechanic's name", () => {
+  const items = buildWorkOrderSearchItems(
+    [schedule(), schedule({ id: "schedule-2" })],
+    [],
+    "mechanic-1",
+    "mechanic",
+    new Map([["schedule-2", "Chief Two"]]),
+  );
+
+  expect(filterGlobalSearchItems(items, "chief two").map((item) => item.id)).toEqual(["work-order:schedule-2"]);
+});
+
 test("trims and case-folds searches across work orders and notifications", () => {
   const workOrders = buildWorkOrderSearchItems(
     [schedule()],

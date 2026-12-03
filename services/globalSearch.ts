@@ -48,6 +48,8 @@ export function buildWorkOrderSearchItems(
   vehicles: SearchableVehicle[],
   userId: string,
   accessRole: "mechanic" | "chiefMechanic",
+  /** The chief's name by work order id: it is in the saved progress, not on the schedule. */
+  chiefNames: ReadonlyMap<string, string> = new Map(),
 ): WorkOrderSearchItem[] {
   const vehiclesById = new Map(vehicles.map((vehicle) => [vehicle.id, vehicle]));
 
@@ -74,6 +76,7 @@ export function buildWorkOrderSearchItems(
         schedule.status,
         schedule.priority,
         schedule.assignedMechanic,
+        chiefNames.get(schedule.id),
         vehicle?.plateNumber,
         vehicle?.model,
       ]
