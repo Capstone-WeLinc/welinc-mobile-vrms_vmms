@@ -1,23 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, ClipboardCheck, Wrench } from "lucide-react-native";
+import { toast } from "sonner-native";
 import { workOrderStatusColors, workOrderStatusTextColor } from "./workOrderStatusColors";
 import { MaintenanceStatusLegend } from "../components/MaintenanceStatusLegend";
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { acknowledgeFuelAnomaly, getFuelAnomalyApprovals, type FuelAnomalyApproval, type MaintenanceNotification } from "../services/NotificationService";
-import { MobilePageHeader } from "../components/MobilePageHeader";
 import { getPendingCriticalFuelApprovals, shouldShowFuelAnomalyApprovalPanel } from "../services/fuelAnomalyApprovalVisibility";
-import { mergeInbox, type VrmsInboxItem } from "../vrms/logic/inboxMerge";
+import {
+  buildInboxRows,
+  newRowKeys,
+  sectionInbox,
+  type InboxRow,
+  type VrmsGroupedInbox,
+  type VrmsGroupItem,
+  type VrmsInboxGroup,
+  type VrmsNowTag,
+} from "../services/inboxRows";
 
-const notificationColors = {
-  CREATED: workOrderStatusColors.pending,
-  DUE: workOrderStatusColors.due,
-  OVERDUE: workOrderStatusColors.overdue,
-  ODOMETER_BUFFER: workOrderStatusColors.due,
-  FUEL_ANOMALY: workOrderStatusColors.overdue,
-  ESCALATION: { backgroundColor: "#fff7ed", borderColor: "#c2410c" },
-  CRITICAL_ESCALATION: { backgroundColor: "#fff1f2", borderColor: "#b91c1c" },
-  REPORT: { backgroundColor: "#eff6ff", borderColor: "#2563eb" },
-  GENERAL: { backgroundColor: "#f8fafc", borderColor: "#94a3b8" },
-};
 
 const labels = {
   CREATED: "New assignment",
@@ -47,12 +46,12 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
   onMarkAllRead?: () => void | Promise<void>;
   /** VRMS spec 0035, AC-3: VMMS's own panels only for a VMMS person. */
   showVmms?: boolean;
-  /** VRMS spec 0035, AC-15: VRMS's inbox merged in by time, each item tagged with its system. */
+  /** VRMS spec 0035 child 0002, AC-31 and AC-32: VRMS's grouped inbox merged in by time. */
   vrms?: {
-    items: VrmsInboxItem[];
-    hasMore: boolean;
-    error: string | null;
-    onOpen: (item: VrmsInboxItem) => void;
+    inbox: VrmsGroupedInbox;
+    onOpen: (group: VrmsInboxGroup) => void;
+    eventName: (type: string, title: string) => string;
+    nowTag?: VrmsNowTag;
   };
 }) {
   const [pullRefreshing, setPullRefreshing] = useState(false);
@@ -64,10 +63,43 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
   const [acknowledging, setAcknowledging] = useState<Record<string, boolean>>({});
   const showFuel = showVmms && shouldShowFuelAnomalyApprovalPanel(accessRole);
   const pendingFuelApprovals = getPendingCriticalFuelApprovals(accessRole, fuelAnomalies);
-  const merged = mergeInbox(
+  const merged = buildInboxRows(
     { system: "VMMS", items: notifications, hasMore },
-    { system: "VRMS", items: vrms?.items ?? [], hasMore: vrms?.hasMore ?? false },
+    { system: "VRMS", items: vrms?.inbox.groups ?? [], hasMore: vrms?.inbox.hasMore ?? false },
   );
+  // AC-32: a row read on screen stays in New until the next refresh
+  const [stickyNew, setStickyNew] = useState<Set<string>>(() => new Set());
+  const unreadNow = newRowKeys(merged.rows);
+  const unreadKey = [...unreadNow].sort().join("|");
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setStickyNew((current) => (unreadNow.size && [...unreadNow].some((key) => !current.has(key)) ? new Set([...current, ...unreadNow]) : current));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unreadKey]);
+  const sections = useMemo(() => sectionInbox(merged.rows, new Date(), stickyNew), [merged.rows, stickyNew]);
+  const [openGroups, setOpenGroups] = useState<Record<string, VrmsGroupItem[] | true>>({});
+  const toggleGroup = async (group: VrmsInboxGroup) => {
+    if (openGroups[group.key]) {
+      setOpenGroups(({ [group.key]: _closed, ...rest }) => rest);
+      return;
+    }
+    setOpenGroups((current) => ({ ...current, [group.key]: true }));
+    if (group.itemCount > group.items.length && group.ticket && vrms) {
+      const all = await vrms.inbox.loadGroupItems(group.ticket.id).catch(() => null);
+      if (all) setOpenGroups((current) => (current[group.key] ? { ...current, [group.key]: all } : current));
+    }
+  };
+
+  // AC-32: both systems' read all, then "All marked as read" with Undo for the VRMS items
+  const markAllRead = async () => {
+    try {
+      const ids = vrms ? await vrms.inbox.markAllRead() : [];
+      await onMarkAllRead?.();
+      toast("All marked as read", ids.length && vrms ? { action: { label: "Undo", onClick: () => void vrms.inbox.undo(ids) } } : undefined);
+    } catch {
+      toast("Couldn't mark all as read", { description: "Mark all as read needs a connection." });
+    }
+  };
 
   const refreshFuelAnomalies = useCallback(async () => {
     const requestId = ++fuelRequestId.current;
@@ -116,8 +148,9 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
     setPullRefreshing(true);
     onLoadingChange?.(true);
     try {
-      await onRefresh();
+      await Promise.all([onRefresh(), vrms?.inbox.refresh()]);
       await refreshFuelAnomalies();
+      setStickyNew(new Set());
     } finally {
       setPullRefreshing(false);
       onLoadingChange?.(false);
@@ -127,33 +160,92 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
     onLoadingChange?.(loading);
     return () => onLoadingChange?.(false);
   }, [loading, onLoadingChange]);
-  const renderVmms = (item: MaintenanceNotification) => (
-        <TouchableOpacity key={`${item.source}-${item.id}`} style={[styles.card, notificationColors[item.kind]]} accessibilityRole="button" accessibilityLabel={`${item.readAt ? "Read" : "Unread"}. ${item.kind === "CRITICAL_ESCALATION" ? "Critical alert. " : ""}${item.message}${item.scheduleId ? ". Open work order." : ". Mark as read."}`} onPress={() => onOpen(item)}>
-          <View style={styles.row}>
-            <Text style={[styles.label, item.kind === "CRITICAL_ESCALATION" && styles.criticalLabel]}>{vrms ? <Text style={styles.systemTag}>VMMS</Text> : null}{vrms ? "  " : ""}{labels[item.kind]}</Text>
-            {!item.readAt ? <Text style={styles.label}>New</Text> : null}
+  const time = (iso: string) => {
+    const at = new Date(iso);
+    const today = new Date().toDateString() === at.toDateString();
+    return today ? at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : at.toLocaleDateString([], { day: "numeric", month: "short" });
+  };
+
+  // I1c with U2: one row per ticket (VRMS) or per item (VMMS); unread rows get the navy badge
+  const renderRow = (row: InboxRow, inNew: boolean) => {
+    const unread = row.unread;
+    if (row.system === "VMMS") {
+      const item = row.item;
+      return (
+        <TouchableOpacity
+          style={styles.item}
+          accessibilityRole="button"
+          accessibilityLabel={`${unread ? "Unread" : "Read"}. ${item.kind === "CRITICAL_ESCALATION" ? "Critical alert. " : ""}${labels[item.kind]}. ${item.message}${item.scheduleId ? ". Open work order." : ""}`}
+          onPress={() => onOpen(item)}
+        >
+          <EventIcon system="VMMS" unread={unread} />
+          <View style={styles.flex}>
+            <View style={styles.titleLine}>
+              <Text numberOfLines={1} style={[styles.event, unread && styles.eventUnread, !inNew && styles.muted, item.kind === "CRITICAL_ESCALATION" && styles.criticalLabel]}>
+                {labels[item.kind]}
+              </Text>
+              <Text style={styles.when}>{time(item.createdAt)}</Text>
+            </View>
+            <Text numberOfLines={1} style={[styles.line, !inNew && styles.muted]}>{item.message}</Text>
           </View>
-          <Text style={styles.message}>{item.message}</Text>
-          <Text style={styles.date}>{new Date(item.createdAt).toLocaleString()}</Text>
         </TouchableOpacity>
-      
-  );
+      );
+    }
+    const group = row.group;
+    const latest = group.latest;
+    const earlier = group.itemCount - 1;
+    const open = openGroups[group.key];
+    const earlierItems = Array.isArray(open) ? open.filter((entry) => entry.id !== latest.id) : group.items.slice(1);
+    const tag = group.ticket && vrms?.nowTag ? vrms.nowTag(group.ticket.id, latest) : null;
+    const name = vrms ? vrms.eventName(latest.type, latest.title) : latest.title;
+    return (
+      <View>
+        <TouchableOpacity
+          style={styles.item}
+          accessibilityRole="button"
+          accessibilityLabel={`${unread ? "Unread" : "Read"}. Repairs. ${group.ticket?.plate ?? ""} ${name}. ${latest.message}`}
+          onPress={() => vrms?.onOpen(group)}
+        >
+          <EventIcon system="VRMS" unread={unread} />
+          <View style={styles.flex}>
+            <View style={styles.titleLine}>
+              {group.ticket?.plate ? <Text style={styles.plate}>{group.ticket.plate}</Text> : null}
+              <Text numberOfLines={1} style={[styles.event, unread && styles.eventUnread, !inNew && styles.muted, styles.flex]}>{name}</Text>
+              <Text style={styles.when}>{time(latest.createdAt)}</Text>
+            </View>
+            <Text numberOfLines={1} style={[styles.line, !inNew && styles.muted]}>{latest.message}</Text>
+            {tag ? <Text style={styles.nowTag}>{tag}</Text> : null}
+          </View>
+        </TouchableOpacity>
+        {earlier > 0 ? (
+          <TouchableOpacity accessibilityRole="button" style={styles.fold} onPress={() => void toggleGroup(group)}>
+            {open ? <ChevronDown size={16} color="#475569" /> : <ChevronRight size={16} color="#475569" />}
+            <Text style={styles.foldText}>{earlier === 1 ? "1 earlier update" : `${earlier} earlier updates`}</Text>
+          </TouchableOpacity>
+        ) : null}
+        {open
+          ? earlierItems.map((entry) => (
+              <View key={entry.id} style={styles.earlier}>
+                <Text numberOfLines={1} style={styles.earlierText}>{vrms ? vrms.eventName(entry.type, entry.title) : entry.title} · {entry.message}</Text>
+                <Text style={styles.when}>{time(entry.createdAt)}</Text>
+              </View>
+            ))
+          : null}
+      </View>
+    );
+  };
 
   return (
     <ScrollView testID="notifications-scroll-view" contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={pullRefreshing} onRefresh={() => { void handlePullRefresh().catch(() => undefined); }} colors={["#1a1f6e", "#d4a93f"]} tintColor="#1a1f6e" progressBackgroundColor="#ffffff" />}>
-      <MobilePageHeader title="Notifications" subtitle={vrms ? "Maintenance and repair updates" : "Maintenance updates and alerts"} />
       {showVmms ? <MaintenanceStatusLegend /> : null}
       <View style={styles.inboxActions}>
         <Text style={styles.inboxCount}>{unreadCount} unread · {totalCount} total</Text>
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel="Mark all notifications as read"
-          onPress={() => void onMarkAllRead?.()}
-          disabled={!unreadCount || !onMarkAllRead}
-          style={[styles.markAllButton, (!unreadCount || !onMarkAllRead) && styles.disabledButton]}
-        >
-          <Text style={styles.markAllButtonText}>Mark all read</Text>
-        </TouchableOpacity>
+        {/* Unread items on pages not loaded yet: Mark all sits here when New is empty */}
+        {unreadCount > 0 && sections[0]?.kind !== "new" ? (
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Mark all notifications as read" onPress={() => void markAllRead()}>
+            <Text style={styles.markAll}>Mark all as read</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
       {showFuel ? (
         <View style={styles.approvalSection}>
@@ -176,18 +268,35 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
         </View>
       ) : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      {vrms?.error ? <Text accessibilityRole="alert" style={styles.error}>{vrms.error}</Text> : null}
-      {!loading && !error && !vrms?.error && !merged.entries.length ? <Text>No notifications yet.</Text> : null}
-      {merged.entries.map((entry) => entry.system === "VRMS" ? (
-        <TouchableOpacity key={entry.key} style={[styles.card, styles.vrmsCard]} accessibilityRole="button" accessibilityLabel={`${entry.item.isRead ? "Read" : "Unread"}. Repairs. ${entry.item.title}. ${entry.item.message}`} onPress={() => vrms?.onOpen(entry.item)}>
-          <View style={styles.row}>
-            <Text style={styles.label}><Text style={styles.systemTag}>VRMS</Text>  {entry.item.title}</Text>
-            {!entry.item.isRead ? <Text style={styles.label}>New</Text> : null}
+      {vrms?.inbox.error ? (
+        <View style={styles.retryLine}>
+          <Text accessibilityRole="alert" style={[styles.error, styles.flex]}>{vrms.inbox.error}</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={() => void vrms.inbox.refresh()}>
+            <Text style={styles.retryText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+      {!loading && !vrms?.inbox.loading && !error && !vrms?.inbox.error && !merged.rows.length ? <Text style={styles.empty}>No notifications yet.</Text> : null}
+      {sections.map((section) => (
+        <View key={section.kind === "new" ? "new" : section.title} style={styles.section}>
+          <View style={styles.sectionHead}>
+            <Text style={styles.sectionLabel}>{section.title}</Text>
+            {section.kind === "new" && unreadCount > 0 ? (
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Mark all notifications as read" onPress={() => void markAllRead()}>
+                <Text style={styles.markAll}>Mark all as read</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
-          <Text style={styles.message}>{entry.item.message}</Text>
-          <Text style={styles.date}>{new Date(entry.item.createdAt).toLocaleString()}</Text>
-        </TouchableOpacity>
-      ) : renderVmms(entry.item))}
+          <View style={styles.list}>
+            {section.rows.map((row, index) => (
+              <View key={row.key}>
+                {index > 0 ? <View style={styles.divider} /> : null}
+                {renderRow(row, section.kind === "new")}
+              </View>
+            ))}
+          </View>
+        </View>
+      ))}
       {merged.hasMore && onLoadMore ? (
         <TouchableOpacity
           accessibilityRole="button"
@@ -204,7 +313,42 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
   );
 }
 
+function EventIcon({ system, unread }: { system: "VMMS" | "VRMS"; unread: boolean }) {
+  const Icon = system === "VRMS" ? Wrench : ClipboardCheck;
+  return (
+    <View style={styles.icon}>
+      <Icon size={20} strokeWidth={1.8} color="#1a1f6e" />
+      {unread ? <View style={styles.badge} /> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  flex: { flex: 1, minWidth: 0 },
+  section: { gap: 8 },
+  sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 4 },
+  sectionLabel: { fontSize: 13, fontWeight: "700", color: "#475569", textTransform: "uppercase", letterSpacing: 0.4 },
+  markAll: { fontSize: 14, fontWeight: "700", color: "#1a1f6e" },
+  list: { backgroundColor: "#fff", borderRadius: 14, overflow: "hidden" },
+  divider: { height: 1, backgroundColor: "#eef0f5", marginLeft: 68 },
+  item: { flexDirection: "row", gap: 12, paddingHorizontal: 14, paddingVertical: 12, minHeight: 64 },
+  icon: { width: 40, height: 40, borderRadius: 999, backgroundColor: "#eef0f6", alignItems: "center", justifyContent: "center" },
+  badge: { position: "absolute", top: 0, right: 0, width: 12, height: 12, borderRadius: 999, backgroundColor: "#1a1f6e", borderWidth: 2, borderColor: "#fff" },
+  titleLine: { flexDirection: "row", alignItems: "center", gap: 8 },
+  plate: { fontSize: 13, fontWeight: "700", color: "#0f172a", backgroundColor: "#f1f5f9", paddingHorizontal: 6, paddingVertical: 1, borderRadius: 4 },
+  event: { fontSize: 15, color: "#0f172a", fontWeight: "500", flexShrink: 1 },
+  eventUnread: { fontWeight: "700" },
+  muted: { color: "#64748b" },
+  when: { marginLeft: "auto", fontSize: 12, color: "#64748b" },
+  line: { fontSize: 14, color: "#334155", marginTop: 2 },
+  nowTag: { alignSelf: "flex-start", marginTop: 6, fontSize: 12, fontWeight: "600", color: "#475569", backgroundColor: "#eef0f6", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
+  fold: { flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 66, paddingBottom: 10, minHeight: 32 },
+  foldText: { fontSize: 13, color: "#475569", fontWeight: "600" },
+  earlier: { flexDirection: "row", gap: 8, paddingLeft: 66, paddingRight: 14, paddingBottom: 8 },
+  earlierText: { flex: 1, fontSize: 13, color: "#475569" },
+  retryLine: { flexDirection: "row", alignItems: "center", gap: 12 },
+  retryText: { color: "#1a1f6e", fontWeight: "700" },
+  empty: { color: "#64748b", textAlign: "center", marginTop: 24 },
   container: { padding: 20, gap: 12, flexGrow: 1 },
   inboxActions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   inboxCount: { color: "#555", fontSize: 13 },

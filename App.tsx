@@ -74,7 +74,6 @@ import { clearOutbox, waitingCount } from "./vrms/repositories/outbox";
 import { useOutboxSync } from "./vrms/sync/useOutboxSync";
 import { FULL_SCREEN_ROUTES, VrmsSessionProvider, WorkingOnBar, useWorkingOn } from "./vrms/screens";
 import { useVrmsInbox } from "./vrms/hooks/useVrmsInbox";
-import { mergeInbox, vrmsTicketTarget, type VrmsInboxItem } from "./vrms/logic/inboxMerge";
 import { NotificationSettingsCard } from "./vrms/screens/NotificationSettingsCard";
 import {
   configurePushPresentation,
@@ -87,6 +86,8 @@ import { RootTabs, ShellRenderProvider } from "./navigation/RootTabs";
 import type { RootTabParams } from "./navigation/types";
 import { ShellTabBar, TAB_LABELS } from "./navigation/ShellTabBar";
 import { TabTitle } from "./navigation/TabTitle";
+import { buildInboxRows, type VrmsInboxGroup } from "./services/inboxRows";
+import { useVrmsInboxGroupedStub, vrmsEventNameStub } from "./services/vrmsInboxStub";
 
 // VRMS spec 0035, AC-21: pushes that arrive while the app is open still show
 configurePushPresentation();
@@ -231,6 +232,8 @@ export default function App() {
   const inbox = useNotifications(holdsVmms ? user?.id : undefined);
   // VRMS spec 0035, AC-15: VRMS's inbox beside it, for a VRMS person
   const vrmsInbox = useVrmsInbox(holdsVrms ? user?.id : undefined);
+  // Child 0002, task 8: the grouped VRMS inbox (a stand-in over the flat one until repairs ships it)
+  const vrmsGrouped = useVrmsInboxGroupedStub(vrmsInbox);
   const globalSearchHistory = useSearchHistory(user?.id, "global");
   const [notificationOrderId, setNotificationOrderId] = useState<string | null>(null);
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
@@ -616,24 +619,27 @@ export default function App() {
     setSearchError(null);
   };
 
-  // AC-32: a VRMS item is marked read; a ticket item pushes the ticket onto the Inbox stack
-  const openVrmsNotification = (item: VrmsInboxItem) => {
-    void vrmsInbox.markRead(item);
-    const ticketId = vrmsTicketTarget(item);
-    if (ticketId && navigationRef.isReady()) {
-      navigationRef.navigate("notifications", { screen: "Ticket", params: { ticketId, from: "Inbox" } });
+  // AC-32: a VRMS row marks its ticket's items read and pushes the ticket onto the Inbox stack
+  const openVrmsGroup = (group: VrmsInboxGroup) => {
+    if (!group.ticket) {
+      if (!group.latest.isRead) void vrmsInbox.markRead(group.latest);
+      return;
+    }
+    void vrmsGrouped.markTicketRead(group.ticket.id);
+    if (navigationRef.isReady()) {
+      navigationRef.navigate("notifications", { screen: "Ticket", params: { ticketId: group.ticket.id, from: "Inbox" } });
     }
   };
 
   // AC-15: the next page comes from the system whose older items the list is waiting for
   const loadMoreNotifications = async () => {
-    const { loadFrom } = mergeInbox(
+    const { loadFrom } = buildInboxRows(
       { system: "VMMS", items: inbox.notifications, hasMore: inbox.hasMore },
-      { system: "VRMS", items: vrmsInbox.items, hasMore: vrmsInbox.hasMore },
+      { system: "VRMS", items: vrmsGrouped.groups, hasMore: vrmsGrouped.hasMore },
     );
     await Promise.all([
       loadFrom.includes("VMMS") ? inbox.loadMore() : undefined,
-      loadFrom.includes("VRMS") ? vrmsInbox.loadMore() : undefined,
+      loadFrom.includes("VRMS") ? vrmsGrouped.loadMore() : undefined,
     ]);
   };
 
@@ -954,34 +960,23 @@ export default function App() {
             loading={inbox.loading || vrmsInbox.loading}
             error={inbox.error}
             onRefresh={async () => {
-              await Promise.all([
-                holdsVmms ? inbox.refresh() : undefined,
-                holdsVrms ? vrmsInbox.refresh() : undefined,
-              ]);
+              if (holdsVmms) await inbox.refresh();
             }}
             onLoadingChange={loadingFor(key)}
             accessRole={accessRole}
             onOpen={openNotification}
-            unreadCount={inbox.unreadCount + vrmsInbox.unreadCount}
+            unreadCount={inbox.unreadCount + vrmsGrouped.unreadGroups}
             totalCount={inbox.totalCount + vrmsInbox.totalCount}
             hasMore={inbox.hasMore}
-            loadingMore={inbox.loadingMore}
+            loadingMore={inbox.loadingMore || vrmsGrouped.loadingMore}
             onLoadMore={loadMoreNotifications}
             onMarkAllRead={async () => {
-              await Promise.all([
-                holdsVmms ? inbox.markAllRead() : undefined,
-                holdsVrms ? vrmsInbox.markAllRead() : undefined,
-              ]);
+              if (holdsVmms) await inbox.markAllRead();
             }}
             showVmms={holdsVmms}
             vrms={
               holdsVrms
-                ? {
-                    items: vrmsInbox.items,
-                    hasMore: vrmsInbox.hasMore,
-                    error: vrmsInbox.error,
-                    onOpen: openVrmsNotification,
-                  }
+                ? { inbox: vrmsGrouped, onOpen: openVrmsGroup, eventName: vrmsEventNameStub }
                 : undefined
             }
           />
@@ -1264,7 +1259,7 @@ export default function App() {
           tabs={visibleScreens(audienceState.audiences)}
           current={shownScreen}
           onPress={pressTab}
-          inboxBadge={inbox.unreadCount + vrmsInbox.unreadCount}
+          inboxBadge={inbox.unreadCount + vrmsGrouped.unreadGroups}
           hidden={fullScreen}
           above={
             holdsVrms ? (
