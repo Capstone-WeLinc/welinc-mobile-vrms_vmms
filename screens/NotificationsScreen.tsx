@@ -94,6 +94,7 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
     try {
       const ids = vrms ? await vrms.inbox.markAllRead() : [];
       await onMarkAllRead?.();
+      setStickyNew(new Set());
       toast("All marked as read", ids.length && vrms ? { action: { label: "Undo", onClick: () => void vrms.inbox.undo(ids) } } : undefined);
     } catch {
       toast("Couldn't mark all as read", { description: "Mark all as read needs a connection." });
@@ -312,6 +313,7 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
           </Text>
         </TouchableOpacity>
       ) : null}
+      {!merged.hasMore && merged.rows.length > 0 ? <Text style={styles.end}>No older notifications</Text> : null}
     </ScrollView>
   );
 }
@@ -347,6 +349,7 @@ const styles = StyleSheet.create({
   earlierEvent: { fontWeight: "600", color: "#0f172a" },
   retryLine: { flexDirection: "row", alignItems: "center", gap: 12 },
   retryText: { color: "#1a1f6e", fontWeight: "700" },
+  end: { color: "#94a3b8", textAlign: "center", fontSize: 13, paddingVertical: 8 },
   empty: { color: "#64748b", textAlign: "center", marginTop: 24 },
   container: { padding: 20, gap: 12, flexGrow: 1 },
   inboxActions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
