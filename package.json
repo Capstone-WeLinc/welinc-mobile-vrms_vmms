@@ -1,6 +1,6 @@
 {
   "name": "welinc-mobile-vrms_vmms",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "main": "index.ts",
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
@@ -21,6 +21,7 @@
     "expo-haptics": "~56.0.3",
     "expo-image-manipulator": "~56.0.26",
     "expo-image-picker": "~56.0.25",
+    "expo-navigation-bar": "~56.0.3",
     "expo-notifications": "~56.0.26",
     "expo-print": "~56.0.4",
     "expo-secure-store": "~56.0.4",

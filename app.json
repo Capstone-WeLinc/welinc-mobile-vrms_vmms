@@ -3,7 +3,7 @@
     "name": "welinc-mobile-vrms_vmms",
     "slug": "welinc-mobile-vrms_vmms",
     "owner": "welinc",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -42,7 +42,14 @@
       ],
       "expo-sqlite",
       "expo-status-bar",
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-navigation-bar",
+        {
+          "style": "dark",
+          "enforceContrast": false
+        }
+      ]
     ],
     "extra": {
       "eas": {
@@ -54,10 +61,6 @@
     },
     "updates": {
       "url": "https://u.expo.dev/fafef85d-2c75-4e30-907d-31f6a616be9f"
-    },
-    "androidNavigationBar": {
-      "enforceContrast": false,
-      "barStyle": "dark-content"
     }
   }
 }
