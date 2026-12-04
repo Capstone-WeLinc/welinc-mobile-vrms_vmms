@@ -27,14 +27,14 @@ jest.mock("../services/mobileAuthRefresh", () => ({
 }));
 
 // Import after registering mocks so the service receives the mocked clients.
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const {
   acknowledgeFuelAnomaly,
   getFuelAnomalyApprovals,
   getNotifications,
   markAllNotificationsRead,
   markNotificationRead,
-} = require("../services/NotificationService");
+} = // eslint-disable-next-line @typescript-eslint/no-require-imports
+require("../services/NotificationService");
 
 const approval = {
   id: "8f47cbdb-ff72-4d71-a8e6-9f4e41926358",
@@ -121,4 +121,41 @@ test("loads and updates the unified inbox contract", async () => {
     2,
     "/notifications/inbox/read-all",
   );
+});
+
+test("keeps critical severity when adapting urgent inbox rows for mobile", async () => {
+  mockApiClient.get.mockResolvedValue({
+    data: {
+      items: [
+        {
+          id: "critical-fuel",
+          source: "general",
+          category: "FUEL",
+          title: "Critical fuel anomaly",
+          message: "The anomaly remains unresolved.",
+          severity: "critical",
+          isRead: false,
+          createdAt: "2026-11-28T01:00:00.000Z",
+          actionTarget: { type: "FUEL_MANAGEMENT", id: "anomaly-1" },
+        },
+        {
+          id: "fuel-warning",
+          source: "general",
+          category: "FUEL",
+          title: "Fuel efficiency anomaly",
+          message: "A new anomaly needs review.",
+          severity: "warning",
+          isRead: false,
+          createdAt: "2026-11-28T00:00:00.000Z",
+          actionTarget: { type: "FUEL_MANAGEMENT", id: "anomaly-2" },
+        },
+      ],
+      nextCursor: null,
+      counts: { total: 2, unread: 2 },
+    },
+  });
+
+  const page = await getNotifications();
+
+  expect(page.items.map((item: { kind: string }) => item.kind)).toEqual(["CRITICAL_ESCALATION", "FUEL_ANOMALY"]);
 });
