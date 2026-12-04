@@ -8,7 +8,6 @@ test("toggles password visibility from the login field", async () => {
     <LoginScreen
       authService={new AuthService("http://localhost:3000")}
       onAuthenticated={jest.fn()}
-      onBack={jest.fn()}
       onForgotPassword={jest.fn()}
     />,
   );
@@ -38,7 +37,6 @@ test("requests a reset code, resets the password, and returns to sign-in", async
     <LoginScreen
       authService={authService}
       onAuthenticated={jest.fn()}
-      onBack={jest.fn()}
       onForgotPassword={onForgotPassword}
     />,
   );

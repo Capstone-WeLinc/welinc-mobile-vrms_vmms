@@ -12,7 +12,6 @@ interface LoginScreenProps {
   authService: AuthService;
   onAuthenticated: (user: AuthenticatedUser) => void;
   /** No longer used: nothing sits before sign in (kept until App.tsx drops it). */
-  onBack?: () => void;
   onForgotPassword: () => void;
 }
 

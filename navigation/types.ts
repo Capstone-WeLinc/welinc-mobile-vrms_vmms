@@ -16,7 +16,7 @@ export type WorkOrderParams = { WorkOrder: WorkOrderRouteParams };
 export type DashboardStackParams = { DashboardHome: undefined } & TicketFlowParams & WorkOrderParams;
 export type WorkOrdersStackParams = { WorkOrdersHome: undefined } & WorkOrderParams;
 export type InboxStackParams = { InboxHome: undefined } & TicketFlowParams & WorkOrderParams;
-export type ProfileStackParams = { ProfileHome: undefined; RepairNotifications: undefined };
+export type ProfileStackParams = { ProfileHome: undefined; RepairNotifications: undefined; PersonalDetails: undefined; ChangePassword: undefined };
 
 export type RootTabParams = {
   dashboard: NavigatorScreenParams<DashboardStackParams> | undefined;

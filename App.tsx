@@ -6,7 +6,6 @@ import {
   ActivityIndicator,
   Dimensions,
   Easing,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,7 +16,7 @@ import {
 import Svg, { Circle, Path } from "react-native-svg";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { KeyboardAwareScrollView, KeyboardProvider } from "react-native-keyboard-controller";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { toast } from "sonner-native";
 import { NavigationContainer, StackActions, createNavigationContainerRef } from "@react-navigation/native";
@@ -34,7 +33,8 @@ import { DashboardWithRepairs } from "./screens/DashboardWithRepairs";
 import type { DashboardWorkOrderFilter } from "./screens/workOrderDashboardFilter";
 import { LoginScreen } from "./screens/LoginScreen";
 import { ForgotPasswordScreen } from "./screens/ForgotPasswordScreen";
-import { PhoneNumberField } from "./screens/PhoneNumberField";
+import { ProfileScreen } from "./screens/ProfileScreen";
+import { ChangePasswordScreen, PersonalDetailsScreen } from "./screens/ProfileForms";
 import { NotificationsScreen } from "./screens/NotificationsScreen";
 import { useNotifications } from "./services/useNotifications";
 import { useWorkOrderPlates } from "./services/useWorkOrderPlates";
@@ -55,7 +55,6 @@ import {
   type WorkOrderSearchItem,
 } from "./services/globalSearch";
 import { useSearchHistory } from "./services/useSearchHistory";
-import { isValidPhoneNumber, normalizePhoneNumber } from "./services/phoneNumber";
 import { SyncService } from "./services/SyncService";
 import { SignOutSheet } from "./components/SignOutSheet";
 import type { SheetHandle } from "./vrms/ui/Sheet";
@@ -99,7 +98,6 @@ import { TabTitle } from "./navigation/TabTitle";
 import { ShellToaster } from "./navigation/ShellToaster";
 import { useNetOffline } from "./services/useNetOffline";
 import { buildInboxRows, type VrmsInboxGroup } from "./services/inboxRows";
-import { repairsSummary } from "./services/repairNotifications";
 import { RepairNotificationsScreen } from "./screens/RepairNotificationsScreen";
 
 // VRMS spec 0035, AC-21: pushes that arrive while the app is open still show
@@ -167,15 +165,6 @@ function VrmsSessionGate({
   );
 }
 
-function FieldLabel({ children, required = false }: { children: string; required?: boolean }) {
-  return (
-    <Text style={styles.fieldLabel}>
-      {children}
-      {required ? <Text style={styles.requiredMark}> *</Text> : null}
-    </Text>
-  );
-}
-
 export default function App() {
   const [startupStatus, setStartupStatus] = useState<
     "loading" | "ready" | "error"
@@ -193,23 +182,7 @@ export default function App() {
   const vrmsGrouped = useVrmsInboxGrouped(user?.id, holdsVrms);
   const vrmsPreferences = useVrmsPreferences(Boolean(user) && holdsVrms);
   const globalSearchHistory = useSearchHistory(user?.id, "global");
-  const [profileForm, setProfileForm] = useState({
-    firstName: "",
-    lastName: "",
-    email: "",
-    contact: "",
-  });
-  const [profileMessage, setProfileMessage] = useState<string | null>(null);
-  const [profileSaving, setProfileSaving] = useState(false);
-  const [profileEditing, setProfileEditing] = useState(false);
-  const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
-  const [passwordSaving, setPasswordSaving] = useState(false);
   const signOutSheet = useRef<SheetHandle>(null);
-  const [passwordForm, setPasswordForm] = useState({
-    current: "",
-    next: "",
-    confirm: "",
-  });
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [isPageRefreshing, setIsPageRefreshing] = useState(false);
   const [profileRefreshing, setProfileRefreshing] = useState(false);
@@ -245,12 +218,6 @@ export default function App() {
   });
   const [dashboardWorkOrderFilter, setDashboardWorkOrderFilter] =
     useState<DashboardWorkOrderFilter | null>(null);
-  const hasPasswordInput = Object.values(passwordForm).some((value) => value.length > 0);
-  const passwordFormComplete = Boolean(
-    passwordForm.current && passwordForm.next && passwordForm.confirm &&
-      passwordForm.next === passwordForm.confirm,
-  );
-
   useEffect(() => {
     if (!isSearchOpen || !user) return;
     let active = true;
@@ -285,35 +252,12 @@ export default function App() {
   }, [isSearchOpen, user]);
 
   useEffect(() => {
-    if (!user) return;
-
-    const nameParts = user.name.trim().split(/\s+/);
-    // Keep the profile edit form in sync when the authenticated user changes.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setProfileForm({
-      firstName: nameParts[0] ?? "",
-      lastName: nameParts.slice(1).join(" "),
-      email: user.email,
-      contact: user.contact ?? "",
-    });
-  }, [user]);
-
-  useEffect(() => {
     let mounted = true;
     Promise.all([initializeDatabase(), authService.restoreSession()])
       .then(async ([, restoredUser]) => {
         if (!mounted) return;
 
         setUser(restoredUser);
-        if (restoredUser) {
-          const nameParts = restoredUser.name.trim().split(/\s+/);
-          setProfileForm({
-            firstName: nameParts[0] ?? "",
-            lastName: nameParts.slice(1).join(" "),
-            email: restoredUser.email,
-            contact: restoredUser.contact ?? "",
-          });
-        }
         setStartupStatus("ready");
       })
       .catch((error) => {
@@ -431,81 +375,6 @@ export default function App() {
     }
   };
 
-  const saveProfile = async () => {
-    if (!user || profileSaving) return;
-
-    const name = `${profileForm.firstName.trim()} ${profileForm.lastName.trim()}`.trim();
-    if (
-      !profileForm.firstName.trim() ||
-      !profileForm.lastName.trim()
-    ) {
-      setProfileMessage("Complete all required personal details.");
-      return;
-    }
-
-    if (profileForm.contact.trim() && !isValidPhoneNumber(profileForm.contact)) {
-      setProfileMessage("Enter a Philippine mobile number: +639171234567 or 09171234567.");
-      return;
-    }
-
-    setProfileSaving(true);
-    setProfileMessage(null);
-    try {
-      const updatedUser = await authService.updateOwnProfile({
-        name,
-        contact: normalizePhoneNumber(profileForm.contact) || null,
-      });
-      setUser(updatedUser);
-      setProfileForm({
-        firstName: updatedUser.name.trim().split(/\s+/)[0] ?? "",
-        lastName: updatedUser.name.trim().split(/\s+/).slice(1).join(" "),
-        email: updatedUser.email,
-        contact: updatedUser.contact ?? "",
-      });
-      setProfileMessage("Personal details saved.");
-      setProfileEditing(false);
-      setTimeout(() => setProfileMessage(null), 2500);
-    } catch (error) {
-      setProfileMessage(
-        error instanceof Error ? error.message : "Unable to save personal details.",
-      );
-    } finally {
-      setProfileSaving(false);
-    }
-  };
-
-  const validatePasswordForm = async () => {
-    if (!passwordForm.current || !passwordForm.next || !passwordForm.confirm) {
-      setPasswordMessage("Complete all required password fields.");
-      return;
-    }
-    if (passwordForm.next !== passwordForm.confirm) {
-      setPasswordMessage("New password and confirmation must match.");
-      return;
-    }
-    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(passwordForm.next)) {
-      setPasswordMessage("Password must be at least 8 characters and include uppercase, lowercase, number, and special character.");
-      return;
-    }
-    if (passwordSaving || !user) return;
-
-    setPasswordSaving(true);
-    setPasswordMessage(null);
-    try {
-      await authService.changeOwnPassword({
-        currentPassword: passwordForm.current,
-        newPassword: passwordForm.next,
-        confirmPassword: passwordForm.confirm,
-      });
-      setPasswordForm({ current: "", next: "", confirm: "" });
-      setPasswordMessage("Password updated successfully.");
-    } catch (error) {
-      setPasswordMessage(error instanceof Error ? error.message : "Unable to update password.");
-    } finally {
-      setPasswordSaving(false);
-    }
-  };
-
   const refreshProfile = async (fromPullToRefresh = false) => {
     if (profileRefreshing) return;
     setProfileRefreshing(true);
@@ -517,9 +386,8 @@ export default function App() {
         throw new Error("Your session could not be restored. Please sign in again.");
       }
       setUser(refreshedUser);
-      setProfileMessage(null);
     } catch (error) {
-      setProfileMessage(error instanceof Error ? error.message : "Unable to refresh your profile.");
+      toast("Couldn't refresh your profile", { description: error instanceof Error ? error.message : undefined });
     } finally {
       setProfileRefreshing(false);
       setProfilePullRefreshing(false);
@@ -554,6 +422,10 @@ export default function App() {
       if (holdsVrms) void vrmsGrouped.refresh();
     }
     if (screen === "profile") void refreshProfile();
+  };
+
+  const openProfileScreen = (screen: "PersonalDetails" | "ChangePassword" | "RepairNotifications") => {
+    if (navigationRef.isReady()) navigationRef.navigate("profile", { screen });
   };
 
   const openGlobalSearch = () => {
@@ -688,7 +560,6 @@ export default function App() {
         <LoginScreen
           authService={authService}
           onAuthenticated={setUser}
-          onBack={() => undefined}
           onForgotPassword={() => setShowForgotPassword(true)}
         />
       );
@@ -940,274 +811,17 @@ export default function App() {
             }
           />
         ) : (
-          <KeyboardAwareScrollView
+          <ProfileScreen
             key={reloadKeys.profile}
-            style={styles.profileScroll}
-            contentContainerStyle={styles.profileContent}
-            refreshControl={
-              <RefreshControl
-                refreshing={profilePullRefreshing}
-                onRefresh={() => void refreshProfile(true)}
-                colors={["#1a1f6e", "#d4a93f"]}
-                tintColor="#1a1f6e"
-                progressBackgroundColor="#ffffff"
-              />
-            }
-          >
-            <View style={styles.profileTopCard}>
-              <View style={styles.profileHeaderRow}>
-                <View style={styles.profileAvatar}>
-                  <Text style={styles.profileAvatarText}>
-                    {user.name
-                      .split(" ")
-                      .map((part) => part[0])
-                      .slice(0, 2)
-                      .join("")
-                      .toUpperCase() || "VM"}
-                  </Text>
-                </View>
-
-                <View style={styles.profileIdentity}>
-                  <Text style={styles.profileName}>{user.name}</Text>
-                  {profileRole ? <Text style={styles.profileRole}>{profileRole}</Text> : null}
-                </View>
-              </View>
-
-              <View style={styles.profileInfoList}>
-                <View style={styles.profileInfoRow}>
-                  <Text style={styles.profileInfoLabel}>Email</Text>
-                  <Text style={styles.profileInfoValue}>{user.email}</Text>
-                </View>
-                <View style={styles.profileInfoRow}>
-                  <Text style={styles.profileInfoLabel}>Phone</Text>
-                  <Text style={styles.profileInfoValue}>
-                    {user.contact ? user.contact : "No phone on record"}
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            <View style={styles.settingsCard}>
-              <Text style={styles.cardTitle}>Personal details</Text>
-
-              <View style={styles.formGrid}>
-                <View style={styles.formFieldHalf}>
-                  <FieldLabel required>First name</FieldLabel>
-                  <TextInput
-                    style={styles.textInput}
-                    editable={profileEditing}
-                    value={profileForm.firstName}
-                    onChangeText={(firstName) => {
-                      setProfileForm((current) => ({ ...current, firstName }));
-                      setProfileMessage(null);
-                    }}
-                    autoCapitalize="words"
-                  />
-                </View>
-
-                <View style={styles.formFieldHalf}>
-                  <FieldLabel required>Last name</FieldLabel>
-                  <TextInput
-                    style={styles.textInput}
-                    editable={profileEditing}
-                    value={profileForm.lastName}
-                    onChangeText={(lastName) => {
-                      setProfileForm((current) => ({ ...current, lastName }));
-                      setProfileMessage(null);
-                    }}
-                    autoCapitalize="words"
-                  />
-                </View>
-              </View>
-
-              <View style={styles.formGrid}>
-                <View style={styles.formFieldHalf}>
-                  <FieldLabel>Email</FieldLabel>
-                  <TextInput
-                    style={styles.textInput}
-                    editable={false}
-                    value={profileForm.email}
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                  />
-                </View>
-
-                <View style={styles.formFieldHalf}>
-                  <FieldLabel>Mobile number</FieldLabel>
-                  <PhoneNumberField editable={profileEditing} value={profileForm.contact} onChange={(contact) => {
-                    setProfileForm((current) => ({ ...current, contact }));
-                    setProfileMessage(null);
-                  }} />
-                </View>
-              </View>
-
-              {profileMessage ? (
-                <Text
-                  style={
-                    profileMessage === "Personal details saved."
-                      ? styles.profileSuccess
-                      : styles.profileError
-                  }
-                >
-                  {profileMessage}
-                </Text>
-              ) : null}
-
-              {profileEditing ? (
-                <View style={styles.actionRowRight}>
-                  <TouchableOpacity
-                    style={styles.cancelButton}
-                    onPress={() => {
-                      const nameParts = user.name.trim().split(/\s+/);
-                      setProfileForm({
-                        firstName: nameParts[0] ?? "",
-                        lastName: nameParts.slice(1).join(" "),
-                        email: user.email,
-                        contact: user.contact ?? "",
-                      });
-                      setProfileMessage(null);
-                      setProfileEditing(false);
-                    }}
-                    disabled={profileSaving}
-                  >
-                    <Text style={styles.cancelButtonText}>Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.primaryButton, profileSaving && styles.disabledButton]}
-                    onPress={() => void saveProfile()}
-                    disabled={profileSaving}
-                  >
-                    <Text style={styles.primaryButtonText}>
-                      {profileSaving ? "Saving..." : "Save changes"}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <View style={styles.actionRowRight}>
-                  <TouchableOpacity
-                    style={styles.primaryButton}
-                    onPress={() => {
-                      setProfileMessage(null);
-                      setProfileEditing(true);
-                    }}
-                  >
-                    <Text style={styles.primaryButtonText}>Edit</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-            </View>
-
-            <View style={styles.settingsCard}>
-              <Text style={styles.cardTitle}>Password & security</Text>
-
-              <FieldLabel required>Current password</FieldLabel>
-              <TextInput
-                style={styles.textInput}
-                value={passwordForm.current}
-                onChangeText={(current) => {
-                  setPasswordForm((form) => ({ ...form, current }));
-                  setPasswordMessage(null);
-                }}
-                placeholder="Enter current password"
-                placeholderTextColor="#94a3b8"
-                secureTextEntry
-              />
-
-              <View style={styles.formGrid}>
-                <View style={styles.formFieldHalf}>
-                  <FieldLabel required>New password</FieldLabel>
-                  <TextInput
-                    style={styles.textInput}
-                    value={passwordForm.next}
-                    onChangeText={(next) => {
-                      setPasswordForm((form) => ({ ...form, next }));
-                      setPasswordMessage(null);
-                    }}
-                    placeholder="New password"
-                    placeholderTextColor="#94a3b8"
-                    secureTextEntry
-                  />
-                </View>
-
-                <View style={styles.formFieldHalf}>
-                  <FieldLabel required>Confirm new password</FieldLabel>
-                  <TextInput
-                    style={styles.textInput}
-                    value={passwordForm.confirm}
-                    onChangeText={(confirm) => {
-                      setPasswordForm((form) => ({ ...form, confirm }));
-                      setPasswordMessage(null);
-                    }}
-                    placeholder="Confirm"
-                    placeholderTextColor="#94a3b8"
-                    secureTextEntry
-                  />
-                </View>
-              </View>
-
-              {passwordMessage ? (
-                <Text
-                  style={
-                    passwordMessage === "Password updated successfully."
-                      ? styles.profileSuccess
-                      : styles.profileError
-                  }
-                >
-                  {passwordMessage}
-                </Text>
-              ) : null}
-
-              {hasPasswordInput ? (
-                <View style={styles.actionRowRight}>
-                  <TouchableOpacity
-                    style={styles.cancelButton}
-                    onPress={() => {
-                      setPasswordForm({ current: "", next: "", confirm: "" });
-                      setPasswordMessage(null);
-                    }}
-                    disabled={passwordSaving}
-                  >
-                    <Text style={styles.cancelButtonText}>Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.primaryButton, (!passwordFormComplete || passwordSaving) && styles.disabledButton]}
-                    onPress={() => void validatePasswordForm()}
-                    disabled={!passwordFormComplete || passwordSaving}
-                  >
-                    <Text style={styles.primaryButtonText}>{passwordSaving ? "Updating..." : "Update"}</Text>
-                  </TouchableOpacity>
-                </View>
-              ) : null}
-            </View>
-
-            {/* AC-33: one Repairs row under Notifications, opening Repair notifications */}
-            {holdsVrms ? (
-              <View style={styles.profileTopCard}>
-                <Text style={styles.notificationSectionTitle}>Notifications</Text>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  style={styles.notificationRow}
-                  onPress={() => navigationRef.isReady() && navigationRef.navigate("profile", { screen: "RepairNotifications" })}
-                >
-                  <View style={styles.flexOne}>
-                    <Text style={styles.notificationRowTitle}>Repairs</Text>
-                    <Text style={styles.notificationRowSummary}>
-                      {vrmsPreferences.view ? repairsSummary(vrmsPreferences.view) : vrmsPreferences.error ? "Couldn't load. Tap to retry." : "Loading…"}
-                    </Text>
-                  </View>
-                  <Text style={styles.notificationRowChevron}>›</Text>
-                </TouchableOpacity>
-              </View>
-            ) : null}
-
-            <TouchableOpacity
-              style={styles.logoutButton}
-              onPress={confirmLogout}
-              activeOpacity={0.9}
-            >
-              <Text style={styles.logoutButtonText}>Log out</Text>
-            </TouchableOpacity>
-          </KeyboardAwareScrollView>
+            user={user}
+            roleLine={[profileRole, [holdsVrms && "Repairs", holdsVmms && "Maintenance"].filter(Boolean).join(" and ")].filter(Boolean).join(" · ")}
+            refreshing={profilePullRefreshing}
+            onRefresh={() => void refreshProfile(true)}
+            onPersonalDetails={() => openProfileScreen("PersonalDetails")}
+            onPassword={() => openProfileScreen("ChangePassword")}
+            repairs={holdsVrms ? { preferences: vrmsPreferences, onOpen: () => openProfileScreen("RepairNotifications") } : undefined}
+            onLogout={confirmLogout}
+          />
         )}
       </View>
     );
@@ -1229,7 +843,7 @@ export default function App() {
       // AC-10 and AC-13: full screen flows (the ticket, Send, Edit steps, …) hide both bars
       const focused = state.routes[state.index].state;
       const leaf = focused?.routes[focused.index ?? 0]?.name;
-      const fullScreen = (FULL_SCREEN_ROUTES as string[]).includes(leaf ?? "") || leaf === "WorkOrder";
+      const fullScreen = (FULL_SCREEN_ROUTES as string[]).includes(leaf ?? "") || ["WorkOrder", "PersonalDetails", "ChangePassword"].includes(leaf ?? "");
       return (
         <ShellTabBar
           tabs={visibleScreens(audienceState.audiences)}
@@ -1264,6 +878,8 @@ export default function App() {
           value={{
             screen: renderScreen,
             repairNotifications: (goBack) => <RepairNotificationsScreen source={vrmsPreferences} onBack={goBack} />,
+            personalDetails: () => <PersonalDetailsScreen user={user} authService={authService} onSaved={setUser} />,
+            changePassword: () => <ChangePasswordScreen authService={authService} />,
           }}
         >
           <WorkOrderDepsProvider value={{ accessRole, user, syncService }}>
@@ -1327,45 +943,6 @@ const styles = StyleSheet.create({
   errorDetails: { marginTop: 8, color: "#9b1c1c", textAlign: "center" },
   shell: { flex: 1, backgroundColor: "#f2f4f8" },
   tabScreen: { flex: 1, backgroundColor: "#f2f4f8" },
-  flexOne: { flex: 1 },
-  notificationSectionTitle: { fontSize: 13, fontWeight: "700", color: "#475569", textTransform: "uppercase", letterSpacing: 0.4 },
-  notificationRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 8 },
-  notificationRowTitle: { fontSize: 16, fontWeight: "600", color: "#0f172a" },
-  notificationRowSummary: { fontSize: 13, color: "#64748b", marginTop: 2 },
-  notificationRowChevron: { fontSize: 24, color: "#94a3b8" },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 8,
-    backgroundColor: "#ffffff",
-    borderBottomWidth: 1,
-    borderBottomColor: "#e2e8f0",
-  },
-  headerTitleBlock: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    flex: 1,
-  },
-  logo: { width: 45, height: 45 },
-  headerTextBlock: { flex: 1 },
-  title: { fontSize: 16, fontWeight: "800", color: "#1a1f6e" },
-  userName: { fontSize: 12, fontWeight: "700", color: "#64748b", marginTop: 2 },
-  userRole: { fontSize: 11, color: "#64748b", marginTop: 1 },
-  searchButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#dbeafe",
-    alignItems: "center",
-    justifyContent: "center",
-    marginLeft: 8,
-  },
   searchOverlay: {
     position: "absolute",
     top: 0,
@@ -1510,224 +1087,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     paddingVertical: 8,
   },
-  profileScroll: {
-    flex: 1,
-    backgroundColor: "#f2f4f8",
-  },
-  profileContent: {
-    padding: 12,
-    paddingBottom: 24,
-  },
-  profileTopCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 14,
-    padding: 16,
-    marginTop: 4,
-    marginBottom: 12,
-  },
-  profileHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  profileIdentity: {
-    flex: 1,
-  },
-  profileAvatar: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: "#1a1f6e",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  profileAvatarText: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: "#ffffff",
-  },
-  profileName: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: "#0f172a",
-  },
-  profileRole: {
-    color: "#1a1f6e",
-    fontSize: 13,
-    fontWeight: "700",
-    marginTop: 4,
-  },
-  profileInfoList: {
-    marginTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
-    paddingTop: 14,
-  },
-  profileInfoRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 6,
-  },
-  profileInfoLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#64748b",
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  profileInfoValue: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#475569",
-    maxWidth: "65%",
-    textAlign: "right",
-  },
-  settingsCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 8,
-    padding: 16,
-    marginBottom: 12,
-    shadowColor: "#0f172a",
-    shadowOpacity: 0.04,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 2,
-  },
-  cardTitle: {
-    fontSize: 17,
-    fontWeight: "800",
-    color: "#0f172a",
-    marginBottom: 14,
-  },
-  formGrid: {
-    flexDirection: "column",
-    gap: 0,
-    marginBottom: 0,
-  },
-  formFieldHalf: {
-    width: "100%",
-    marginBottom: 12,
-  },
-  fieldLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#64748b",
-    letterSpacing: 0.8,
-    marginBottom: 6,
-    textTransform: "uppercase",
-  },
-  requiredMark: {
-    color: "#dc2626",
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  textInput: {
-    backgroundColor: "#f8fafc",
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: "#ccd0d5",
-    minHeight: 48,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: "#0f172a",
-    fontSize: 16,
-  },
-  profileSuccess: {
-    color: "#15803d",
-    fontSize: 14,
-    fontWeight: "700",
-    marginTop: 2,
-  },
-  profileError: {
-    color: "#b91c1c",
-    fontSize: 14,
-    fontWeight: "700",
-    marginTop: 2,
-  },
-  disabledButton: {
-    opacity: 0.6,
-  },
-  actionRowRight: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 12,
-    marginTop: 4,
-  },
-  cancelButton: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 12,
-    borderRadius: 6,
-    backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#dbeafe",
-  },
-  cancelButtonText: {
-    color: "#1a1f6e",
-    fontWeight: "700",
-    fontSize: 15,
-  },
-  primaryButton: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#1a1f6e",
-    borderRadius: 6,
-    paddingHorizontal: 12,
-  },
-  primaryButtonDark: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#1a1f6e",
-    borderRadius: 6,
-    paddingHorizontal: 12,
-  },
-  primaryButtonText: {
-    color: "#ffffff",
-    fontWeight: "800",
-    fontSize: 15,
-  },
-  logoutButton: {
-    backgroundColor: "#d62828",
-    minHeight: 48,
-    borderRadius: 6,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    alignItems: "center",
-    marginBottom: 12,
-    shadowColor: "#d62828",
-    shadowOpacity: 0.18,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 3,
-  },
-  logoutButtonText: { color: "#ffffff", fontWeight: "800", fontSize: 15 },
-  tabBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginHorizontal: 0,
-    marginTop: 0,
-    marginBottom: 0,
-    backgroundColor: "#ffffff",
-    borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
-    borderBottomWidth: 1,
-    borderBottomColor: "#e2e8f0",
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    shadowColor: "#0f172a",
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: -1 },
-    elevation: 2,
-  },
   navbarRefreshTrack: {
     height: 3,
     overflow: "hidden",
@@ -1738,51 +1097,5 @@ const styles = StyleSheet.create({
     height: 3,
     borderRadius: 2,
     backgroundColor: "#d4a93f",
-  },
-  tabButton: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 6,
-    borderRadius: 9,
-    marginHorizontal: 3,
-    minHeight: 48,
-  },
-  tabButtonWide: {
-    flex: 1.1,
-  },
-  tabButtonActive: {
-    backgroundColor: "#1a1f6e",
-    shadowColor: "#1a1f6e",
-    shadowOpacity: 0.16,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
-  },
-  tabButtonText: { fontSize: 14, fontWeight: "700", color: "#64748b" },
-  tabButtonTextActive: { color: "#ffffff" },
-  tabIcon: {
-    fontSize: 19,
-    lineHeight: 19,
-    color: "#475569",
-  },
-  tabIconActive: {
-    color: "#ffffff",
-  },
-  notificationScreen: {
-    flex: 1,
-    backgroundColor: "#f8fafc",
-    padding: 20,
-    justifyContent: "center",
-  },
-  notificationTitle: {
-    fontSize: 28,
-    fontWeight: "800",
-    color: "#1a1f6e",
-    marginBottom: 8,
-  },
-  notificationText: {
-    fontSize: 16,
-    color: "#475569",
   },
 });

@@ -31,7 +31,7 @@ export function PersonalDetailsScreen({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dirty = name !== user.name || phone !== savedPhone;
-  const { cancel, done } = useFormExit(dirty);
+  const { cancel, done, guard } = useFormExit(dirty);
 
   const contact = fullPhone(phone);
   const nameError = name.trim() ? null : "Enter your full name.";
@@ -57,6 +57,7 @@ export function PersonalDetailsScreen({
     <FormScreen
       title="Personal details"
       onCancel={cancel}
+      guard={guard}
       action={{ label: saving ? "Saving…" : "Save", disabled: saving || !dirty || Boolean(nameError || phoneError), onPress: () => void save() }}
     >
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -82,7 +83,7 @@ export function ChangePasswordScreen({ authService }: { authService: Pick<AuthSe
   const [confirm, setConfirm] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { cancel, done } = useFormExit(Boolean(current || next || confirm));
+  const { cancel, done, guard } = useFormExit(Boolean(current || next || confirm));
 
   const strong = PASSWORD_RULE.test(next);
   const matches = next === confirm;
@@ -106,6 +107,7 @@ export function ChangePasswordScreen({ authService }: { authService: Pick<AuthSe
     <FormScreen
       title="Change password"
       onCancel={cancel}
+      guard={guard}
       action={{ label: saving ? "Saving…" : "Update", disabled: saving || !current || !strong || !matches, onPress: () => void save() }}
     >
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
