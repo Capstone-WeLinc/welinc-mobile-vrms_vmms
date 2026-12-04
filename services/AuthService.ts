@@ -126,7 +126,8 @@ export class AuthService {
       await this.storeMobileSession(response.data);
       return response.data.user;
     } catch (error) {
-      console.error("[Auth] Login failed", error);
+      // SEC1: never the error itself, whose request body holds the password
+      console.error("[Auth] Login failed", isAxiosError(error) ? (error.response?.status ?? error.code) : "unknown");
       throw new Error(getAuthErrorMessage(error));
     }
   }
@@ -161,7 +162,7 @@ export class AuthService {
       });
     } catch (error) {
       throw new Error(
-        getAuthErrorMessage(error, "Unable to request a password reset.", "Password reset request"),
+        getAuthErrorMessage(error, "Unable to request a password reset."),
       );
     }
   }
@@ -174,7 +175,7 @@ export class AuthService {
       });
     } catch (error) {
       throw new Error(
-        getAuthErrorMessage(error, "Unable to verify the reset code.", "Code verification"),
+        getAuthErrorMessage(error, "Unable to verify the reset code."),
       );
     }
   }
@@ -192,7 +193,7 @@ export class AuthService {
       });
     } catch (error) {
       throw new Error(
-        getAuthErrorMessage(error, "Unable to reset the password.", "Password reset"),
+        getAuthErrorMessage(error, "Unable to reset the password."),
       );
     }
   }
@@ -486,26 +487,26 @@ function toMobileUserSummary(value: unknown): MobileUserSummary | null {
   return typeof id === "string" ? { id, name: candidate.name, roles, temporaryRoles } : null;
 }
 
-function getAuthErrorMessage(
-  error: unknown,
-  fallback = "Unable to sign in",
-  operation = "Login",
-): string {
+/**
+ * SEC2: what a mechanic reads when sign in or a reset fails. No server address or status code: a
+ * dropped connection and a timeout read the same, a server fault says it is ours, and a 4xx keeps
+ * the server's own message (wrong password, expired code).
+ */
+export function getAuthErrorMessage(error: unknown, fallback = "Unable to sign in"): string {
   if (!isAxiosError(error)) {
     return error instanceof Error ? error.message : fallback;
   }
-  if (!error.response) {
-    return error.code === "ECONNABORTED"
-      ? "The backend request timed out."
-      : `Cannot reach the backend at ${API_BASE_URL}.`;
-  }
+  if (!error.response) return "Can't connect. Check your signal and try again.";
+  if (error.response.status >= 500) return "Something went wrong on our side. Try again in a minute.";
 
   const data: unknown = error.response.data;
   if (typeof data === "object" && data !== null && "message" in data) {
     const message = (data as { message?: unknown }).message;
     if (typeof message === "string") return message;
-    if (Array.isArray(message))
-      return message.filter((item) => typeof item === "string").join("\n");
+    if (Array.isArray(message)) {
+      const lines = message.filter((item) => typeof item === "string");
+      if (lines.length) return lines.join("\n");
+    }
   }
-  return `${operation} failed with status ${error.response.status}.`;
+  return fallback;
 }
