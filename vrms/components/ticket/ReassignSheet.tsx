@@ -6,7 +6,7 @@ import { searchByName } from '../../logic/forms';
 import { teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText } from '../../logic/chiefActions';
 import { decisionFailure, type RosterRow } from '../../logic/decisions';
 import { saveDetail } from '../../repositories/ticketCache';
-import type { TicketDetail } from '../../types';
+import type { TicketView } from '../../types';
 import { haptic, showDecisionFailure, showNeedsConnection, showToast } from '../../ui/feedback';
 import { Button, SkeletonRows } from '../../ui/primitives';
 import { Sheet, type SheetHandle } from '../../ui/Sheet';
@@ -26,7 +26,7 @@ export function ReassignSheet({
   onDone,
 }: {
   sheetRef: React.RefObject<SheetHandle | null>;
-  ticket: TicketDetail;
+  ticket: Pick<TicketView, 'id' | 'vehiclePlate' | 'updatedAt' | 'mechanics'>;
   userId: string;
   offline: boolean;
   onDone: () => void;

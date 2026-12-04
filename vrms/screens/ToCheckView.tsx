@@ -7,7 +7,9 @@ import { vrmsApi } from '../api/client';
 import { failureParts } from '../api/decisions';
 import { DecideSheet, decisionRefused, sendApproval, type Deciding } from '../components/TransferDecision';
 import { fetchTransferQueue } from '../api/endpoints';
+import type { useCheckedByYou } from '../hooks/useCheckedByYou';
 import { useTicketList } from '../hooks/useTicketList';
+import { CheckedRows } from '../components/CheckedRows';
 import { FreshnessCaption } from '../components/FreshnessCaption';
 import { decisionFailure, withoutDecided } from '../logic/decisions';
 import { ago, firstName } from '../logic/format';
@@ -28,9 +30,19 @@ import { type, ui } from '../ui/tokens';
 // oldest first, then the transfer requests as rows like Verify's (D3 X2): a tap opens the one
 // decide sheet. Decisions need a connection.
 
-type Props = { onCount: (count: number) => void; navigation: RepairsScreenProps<'MyTickets'>['navigation'] };
+type Props = {
+  onCount: (count: number) => void;
+  navigation: RepairsScreenProps<'MyTickets'>['navigation'];
+  checked: ReturnType<typeof useCheckedByYou>;
+  /** Opens the whole Checked by you list. */
+  onAllChecked: () => void;
+  /** Goes up on a pull to refresh or a push. */
+  pulled: number;
+};
 
-export function ToCheckView({ onCount, navigation }: Props) {
+const CHECKED_SHOWN = 3;
+
+export function ToCheckView({ onCount, navigation, checked, onAllChecked, pulled }: Props) {
   const { userId, offline, permissions } = useVrmsSession();
   const signoff = useTicketList(userId, 'signoff');
   const [queue, setQueue] = useState<TransferQueue | null>(null);
@@ -70,6 +82,22 @@ export function ToCheckView({ onCount, navigation }: Props) {
     }, [loadQueue]),
   );
 
+  const refreshChecked = checked.refresh;
+  useFocusEffect(
+    useCallback(() => {
+      void refreshChecked();
+    }, [refreshChecked]),
+  );
+
+  useEffect(() => {
+    if (pulled === 0) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the cache read and the server answer arrive later
+    void loadQueue();
+    void signoff.refresh();
+    void refreshChecked();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pulled]);
+
   const waiting = canAssign ? (queue?.waitingCount ?? 0) : 0;
   useEffect(() => {
     onCount((signoff.total ?? rows.length) + waiting);
@@ -92,11 +120,13 @@ export function ToCheckView({ onCount, navigation }: Props) {
   const transfers = canAssign ? (queue?.items ?? []) : [];
   if (signoff.loading && rows.length === 0 && transfers.length === 0) return <SkeletonRows />;
   if (signoff.error && rows.length === 0 && transfers.length === 0) return <ErrorLine message={signoff.error} onRetry={() => void signoff.refresh()} />;
-  if (rows.length === 0 && transfers.length === 0) return <EmptyState icon={ClipboardCheck} title="Nothing to check" body="Your phone tells you when a mechanic sends a job or asks to hand one over." />;
 
   return (
     <>
       <FreshnessCaption fetchedAt={signoff.fetchedAt} failed={Boolean(signoff.error)} offline={offline || signoff.offline} onRetry={() => void signoff.refresh()} />
+      {rows.length === 0 && transfers.length === 0 ? (
+        <EmptyState icon={ClipboardCheck} title="Nothing to check" body="Your phone tells you when a mechanic sends a job or asks to hand one over." />
+      ) : null}
       {rows.length > 0 ? (
         <>
           <SectionHead title="Verify" count={signoff.total ?? rows.length} />
@@ -121,6 +151,12 @@ export function ToCheckView({ onCount, navigation }: Props) {
               </View>
             ))}
           </Card>
+        </>
+      ) : null}
+      {checked.rows.length > 0 ? (
+        <>
+          <SectionHead title="Checked by you" count={checked.total} action={checked.total > CHECKED_SHOWN ? { label: 'All', hint: 'All jobs checked by you', onPress: onAllChecked } : undefined} />
+          <CheckedRows rows={checked.rows.slice(0, CHECKED_SHOWN)} open={(row) => navigation.navigate('Ticket', { ticketId: row.id, from: 'Repairs' })} />
         </>
       ) : null}
       <DecideSheet

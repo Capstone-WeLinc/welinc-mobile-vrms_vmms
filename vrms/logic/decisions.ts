@@ -6,6 +6,8 @@ import { firstName } from './format';
 
 export type RosterRow = {
   mechanicId: string;
+  /** The welinc-auth user id, so a chief's own row can be left out of Team. */
+  authUserId?: string | null;
   name: string;
   isActive: boolean;
   assignable: boolean;

@@ -5,7 +5,7 @@ import type { TicketDetail, TicketView } from '../types';
 
 const DAY_MS = 86_400_000;
 
-const byDue = (a: TicketView, b: TicketView) => {
+export const byDue = (a: Pick<TicketView, 'priority' | 'dueAt'>, b: Pick<TicketView, 'priority' | 'dueAt'>) => {
   // Build 5, F-1: a Critical truck (off the road) comes first, whatever its due date
   const critical = Number(b.priority === 'CRITICAL') - Number(a.priority === 'CRITICAL');
   if (critical !== 0) return critical;
