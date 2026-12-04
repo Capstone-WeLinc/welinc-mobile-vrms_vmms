@@ -1,12 +1,12 @@
 import { SaveFormat, ImageManipulator } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking } from 'react-native';
 
 import { haptic, showToast } from '../ui/feedback';
 
 import { vrmsApi, vrmsErrorMessage } from '../api/client';
-import { PHOTO_QUALITY, photoGroupFor, photoResize, photoTakenAt, type PhotoGroup } from '../logic/photos';
+import { PHOTO_QUALITY, photoGroupFor, photoResize, photoTakenAt, withWaitingPhotoChanges, type PhotoGroup } from '../logic/photos';
 import { enqueue } from '../repositories/outbox';
 import { onUploadProgress, outboxChanged, syncNow } from '../sync/engine';
 import type { OutboxRow, PhotoPayload } from '../sync/replayRules';
@@ -97,6 +97,8 @@ export function useTicketPhotos(
   workStartedAt: string | null,
   enabled: boolean,
   online: boolean,
+  /** The ticket's waiting outbox rows (useTicket): a queued move or remove shows at once (R14). */
+  waiting: OutboxRow[] = [],
 ) {
   const [photos, setPhotos] = useState<TicketPhoto[]>([]);
   const [canAdd, setCanAdd] = useState(false);
@@ -164,9 +166,24 @@ export function useTicketPhotos(
     [online, ticketId, userId, workStartedAt],
   );
 
+  // A queued move or remove that left the queue was sent (or refused): it stays applied until the
+  // server's list is read again, so the photo never flickers back to where it was
+  const changes = useMemo(() => waiting.filter((row) => row.kind === 'photo.move' || row.kind === 'photo.remove'), [waiting]);
+  const lastChanges = useRef<OutboxRow[]>([]);
+  const [leaving, setLeaving] = useState<OutboxRow[]>([]);
+  useEffect(() => {
+    const left = lastChanges.current.filter((row) => !changes.some((now) => now.id === row.id));
+    lastChanges.current = changes;
+    if (left.length === 0) return;
+    setLeaving((current) => [...current, ...left]);
+    void reload().finally(() => setLeaving((current) => current.filter((row) => !left.includes(row))));
+  }, [changes, reload]);
+
+  const shown = useMemo(() => withWaitingPhotoChanges(photos, [...leaving, ...waiting]), [leaving, photos, waiting]);
+
   return {
-    before: photos.filter((p) => BEFORE_KINDS.includes(p.kind)),
-    after: photos.filter((p) => AFTER_KINDS.includes(p.kind)),
+    before: shown.filter((p) => BEFORE_KINDS.includes(p.kind)),
+    after: shown.filter((p) => AFTER_KINDS.includes(p.kind)),
     progress,
     /** Offline before the first load the add right is unknown: the ticket's own rules decide. */
     canAdd: loaded ? canAdd : true,

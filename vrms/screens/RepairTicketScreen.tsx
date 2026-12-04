@@ -55,7 +55,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   const { ticketId, from = 'Repairs' } = route.params;
   const state = useTicket(userId, ticketId, !offline);
   const ticket = state.ticket as TicketDetail | null;
-  const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline);
+  const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline, state.waiting);
   const [tab, setTab] = useState<Tab>('work');
   const [folded, setFolded] = useState(false);
   const [barError, setBarError] = useState<string | null>(null);

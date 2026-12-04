@@ -30,7 +30,7 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
   const { ticketId } = route.params;
   const state = useTicket(userId, ticketId, !offline);
   const ticket = state.ticket as TicketDetail | null;
-  const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline);
+  const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline, state.waiting);
   const [shown, setShown] = useState<string | null>(null);
   // A pull shows the spinner until both the ticket and its photos are back
   const [pulling, setPulling] = useState(false);

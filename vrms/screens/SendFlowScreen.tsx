@@ -34,7 +34,7 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
   const { ticketId } = route.params;
   const state = useTicket(userId, ticketId, !offline);
   const ticket = state.ticket as TicketDetail | null;
-  const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline);
+  const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline, state.waiting);
   const draft = useSendDraft(ticketId);
   const [page, setPage] = useState(0);
   /** Edit on the last page: the issue's button goes back there. */
