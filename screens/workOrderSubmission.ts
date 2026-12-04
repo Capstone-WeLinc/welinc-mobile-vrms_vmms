@@ -87,7 +87,7 @@ export function getChecklistSubmissionError(
 }
 
 export function getChangedPartsSubmissionError(
-  items: readonly { id: string; label: string; status: string }[],
+  items: readonly { id: string; label: string; status: string; requiresPhoto?: boolean }[],
   partDetails: Record<string, {
     partsUsed?: string;
     quantity?: string;
@@ -95,14 +95,26 @@ export function getChangedPartsSubmissionError(
     attachments?: readonly unknown[];
   }>,
 ): string | null {
-  const incomplete = items.filter((item) => {
+  const incompleteParts = items.filter((item) => {
     if (item.status !== "changed") return false;
     const entry = partDetails[item.id];
     const quantity = Number(entry?.quantity);
     const cost = Number(entry?.materialCost);
     return !entry?.partsUsed?.trim() || !Number.isFinite(quantity) || quantity <= 0 ||
-      !entry?.materialCost?.trim() || !Number.isFinite(cost) || cost < 0 || !entry.attachments?.length;
+      !entry?.materialCost?.trim() || !Number.isFinite(cost) || cost < 0;
   });
-  if (!incomplete.length) return null;
-  return `Record the parts, quantity, unit price, and an attachment for each changed item:\n${incomplete.map((item) => `- ${item.label}`).join("\n")}`;
+  const missingPhotos = items.filter((item) =>
+    (item.requiresPhoto || item.status === "changed") && !partDetails[item.id]?.attachments?.length,
+  );
+  if (!incompleteParts.length && !missingPhotos.length) return null;
+  const messages: string[] = [];
+  if (incompleteParts.length) {
+    messages.push("Record the part, quantity, and unit price for each changed item:\n" +
+      incompleteParts.map((item) => "- " + item.label).join("\n"));
+  }
+  if (missingPhotos.length) {
+    messages.push("Upload a photo for each item that needs one before submitting:\n" +
+      missingPhotos.map((item) => "- " + item.label).join("\n"));
+  }
+  return messages.join("\n");
 }
