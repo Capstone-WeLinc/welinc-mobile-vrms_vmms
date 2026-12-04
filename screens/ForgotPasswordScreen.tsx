@@ -212,6 +212,7 @@ export function ForgotPasswordScreen({ authService, onBack }: ForgotPasswordScre
         notice={message}
         error={error}
         back={back}
+        onHardwareBack={changeEmail}
       >
         <CodeField label="6-digit reset code" value={otp} onChange={setOtp} onSubmit={() => void verifyCode()} disabled={loading} inputRef={codeInputRef} />
         <SignInButton label={loading ? "Checking…" : "Verify"} disabled={loading || otp.length !== CODE_LENGTH} onPress={() => void verifyCode()} />
@@ -261,7 +262,7 @@ export function ForgotPasswordScreen({ authService, onBack }: ForgotPasswordScre
   }
 
   return (
-    <SignInFrame title="Password changed" subtitle="Sign in with your new password.">
+    <SignInFrame title="Password changed" subtitle="Sign in with your new password." onHardwareBack={onBack}>
       <SignInButton label="Sign in" onPress={onBack} />
     </SignInFrame>
   );

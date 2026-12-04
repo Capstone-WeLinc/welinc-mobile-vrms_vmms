@@ -20,7 +20,10 @@ jest.mock("expo-secure-store", () => mockSecureStore);
 
 // Import after registering mocks so the service receives the mocked clients.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { installMobileAuthRefresh } = require("../services/mobileAuthRefresh");
+const { installMobileAuthRefresh, subscribeSessionEnded } = require("../services/mobileAuthRefresh");
+
+// Like axios: an error with a request config or a response is an axios error, a plain Error is not
+const axiosLike = (error: unknown) => Boolean((error as { config?: unknown; response?: unknown } | null)?.config || (error as { response?: unknown } | null)?.response);
 
 beforeEach(() => {
   mockSecureStore.getItemAsync.mockReset().mockResolvedValue("expired-session-refresh-token");
@@ -60,7 +63,7 @@ test("refreshes an expired mobile access token and retries the original request"
   expect(mockAxiosPost).toHaveBeenCalledWith(
     "https://vmms.example.test/api/auth/token",
     "grant_type=refresh_token&refresh_token=expired-session-refresh-token&client_id=vmms-mobile&audience=VMMS",
-    { headers: { "Content-Type": "application/x-www-form-urlencoded" } },
+    { headers: { "Content-Type": "application/x-www-form-urlencoded" }, timeout: 15_000 },
   );
   expect(mockSecureStore.setItemAsync).toHaveBeenCalledWith("vmms_access_token", "refreshed-access-token");
   expect(mockSecureStore.setItemAsync).toHaveBeenCalledWith("vmms_refresh_token", "rotated-refresh-token");
@@ -108,9 +111,11 @@ test("shares one token refresh across simultaneous expired-token requests", asyn
   ]);
 });
 
-test("clears saved credentials and does not retry when refresh token is rejected", async () => {
-  mockAxiosPost.mockRejectedValue(new Error("Refresh token is invalid."));
-  mockIsAxiosError.mockReturnValue(true);
+test("clears saved credentials, ends the session and does not retry when refresh token is rejected", async () => {
+  mockAxiosPost.mockRejectedValue(Object.assign(new Error("Refresh token is invalid."), { response: { status: 401 } }));
+  mockIsAxiosError.mockImplementation(axiosLike);
+  const ended = jest.fn();
+  const unsubscribe = subscribeSessionEnded(ended);
   const mockApi = {
     interceptors: {
       request: { use: jest.fn() },
@@ -135,11 +140,13 @@ test("clears saved credentials and does not retry when refresh token is rejected
   expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledWith("vmms_refresh_token");
   expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledWith("vmms_authenticated_user");
   expect(mockApi.request).not.toHaveBeenCalled();
+  expect(ended).toHaveBeenCalledTimes(1);
+  unsubscribe();
 });
 
 test("clears credentials without calling the refresh endpoint when no refresh token is stored", async () => {
   mockSecureStore.getItemAsync.mockResolvedValue(null);
-  mockIsAxiosError.mockReturnValue(true);
+  mockIsAxiosError.mockImplementation(axiosLike);
   const mockApi = {
     interceptors: {
       request: { use: jest.fn() },
@@ -162,9 +169,9 @@ test("clears credentials without calling the refresh endpoint when no refresh to
   expect(mockApi.request).not.toHaveBeenCalled();
 });
 
-test("clears credentials and skips retry when the backend returns malformed refreshed tokens", async () => {
+test("keeps credentials and skips retry when the backend returns malformed refreshed tokens", async () => {
   mockAxiosPost.mockResolvedValue({ data: { access_token: "access-token-without-rotation" } });
-  mockIsAxiosError.mockReturnValue(true);
+  mockIsAxiosError.mockImplementation(axiosLike);
   const mockApi = {
     interceptors: {
       request: { use: jest.fn() },
@@ -182,8 +189,8 @@ test("clears credentials and skips retry when the backend returns malformed refr
   })).rejects.toThrow("The sign in service returned an invalid refreshed session.");
 
   expect(mockAxiosPost).toHaveBeenCalledTimes(1);
-  // VRMS spec 0035: an ended session also clears the VRMS token, the audiences and the roles
-  expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledTimes(6);
+  // Build 5 (B1): an odd answer is not the session ending
+  expect(mockSecureStore.deleteItemAsync).not.toHaveBeenCalled();
   expect(mockApi.request).not.toHaveBeenCalled();
 });
 
@@ -273,4 +280,34 @@ test.each([
   expect(mockAxiosPost).not.toHaveBeenCalled();
   expect(mockSecureStore.deleteItemAsync).not.toHaveBeenCalled();
   expect(mockApi.request).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["a timeout", { code: "ECONNABORTED", config: {} }],
+  ["a dead spot", { code: "ERR_NETWORK", config: {} }],
+  ["a gateway 502", { config: {}, response: { status: 502 } }],
+])("a refresh that fails on %s keeps every token and the session (build 5, B1)", async (_label, failure) => {
+  mockAxiosPost.mockRejectedValue(Object.assign(new Error("refresh failed"), failure));
+  mockIsAxiosError.mockImplementation(axiosLike);
+  const ended = jest.fn();
+  const unsubscribe = subscribeSessionEnded(ended);
+  const mockApi = {
+    interceptors: {
+      request: { use: jest.fn() },
+      response: { use: jest.fn((_onSuccess, onError) => { mockRejectedResponseHandler = onError; }) },
+    },
+    request: jest.fn(),
+  };
+  installMobileAuthRefresh(mockApi as any, "https://vmms.example.test/api");
+
+  await expect(mockRejectedResponseHandler!({
+    config: { url: "/fuel/anomalies", headers: {} },
+    response: { status: 401 },
+  })).rejects.toThrow("refresh failed");
+
+  expect(mockSecureStore.deleteItemAsync).not.toHaveBeenCalled();
+  expect(ended).not.toHaveBeenCalled();
+  // B2: the refresh POST has its own time limit
+  expect(mockAxiosPost.mock.calls[0][2]).toEqual(expect.objectContaining({ timeout: 15_000 }));
+  unsubscribe();
 });

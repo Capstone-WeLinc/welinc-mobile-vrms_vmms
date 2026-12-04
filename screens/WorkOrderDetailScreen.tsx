@@ -24,7 +24,7 @@ import {
 } from "./inspectionRemark";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { haptic, showToast } from "../vrms/ui/feedback";
-import { Camera, ChevronLeft, FileDown, Image as ImageIcon, MoreHorizontal, Sparkles } from "lucide-react-native";
+import { Camera, ChevronLeft, FileDown, Image as ImageIcon, MoreHorizontal } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Sheet, type SheetHandle } from "../vrms/ui/Sheet";
 import { Button, Card, DueTag, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from "../vrms/ui/primitives";
@@ -32,11 +32,10 @@ import { TOUCH, radius, type, ui } from "../vrms/ui/tokens";
 import { WORK_ORDER_TRACKER, checklistCount, priorityTag, statusText, workOrderCue, workOrderTrack } from "./workOrderLook";
 import {
   ActivityIndicator,
+  Image,
   Keyboard,
   KeyboardAvoidingView,
-  Image,
   Linking,
-  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -53,6 +52,8 @@ import * as FileSystemLegacy from "expo-file-system/legacy";
 import * as SecureStore from "expo-secure-store";
 import { File, Paths } from "expo-file-system";
 import { attachmentCacheDirectory } from "../services/userData";
+import { PartPhotoViewer } from "../components/PartPhotoViewer";
+import { REMOVE_AFTER_MS, UNDO_MS, cancelPhotoRemoval, queuePhotoRemoval, queuedPhotoRemovals, sendPhotoRemovals, withoutPhotos } from "../services/photoRemovals";
 
 import type {
   CreatedMaintenanceScheduleExtension,
@@ -60,14 +61,9 @@ import type {
   MaintenanceScheduleExtensionRequest,
 } from "../services/AuthService";
 import { API_BASE_URL, AuthService } from "../services/AuthService";
-import {
-  WorkOrderAnalyticsService,
-  type WorkOrderRecommendationsResponse,
-} from "../services/WorkOrderAnalyticsService";
 import { getDatabase } from "../database/database";
 import { ChecklistRepository } from "../repositories/ChecklistRepository";
 import { MaintenanceRepository } from "../repositories/MaintenanceRepository";
-
 
 import { useWorkOrderDeps, type WorkOrderRouteParams } from "./workOrderDeps";
 import {
@@ -85,7 +81,6 @@ import {
   buildInspectionItems,
   reconcileInspectionItems,
   resolveChecklistTemplate,
-  parseAiExecutionSections,
   loadWorkOrdersFromCache,
   WORK_ORDER_PDF_DIRECTORY_KEY,
   type ExecutionItem,
@@ -94,11 +89,77 @@ import {
   type PdfExportModalState,
   type WorkOrder,
 } from "./workOrderModel";
+import { notify } from "../components/notify";
 
 type Props = {
   route: { params: WorkOrderRouteParams };
   navigation: { goBack: () => void };
 };
+
+type Attachment = PartDetailEntry["attachments"][number];
+
+function isImageAttachment(attachment: Attachment): boolean {
+  return attachment.contentType?.startsWith("image/") === true ||
+    /\.(avif|gif|jpe?g|png|webp)$/i.test(attachment.name);
+}
+
+function PhotoPreview({
+  scheduleId,
+  attachment,
+  onPress,
+}: {
+  scheduleId: string;
+  attachment: Attachment;
+  onPress: () => void;
+}) {
+  const [uri, setUri] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    const load = async () => {
+      if (!attachment.storageName) {
+        setFailed(true);
+        return;
+      }
+      const extension = attachment.name.match(/\.[a-z0-9]+$/i)?.[0] ?? ".jpg";
+      const file = new File(attachmentCacheDirectory(), attachment.id + extension);
+      try {
+        if (file.exists && file.size > 0) {
+          if (current) setUri(file.uri);
+          return;
+        }
+        const bytes = await new AuthService(API_BASE_URL)
+          .downloadMaintenanceAttachment(scheduleId, attachment.id);
+        file.create({ intermediates: true, overwrite: true });
+        file.write(bytes);
+        if (current) setUri(file.uri);
+      } catch {
+        if (current) setFailed(true);
+      }
+    };
+    void load();
+    return () => { current = false; };
+  }, [scheduleId, attachment.id, attachment.name, attachment.storageName]);
+
+  return (
+    <Pressable
+      onPress={uri ? onPress : undefined}
+      disabled={!uri}
+      accessibilityRole="imagebutton"
+      accessibilityLabel={"Open photo " + attachment.name}
+      style={styles.photoPreview}
+    >
+      {uri ? (
+        <Image source={{ uri }} style={styles.photoPreviewImage} resizeMode="cover" onError={() => { setUri(null); setFailed(true); }} />
+      ) : (
+        <View style={styles.photoPreviewFallback}>
+          {failed ? <Text style={styles.rowHint}>Photo unavailable</Text> : <ActivityIndicator color={ui.navy} />}
+        </View>
+      )}
+    </Pressable>
+  );
+}
 
 // VRMS spec 0035 child 0002, row 76 (qa 2): the work order is a real stack screen. It takes the
 // work order id as a route param, so Android back and Back return to where it was opened
@@ -115,11 +176,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   const [isExportingPDF, setIsExportingPDF] = useState(false);
   // PDF export feedback is a toast now (AC-5's look); the menu row shows the busy state
   const setPdfExportModal = (state: PdfExportModalState) => {
-    if (state.status === "preparing") showToast("Preparing the PDF");
-    else if (state.status === "success") showToast("PDF saved", { description: state.message });
-    else if (state.status === "error") showToast("Couldn't export the PDF", { description: state.message });
-    else if (state.status === "cancelled") showToast("Export cancelled", { description: "No PDF was saved. Try again and choose a folder." });
-    else if (state.status === "print") showToast("Print dialog opened", { description: "Choose Save as PDF to finish." });
+    if (state.status === "preparing") notify({ kind: "info", title: "Preparing the PDF" });
+    else if (state.status === "success") notify({ kind: "ok", title: "PDF saved", sub: state.message });
+    else if (state.status === "error") notify({ kind: "err", title: "Couldn't export the PDF", sub: state.message });
+    else if (state.status === "cancelled") notify({ kind: "info", title: "Export cancelled", sub: "No PDF was saved. Try again and choose a folder." });
+    else if (state.status === "print") notify({ kind: "info", title: "Print dialog opened", sub: "Choose Save as PDF to finish." });
   };
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -146,14 +207,12 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   const [extensionSubmitting, setExtensionSubmitting] = useState(false);
   const [extensionSuccessMessage, setExtensionSuccessMessage] = useState<string | null>(null);
   const [activePartSuggestionItemId, setActivePartSuggestionItemId] = useState<string | null>(null);
-  const [previewAttachmentUri, setPreviewAttachmentUri] = useState<string | null>(null);
-  const [aiAdvisoryLoading, setAiAdvisoryLoading] = useState(false);
-  const [aiRecommendations, setAiRecommendations] =
-    useState<WorkOrderRecommendationsResponse | null>(null);
+  const [preview, setPreview] = useState<{ uri: string; onRemove?: () => void } | null>(null);
   const extensionHistoryRequestId = useRef(0);
   const insets = useSafeAreaInsets();
   const menuSheet = useRef<SheetHandle>(null);
   const startSheet = useRef<SheetHandle>(null);
+  const repairSheet = useRef<SheetHandle>(null);
   const checklistSheet = useRef<SheetHandle>(null);
   const attachSheet = useRef<SheetHandle>(null);
   const attachTarget = useRef<{ orderId: string; itemId: string } | null>(null);
@@ -208,7 +267,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     };
   }, [centerFocusedExecutionCard]);
 
-
   const closeOrder = () => navigation.goBack();
 
   const refreshWorkOrders = () => {
@@ -218,9 +276,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     if (syncService) {
       void syncService.sync()
         .then(result => {
-          if (result.status === "offline") showToast("You're offline", { description: "Showing the copy saved on this phone." });
+          if (result.status === "offline") notify({ kind: "queued", title: "You're offline", sub: "Showing the copy saved on this phone." });
         })
-        .catch(() => showToast("Couldn't refresh", { description: "Showing the copy saved on this phone. Pull down to try again." }))
+        .catch(() => notify({ kind: "err", title: "Couldn't refresh", sub: "Showing the copy saved on this phone. Pull down to try again." }))
         .finally(reloadFromCache);
     } else {
       reloadFromCache();
@@ -229,7 +287,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
 
   const refreshControl = <RefreshControl refreshing={pullRefreshing} onRefresh={refreshWorkOrders} colors={[ui.navy]} tintColor={ui.navy} />;
 
-
   useEffect(() => {
     let mounted = true;
 
@@ -237,22 +294,22 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       setIsLoading(true);
       try {
         // The list already synced; the work order reads the cache (pull down syncs again).
-        const converted = await loadWorkOrdersFromCache();
+        const cached = await loadWorkOrdersFromCache();
+        const removed = await queuedPhotoRemovals(await getDatabase());
+        const converted = removed.size ? cached.map((order) => ({ ...order, partDetails: withoutPhotos(order.partDetails, removed) })) : cached;
         if (!mounted) return;
         setWorkOrders(converted);
         const target = converted.find(
           (order) => order.id === selectedOrderId && canOpenWorkOrder(order, accessRole, user.id),
         );
         if (!target && reloadVersion === 0) {
-          showToast("Work order unavailable", {
-            description: "It may have been removed or reassigned. Refresh your work orders and try again.",
-          });
+          notify({ kind: "refused", title: "Work order unavailable", sub: "It may have been removed or reassigned. Refresh your work orders and try again." });
           navigation.goBack();
         }
       } catch (error) {
         console.error("[WorkOrderDetailScreen] Failed to load the work order", error);
         if (mounted && reloadVersion === 0) {
-          showToast("Couldn't open the work order", { description: "Check your connection and try again." });
+          notify({ kind: "err", title: "Couldn't open the work order", sub: "Check your connection and try again." });
           navigation.goBack();
         }
       } finally {
@@ -359,24 +416,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedOrderId]);
 
-  const loadAiAdvisory = useCallback(async (order: WorkOrder) => {
-    setAiAdvisoryLoading(true);
-    try {
-      const analyticsService = new WorkOrderAnalyticsService();
-      const result = await analyticsService.getWorkOrderRecommendations(
-        order.id,
-        order.maintenanceType,
-        order.plate,
-        order.executionItems.map((item) => ({ text: item.label })),
-      );
-      setAiRecommendations(result);
-    } catch (err) {
-      console.error("[WorkOrderScreen] Failed to load AI recommendations", err);
-    } finally {
-      setAiAdvisoryLoading(false);
-    }
-  }, []);
-
   const selectedOrderRecord =
     workOrders.find((order) => order.id === selectedOrderId) ?? null;
   // Older/offline work-order progress may not contain collections added in a
@@ -409,12 +448,13 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     return [...names].sort((left, right) => left.localeCompare(right));
   }, [selectedOrderId, workOrders]);
 
-  useEffect(() => {
-    // Clear recommendations as soon as the selected order changes.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setAiRecommendations(null);
-    setAiAdvisoryLoading(false);
-  }, [selectedOrderId]);
+  /** Deletes on the server what was removed here; a refused one comes back. */
+  const sendRemovals = async (orderId?: string) => {
+    const refused = await sendPhotoRemovals(await getDatabase(), (id, photo) => new AuthService(API_BASE_URL).deleteMaintenanceAttachment(id, photo), { orderId });
+    if (!refused.length) return;
+    notify({ kind: "refused", title: "Photo not removed", sub: "This work order no longer takes changes to its photos." });
+    setReloadVersion((version) => version + 1);
+  };
 
   const persistWorkOrder = (order: WorkOrder, _status?: string, action = "SAVE") => {
     const partDetails = normalizePartDetailEntries(order.partDetails);
@@ -458,6 +498,8 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     localSaveQueue.current = localSave;
     const pending = saveQueue.current.catch(() => undefined).then(async () => {
       await localSave;
+      // A submit closes the photos, so the ones just removed go first
+      if (action !== "SAVE") await sendRemovals(order.id).catch(() => undefined);
       const result = await new AuthService(API_BASE_URL).updateMaintenanceProgress(order.id, progress);
       const repairReferralSnapshot =
         result.repairReferral === undefined
@@ -490,20 +532,29 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     if (action === "SAVE") void pending.catch(() => {
       if (syncWarningShown.current) return;
       syncWarningShown.current = true;
-      showToast("Saved on this phone", { description: "It syncs when you're back online." });
+      notify({ kind: "queued", title: "Saved on this phone", sub: "It syncs when you're back online." });
     });
     return pending;
   };
 
   const performWorkflowAction = async (action: string) => {
     if (!selectedOrder || actionInFlight.current) return;
+    if (action === "APPROVE") {
+      const laborCost = selectedOrder.laborCost;
+      if (laborCost == null || !Number.isFinite(Number(laborCost)) || Number(laborCost) < 0) {
+        setActiveStep("inspection");
+        haptic.warning();
+        showToast("Labor cost required", {
+          description: "The Chief Mechanic must enter a valid labor cost before completing this work order.",
+        });
+        return;
+      }
+    }
     if (action === "START" && !isWorkOrderStartDateReached(selectedOrder.startDate)) {
       haptic.warning();
-      showToast("Not ready to start", {
-        description: selectedOrder.startDate
+      notify({ kind: "refused", title: "Not ready to start", sub: selectedOrder.startDate
           ? `It can be started on ${formatReadableDate(selectedOrder.startDate)}.`
-          : "It has no scheduled start date. Ask Operations to update its schedule.",
-      });
+          : "It has no scheduled start date. Ask Operations to update its schedule." });
       return;
     }
     if (action === "START" || action === "SUBMIT") {
@@ -529,7 +580,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         setActivePartSuggestionItemId(null);
         setActiveStep("parts");
         haptic.warning();
-        showToast("Parts details incomplete", { description: partsError });
+        notify({ kind: "refused", title: "Parts details incomplete", sub: partsError });
         return;
       }
     }
@@ -553,17 +604,13 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         const referral = result.repairReferral;
         if (referral?.status === "FAILED") haptic.warning();
         else haptic.success();
-        showToast(referral?.status === "FAILED" ? "Couldn't reach VRMS" : "Repair referral updated", {
-          description: repairReferralSubmissionMessage(referral),
-        });
+        notify({ kind: (referral?.status === "FAILED" ? "err" : "ok"), title: referral?.status === "FAILED" ? "Couldn't reach VRMS" : "Repair referral updated", sub: repairReferralSubmissionMessage(referral) });
       } else if (action === "START") {
         haptic.success();
-        showToast("Work started");
+        notify({ kind: "ok", title: "Work started" });
       } else {
         haptic.success();
-        showToast(action === "SUBMIT" ? "Sent to the chief for review" : action === "APPROVE" ? "Work order completed" : "Returned to the mechanic", {
-          description: action === "SUBMIT" ? "It waits for the chief mechanic's approval." : undefined,
-        });
+        notify({ kind: "ok", title: action === "SUBMIT" ? "Sent to the chief for review" : action === "APPROVE" ? "Work order completed" : "Returned to the mechanic", sub: action === "SUBMIT" ? "It waits for the chief mechanic's approval." : undefined });
       }
       if (action !== "START" && action !== "REPAIR") {
         closeOrder();
@@ -572,9 +619,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const response = (error as { response?: { data?: { message?: string | string[] } } }).response;
       const message = response?.data?.message;
       haptic.warning();
-      showToast("Status not updated", {
-        description: Array.isArray(message) ? message.join("\n") : message || "Check your connection, refresh the work order and try again.",
-      });
+      notify({ kind: "refused", title: "Status not updated", sub: Array.isArray(message) ? message.join("\n") : message || "Check your connection, refresh the work order and try again." });
     } finally {
       actionInFlight.current = false;
       setSavingAction(false);
@@ -623,7 +668,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     detailScrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [activeStep, selectedOrderId]);
 
-
   const updateExecutionStatus = (
     orderId: string,
     itemId: string,
@@ -666,6 +710,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         ...order,
         inspectionItems,
         approvalStatus: getAutomaticInspectionRemark(inspectionItems),
+        maintenanceClass: inspectionItems.some((item) => item.status === "fail")
+          ? "REPAIR"
+          : "PREVENTIVE",
       };
     });
   };
@@ -695,10 +742,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       ...order,
       maintenanceRemarks: remarks,
     }));
-  };
-
-  const updateMaintenanceClass = (orderId: string, maintenanceClass: WorkOrder["maintenanceClass"]) => {
-    updateWorkOrder(orderId, (order) => ({ ...order, maintenanceClass }));
   };
 
   const updateLaborCost = (orderId: string, rawValue: string) => {
@@ -735,78 +778,91 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     }));
   };
 
-  const appendAttachmentToItem = (
+  const appendAttachmentsToItem = async (
     orderId: string,
     itemId: string,
-    attachment: PartDetailEntry["attachments"][number],
+    attachments: PartDetailEntry["attachments"],
   ) => {
-    updateWorkOrder(orderId, (order) => {
-      const existing = normalizePartDetailEntries({ [itemId]: order.partDetails[itemId] })[itemId] ?? createDefaultPartDetailEntry();
-      return {
-        ...order,
-        partDetails: {
-          ...order.partDetails,
-          [itemId]: {
-            ...existing,
-            attachments: mergeUploadedAttachments(existing.attachments, attachment),
-            attachmentName: "",
-          },
+    const order = workOrders.find((item) => item.id === orderId);
+    if (!order || attachments.length === 0) return;
+    const existing = normalizePartDetailEntries({ [itemId]: order.partDetails[itemId] })[itemId] ?? createDefaultPartDetailEntry();
+    const updatedOrder = {
+      ...order,
+      partDetails: {
+        ...order.partDetails,
+        [itemId]: {
+          ...existing,
+          attachments: attachments.reduce(
+            (current, attachment) => mergeUploadedAttachments(current, attachment),
+            existing.attachments,
+          ),
+          attachmentName: "",
         },
-      };
-    });
+      },
+    };
+    setWorkOrders((current) => current.map((item) => item.id === orderId ? updatedOrder : item));
+    // Save the server-returned attachment IDs and storage names into the work-order
+    // progress before the mechanic can submit it for web review.
+    await persistWorkOrder(updatedOrder);
   };
 
-  const viewAttachment = async (orderId: string, attachment: PartDetailEntry["attachments"][number]) => {
+  const viewAttachment = async (orderId: string, attachment: PartDetailEntry["attachments"][number], onRemove?: () => void) => {
     try {
-      const auth = new AuthService(API_BASE_URL);
       const extension = attachment.name.match(/\.[a-z0-9]+$/i)?.[0] ?? "";
       const localFile = new File(attachmentCacheDirectory(), `${attachment.id}${extension}`);
-      const fileBytes = await auth.downloadMaintenanceAttachment(orderId, attachment.id);
-      localFile.create({ intermediates: true, overwrite: true });
-      localFile.write(fileBytes);
+      // Opened before: the copy on the phone also works offline
+      if (!localFile.exists) {
+        const fileBytes = await new AuthService(API_BASE_URL).downloadMaintenanceAttachment(orderId, attachment.id);
+        localFile.create({ intermediates: true, overwrite: true });
+        localFile.write(fileBytes);
+      }
       const isImage = attachment.contentType?.startsWith("image/") ||
         /\.(avif|gif|jpe?g|png|webp)$/i.test(attachment.name);
       if (isImage) {
-        setPreviewAttachmentUri(localFile.uri);
+        setPreview({ uri: localFile.uri, onRemove });
         return;
       }
       // Android external viewers cannot access an app-private file:// URI.
       const openUri = Platform.OS === "android" ? localFile.contentUri : localFile.uri;
       await Linking.openURL(openUri);
     } catch (error) {
-      showToast("Couldn't open the photo", { description: error instanceof Error ? error.message : undefined });
+      notify({ kind: "err", title: "Couldn't open the photo", sub: error instanceof Error ? error.message : undefined });
     }
   };
 
-  const removeAttachment = async (orderId: string, itemId: string, attachmentId: string) => {
+  // B5: gone at once, with Undo; the server's delete waits until Undo has passed
+  const removeAttachment = async (orderId: string, itemId: string, attachment: PartDetailEntry["attachments"][number]) => {
+    setPreview(null);
+    const setPhotos = (change: (photos: PartDetailEntry["attachments"]) => PartDetailEntry["attachments"]) =>
+      setWorkOrders((orders) => orders.map((order) => {
+        const entry = order.id === orderId ? order.partDetails[itemId] : undefined;
+        return entry ? { ...order, partDetails: { ...order.partDetails, [itemId]: { ...entry, attachments: change(entry.attachments) } } } : order;
+      }));
     try {
-      await new AuthService(API_BASE_URL).deleteMaintenanceAttachment(orderId, attachmentId);
-      const updatedOrder = workOrders.find((order) => order.id === orderId);
-      if (!updatedOrder) return;
-      const entry = normalizePartDetailEntries({ [itemId]: updatedOrder.partDetails[itemId] })[itemId] ?? createDefaultPartDetailEntry();
-      const partDetails = {
-        ...updatedOrder.partDetails,
-        [itemId]: { ...entry, attachments: entry.attachments.filter((file) => file.id !== attachmentId) },
-      };
-      const progress = {
-        executionItems: updatedOrder.executionItems,
-        partDetails,
-        inspectionItems: updatedOrder.inspectionItems,
-        maintenanceRemarks: updatedOrder.maintenanceRemarks,
-        chiefMechanic: updatedOrder.chiefMechanic,
-        inspectorRemarks: updatedOrder.inspectorRemarks,
-        rejectionRemarks: updatedOrder.rejectionRemarks,
-        approvalStatus: updatedOrder.approvalStatus,
-        mechanicSubmitted: updatedOrder.mechanicSubmitted,
-        workflowStatus: updatedOrder.status,
-      };
-      setWorkOrders((orders) => orders.map((order) => order.id === orderId
-        ? { ...order, partDetails, workOrderProgress: JSON.stringify(progress) }
-        : order));
       const db = await getDatabase();
-      await new MaintenanceRepository(db).updateWorkOrderProgress(orderId, JSON.stringify(progress));
-    } catch (error) {
-      showToast("Couldn't delete the photo", { description: error instanceof Error ? error.message : "Try again." });
+      await queuePhotoRemoval(db, orderId, attachment.id);
+      setPhotos((photos) => photos.filter((file) => file.id !== attachment.id));
+      const timer = setTimeout(() => void sendRemovals().catch(() => undefined), REMOVE_AFTER_MS);
+      notify({
+        kind: "ok",
+        title: "Photo removed",
+        duration: UNDO_MS,
+        action: {
+          label: "Undo",
+          onPress: () => {
+            clearTimeout(timer);
+            void cancelPhotoRemoval(db, attachment.id)
+              .then((kept) => {
+                // A submit sent the delete before the Undo
+                if (!kept) return void notify({ kind: "refused", title: "The photo is already removed" });
+                setPhotos((photos) => (photos.some((file) => file.id === attachment.id) ? photos : [...photos, attachment]));
+              })
+              .catch(() => notify({ kind: "err", title: "Couldn't undo" }));
+          },
+        },
+      });
+    } catch {
+      notify({ kind: "err", title: "Couldn't remove the photo", sub: "Try again." });
     }
   };
 
@@ -823,7 +879,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     };
 
     if (currentEntry.attachments.length >= 5) {
-      showToast("Photo limit reached", { description: "You can add up to 5 photos per item." });
+      notify({ kind: "refused", title: "Photo limit reached", sub: "You can add up to 5 photos per item." });
       return;
     }
 
@@ -831,7 +887,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const permissionResult =
         await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permissionResult.granted) {
-        showToast("Photos are blocked", { description: "Allow access to your photos in the phone's settings." });
+        notify({ kind: "refused", title: "Photos are blocked", sub: "Allow access to your photos in the phone's settings." });
         return null;
       }
 
@@ -848,7 +904,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const permissionResult =
         await ImagePicker.requestCameraPermissionsAsync();
       if (!permissionResult.granted) {
-        showToast("The camera is blocked", { description: "Allow camera access in the phone's settings." });
+        notify({ kind: "refused", title: "The camera is blocked", sub: "Allow camera access in the phone's settings." });
         return null;
       }
 
@@ -872,15 +928,23 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       return result;
     };
 
-    const uploadFile = async (uri: string, name: string, type: string) => {
+    const uploadFile = async (
+      uri: string,
+      name: string,
+      type: string,
+    ): Promise<PartDetailEntry["attachments"][number] | null> => {
       try {
         await saveQueue.current.catch(() => undefined);
         const uploaded = await new AuthService(API_BASE_URL).uploadMaintenanceAttachment(
           orderId, itemId, { uri, name, type },
         );
-        appendAttachmentToItem(orderId, itemId, uploaded);
+        if (!uploaded.id || !uploaded.storageName) {
+          throw new Error("The server did not confirm that it stored this attachment.");
+        }
+        return uploaded;
       } catch (error) {
-        showToast("Couldn't upload the photo", { description: error instanceof Error ? error.message : "Try again when you're online." });
+        notify({ kind: "err", title: "Couldn't upload the photo", sub: error instanceof Error ? error.message : "Try again when you're online." });
+        return null;
       }
     };
 
@@ -889,10 +953,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     ) => {
       const remainingSlots = 5 - currentEntry.attachments.length;
       if (files.length > remainingSlots) {
-        showToast("Photo limit reached", { description: `Pick up to ${remainingSlots} more for this item.` });
+        notify({ kind: "refused", title: "Photo limit reached", sub: `Pick up to ${remainingSlots} more for this item.` });
         return;
       }
 
+      const uploadedAttachments: PartDetailEntry["attachments"] = [];
       for (const file of files) {
         const extension = file.name.split(".").pop()?.toLowerCase();
         const mimeType = file.type.toLowerCase().split(";")[0].trim();
@@ -908,14 +973,29 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
             : null;
         const normalizedType = supportedMimeType ?? (mimeType === "" || mimeType === "application/octet-stream" ? supportedExtension : null);
         if (!normalizedType) {
-          showToast("Skipped a file", { description: `${file.name} isn't a JPG or PNG image.` });
+          notify({ kind: "refused", title: "Skipped a file", sub: `${file.name} isn't a JPG or PNG image.` });
           continue;
         }
         if (file.size !== undefined && file.size > 5 * 1024 * 1024) {
-          showToast("Skipped a file", { description: `${file.name} is larger than 5 MB.` });
+          notify({ kind: "refused", title: "Skipped a file", sub: `${file.name} is larger than 5 MB.` });
           continue;
         }
-        await uploadFile(file.uri, file.name, normalizedType);
+        const uploaded = await uploadFile(file.uri, file.name, normalizedType);
+        if (uploaded) uploadedAttachments.push(uploaded);
+      }
+      if (uploadedAttachments.length > 0) {
+        try {
+          await appendAttachmentsToItem(orderId, itemId, uploadedAttachments);
+          showToast("Photo saved", {
+            description: uploadedAttachments.length === 1
+              ? "The photo is stored with this work order and available for web review."
+              : "The photos are stored with this work order and available for web review.",
+          });
+        } catch (error) {
+          showToast("Photo uploaded; work order sync pending", {
+            description: error instanceof Error ? error.message : "The server attachment is saved, and its work-order reference will retry from this phone.",
+          });
+        }
       }
     };
 
@@ -935,7 +1015,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       if (!asset) return;
       const fileSizeMb = (asset.fileSize ?? 0) / (1024 * 1024);
       if (fileSizeMb > 5) {
-        showToast("That photo is too big", { description: "Each photo must be 5 MB or less." });
+        notify({ kind: "refused", title: "That photo is too big", sub: "Each photo must be 5 MB or less." });
         return;
       }
       await uploadPickedFiles([{
@@ -955,7 +1035,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       })));
     }
   };
-
 
   const isMechanicRole = accessRole === "mechanic";
   const isChiefMechanicRole = accessRole === "chiefMechanic";
@@ -1224,7 +1303,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     if (remark === "Unverified") return;
     if (remark === "Rejected" && !selectedOrder.inspectorRemarks.trim()) {
       haptic.warning();
-      showToast("Add remarks first", { description: "Say what needs fixing before it goes back to the mechanic." });
+      notify({ kind: "refused", title: "Add remarks first", sub: "Say what needs fixing before it goes back to the mechanic." });
       return;
     }
     void performWorkflowAction(remark === "Verified" ? "APPROVE" : remark === "Rejected" ? "REJECT" : "REPAIR");
@@ -1243,135 +1322,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     return decision ? `${remark} - ${decision}` : remark;
   };
 
-  const ensureFourProcedureSections = (
-    rawText: string | undefined,
-    maintenanceType: string,
-    executionItems: ExecutionItem[],
-  ): { title: string; items: string[] }[] => {
-    const parsed = rawText ? parseAiExecutionSections(rawText) : [];
-    if (parsed.length >= 2) {
-      return parsed;
-    }
-
-    const itemNames =
-      executionItems.map((i) => i.label).join(", ") || maintenanceType;
-
-    return [
-      {
-        title: "Safety and PPE",
-        items: [
-          `Put on safety glasses, heat-resistant mechanic gloves, and steel-toe boots before servicing ${maintenanceType}.`,
-          `Ensure engine has cooled sufficiently to prevent severe burns before draining fluids or handling hot parts.`,
-        ],
-      },
-      {
-        title: "Tools and parts",
-        items: [
-          `Gather floor jack, jack stands, oil filter wrench, drain pan, torque wrench, and diagnostic tools for ${maintenanceType}.`,
-          `Obtain correct OEM-spec engine oil/fluids, new filter, and replacement crush washer.`,
-        ],
-      },
-      {
-        title: "Doing the work",
-        items: [
-          `Safely elevate and support vehicle, then drain fluids and remove worn components relevant to ${itemNames}.`,
-          `Install new parts/filters, refill to proper fluid capacity, and reset maintenance light via dash or OBD tool.`,
-        ],
-      },
-      {
-        title: "Quality check",
-        items: [
-          `Lower vehicle and run engine briefly, inspecting underneath for leaks around drain plug and filter.`,
-          `Verify fluid level on dipstick, ensure zero diagnostic error codes, and confirm sign-off.`,
-        ],
-      },
-    ];
-  };
-
-  const renderAiAdvisoryCard = () => {
-    if (!selectedOrder) return null;
-
-    if (!aiRecommendations && !aiAdvisoryLoading) {
-      return (
-        <Card style={styles.card}>
-          <View style={styles.cardHead}>
-            <Sparkles size={18} color={ui.navy} strokeWidth={2} />
-            <Text style={type.h2}>AI recommendations</Text>
-          </View>
-          <Text style={styles.muted}>Steps, tools and safety notes for {selectedOrder.maintenanceType}.</Text>
-          <Button label="Get recommendations" tone="soft" onPress={() => void loadAiAdvisory(selectedOrder)} style={styles.cardButton} />
-        </Card>
-      );
-    }
-
-    const procedureCards = ensureFourProcedureSections(
-      aiRecommendations?.aiRecommendations,
-      selectedOrder.maintenanceType,
-      selectedOrder.executionItems,
-    );
-
-    const checklistSteps =
-      aiRecommendations?.checklist && aiRecommendations.checklist.length > 0
-        ? aiRecommendations.checklist
-        : selectedOrder.executionItems.length > 0
-          ? selectedOrder.executionItems.map((item, idx) => ({
-              stepNumber: idx + 1,
-              title: item.label,
-              description: `Follow OEM service guidelines to inspect, service, or test ${item.label}. Verify proper torque, cleanliness, and operation.`,
-              priority: idx < 2 ? "HIGH" : idx < 4 ? "MEDIUM" : "NORMAL",
-            }))
-          : [
-              { stepNumber: 1, title: "Safety and visual check", description: "Inspect the workspace, secure the vehicle and check for leaks or damage around the area.", priority: "HIGH" },
-              { stepNumber: 2, title: "Take apart and inspect", description: `Access and inspect the parts for ${selectedOrder.maintenanceType}.`, priority: "HIGH" },
-              { stepNumber: 3, title: "Replace parts or fluids", description: "Replace worn parts or fluids by the VMMS service manual.", priority: "HIGH" },
-              { stepNumber: 4, title: "Check torque and fasteners", description: "Torque every bolt, fitting and clamp to the OEM spec.", priority: "MEDIUM" },
-              { stepNumber: 5, title: "Test after service", description: "Run the engine or system and check for leaks or error codes.", priority: "MEDIUM" },
-              { stepNumber: 6, title: "Sign off and log", description: "Log the tasks done, the parts used and the new odometer reading.", priority: "LOW" },
-            ];
-
-    return (
-      <Card style={styles.card}>
-        <View style={styles.cardHead}>
-          <Sparkles size={18} color={ui.navy} strokeWidth={2} />
-          <Text style={[type.h2, styles.flex]}>AI recommendations</Text>
-          {aiAdvisoryLoading ? (
-            <ActivityIndicator size="small" color={ui.navy} accessibilityLabel="Getting recommendations" />
-          ) : (
-            <Pressable onPress={() => void loadAiAdvisory(selectedOrder)} style={styles.linkButton} accessibilityRole="button">
-              <Text style={styles.link}>Again</Text>
-            </Pressable>
-          )}
-        </View>
-        {aiAdvisoryLoading ? (
-          <Text style={styles.muted}>Reading the checklist for {selectedOrder.maintenanceType}…</Text>
-        ) : (
-          <>
-            {checklistSteps.map((step, index) => (
-              <View key={step.stepNumber} style={[styles.aiStep, index > 0 && styles.line]}>
-                <Text style={styles.aiNumber}>{step.stepNumber}</Text>
-                <View style={styles.flex}>
-                  <Text style={styles.rowTitle}>{step.title}</Text>
-                  <Text style={styles.rowBody}>{step.description}</Text>
-                  {step.priority === "HIGH" ? <Text style={styles.rowHint}>High priority</Text> : null}
-                </View>
-              </View>
-            ))}
-            {procedureCards.map((section, index) => (
-              <View key={`${index}-${section.title}`} style={styles.aiSection}>
-                <Text style={styles.label}>{section.title}</Text>
-                {section.items.map((bullet, bulletIndex) => (
-                  <Text key={bulletIndex} style={styles.rowBody}>
-                    • {bullet}
-                  </Text>
-                ))}
-              </View>
-            ))}
-          </>
-        )}
-      </Card>
-    );
-  };
-
   if (selectedOrder) {
     const canManuallyStart = ["Pending", "Due", "Overdue", "Rejected"].includes(selectedOrder.status) &&
       !selectedOrder.mechanicSubmitted;
@@ -1384,6 +1334,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
           selectedOrder.status !== "In Progress") &&
         selectedOrder.approvalStatus !== "Rejected"
       ));
+    const canRemovePhotos = isMechanicRole && selectedOrder.assignedMechanicId === user.id && !mechanicOrderLocked;
     const executionReadOnly = isChiefMechanicRole || mechanicOrderLocked;
     const canEditDetails = isMechanicRole && !selectedOrder.mechanicSubmitted && !mechanicOrderLocked;
     const recordedParts = getChangedExecutionItems(selectedOrder.executionItems).flatMap((item) => {
@@ -1442,19 +1393,26 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
               ? "Start work"
               : "Mark done and send"
         : getInspectionActionLabel(inspectionRemark);
+    const actionTone = isChiefMechanicRole
+      ? inspectionRemark === "For Repair" ? "danger" as const : "gold" as const
+      : "navy" as const;
     const runAction = () => {
       if (isMechanicRole) {
         if (startsWork) startSheet.current?.open();
         else handleCompleteOrder();
-      } else handleInspectionAction();
+      } else if (inspectionRemark === "For Repair") {
+        repairSheet.current?.open();
+      } else {
+        handleInspectionAction();
+      }
     };
     const materials = calculateWorkOrderPartsCost(selectedOrder);
     const laborNumber = Number(selectedOrder.laborCost);
-    const laborAmount = Number.isFinite(laborNumber) && laborNumber >= 0 ? laborNumber : 0;
+    const hasLaborCost = selectedOrder.laborCost != null && Number.isFinite(laborNumber) && laborNumber >= 0;
     const costRows = [
       { label: "Materials", value: materials as number | null },
-      { label: "Labor", value: (isChiefMechanicRole ? selectedOrder.laborCost : laborAmount) as number | null },
-      { label: "Total", value: Math.round((materials + (Number(selectedOrder.laborCost) || 0) + Number.EPSILON) * 100) / 100 },
+      { label: "Labor", value: hasLaborCost ? laborNumber : null },
+      { label: "Total", value: hasLaborCost ? Math.round((materials + laborNumber + Number.EPSILON) * 100) / 100 : null },
     ];
     const renderCosts = () => (
       <View style={styles.card} accessibilityLabel="Materials, labor and total cost">
@@ -1544,24 +1502,15 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
 
             {activeStep === "details" ? (
               <View style={styles.section}>
-                {renderAiAdvisoryCard()}
                 <Card style={styles.card}>
                   <Text style={styles.label}>Type of work</Text>
-                  <View style={styles.choices}>
-                    {([
-                      { value: "REPAIR" as const, label: "Repair" },
-                      { value: "PREVENTIVE" as const, label: "Preventive" },
-                    ]).map((option) => (
-                      <Choice
-                        key={option.value}
-                        label={option.label}
-                        on={selectedOrder.maintenanceClass === option.value}
-                        disabled={!canEditDetails}
-                        onPress={() => updateMaintenanceClass(selectedOrder.id, option.value)}
-                      />
-                    ))}
-                  </View>
-                  <Text style={[styles.label, styles.labelGap]}>Odometer at service (km)</Text>
+                  <Text style={styles.rowBody}>
+                    {selectedOrder.maintenanceClass === "REPAIR" ? "Repair" : "Preventive"}
+                    {selectedOrder.maintenanceClass === "REPAIR"
+                      ? " · Chief inspection failed"
+                      : " · Scheduled maintenance"}
+                  </Text>
+                  <Text style={[styles.label, styles.labelGap]}>Odometer at service (km) · Optional</Text>
                   <TextInput
                     style={[styles.input, !canEditDetails && styles.inputReadOnly]}
                     editable={canEditDetails}
@@ -1574,14 +1523,25 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                 </Card>
 
                 <Card style={styles.listCard}>
-                  {selectedOrder.scheduleDetails.map((detail, idx) => (
+                  {isMechanicRole ? (
+                    <View style={styles.infoRow} key="inspection-chief-mechanic">
+                      <Text style={styles.infoLabel}>Chief Mechanic for inspection</Text>
+                      <Text style={styles.infoValue}>
+                        {selectedOrder.chiefMechanic.trim() ||
+                          (selectedOrder.chiefMechanicId ? "Name unavailable" : "Not assigned")}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {selectedOrder.scheduleDetails
+                    .filter((detail) => detail.value.trim().toLowerCase() !== "n/a")
+                    .map((detail, idx) => (
                     <View key={idx} style={[styles.infoRow, idx > 0 && styles.line]}>
                       <Text style={styles.infoLabel}>{detail.label}</Text>
                       <Text style={styles.infoValue}>
                         {detail.label === "Priority" ? priorityText(selectedOrder.priority) : detail.value}
                       </Text>
                     </View>
-                  ))}
+                    ))}
                 </Card>
 
                 {selectedOrder.maintenanceRemarks.trim() ? (
@@ -1775,17 +1735,16 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                           ? entry.attachments.map((file) => (
                               <View key={file.id} style={styles.fileRow}>
                                 {file.storageName ? (
-                                  <Pressable onPress={() => void viewAttachment(selectedOrder.id, file)} style={styles.flex} accessibilityRole="button">
-                                    <Text style={styles.link} numberOfLines={1}>View {file.name}</Text>
-                                  </Pressable>
+                                  isImageAttachment(file) ? (
+                                    <PhotoPreview scheduleId={selectedOrder.id} attachment={file} onPress={() => void viewAttachment(selectedOrder.id, file, canRemovePhotos ? () => void removeAttachment(selectedOrder.id, item.id, file) : undefined)} />
+                                  ) : (
+                                    <Pressable onPress={() => void viewAttachment(selectedOrder.id, file, canRemovePhotos ? () => void removeAttachment(selectedOrder.id, item.id, file) : undefined)} style={styles.fileLink} accessibilityRole="button">
+                                      <Text style={styles.link} numberOfLines={1}>View {file.name}</Text>
+                                    </Pressable>
+                                  )
                                 ) : (
                                   <Text style={[styles.rowHint, styles.flex]}>Upload “{file.name}” again to view it.</Text>
                                 )}
-                                {isMechanicRole && selectedOrder.assignedMechanicId === user.id && file.storageName ? (
-                                  <Pressable onPress={() => void removeAttachment(selectedOrder.id, item.id, file.id)} style={styles.linkButton} accessibilityRole="button">
-                                    <Text style={styles.danger}>Delete</Text>
-                                  </Pressable>
-                                ) : null}
                               </View>
                             ))
                           : null}
@@ -1827,11 +1786,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                         <Text style={styles.rowTitle}>{item.label}</Text>
                         {item.instruction ? <Text style={styles.rowBody}>{item.instruction}</Text> : null}
                         {item.expectedResult ? <Text style={styles.rowBody}>Expected: {item.expectedResult}</Text> : null}
-                        {item.requiresNote || item.requiresPhoto ? (
-                          <Text style={styles.rowHint}>
-                            Needs a {[item.requiresNote ? "note" : null, item.requiresPhoto ? "photo" : null].filter(Boolean).join(" and a ")}
-                          </Text>
-                        ) : null}
+                        {item.requiresNote ? <Text style={styles.rowHint}>Needs a note</Text> : null}
                         <View style={styles.choices}>
                           {[
                             { key: "checked" as const, label: "Checked" },
@@ -1850,6 +1805,43 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                             />
                           ))}
                         </View>
+                        {item.requiresPhoto ? (
+                          <View style={styles.requiredPhoto}>
+                            <View style={styles.cardHead}>
+                              <Text style={styles.rowHint}>
+                                Photo required - {(selectedOrder.partDetails[item.id]?.attachments ?? []).length}/5 uploaded
+                              </Text>
+                              {!executionReadOnly ? (
+                                <Pressable
+                                  onPress={() => openAttachSheet(selectedOrder.id, item.id)}
+                                  style={styles.addPhoto}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={"Upload a photo for " + item.label}
+                                >
+                                  <Camera size={18} color={ui.navy} />
+                                  <Text style={styles.link}>
+                                    {(selectedOrder.partDetails[item.id]?.attachments ?? []).length > 0 ? "Add photo" : "Upload photo"}
+                                  </Text>
+                                </Pressable>
+                              ) : null}
+                            </View>
+                            {(selectedOrder.partDetails[item.id]?.attachments ?? []).map((attachment) => (
+                              <View key={attachment.id} style={styles.fileRow}>
+                                {attachment.storageName && isImageAttachment(attachment) ? (
+                                  <PhotoPreview
+                                    scheduleId={selectedOrder.id}
+                                    attachment={attachment}
+                                    onPress={() => void viewAttachment(selectedOrder.id, attachment, canRemovePhotos ? () => void removeAttachment(selectedOrder.id, item.id, attachment) : undefined)}
+                                  />
+                                ) : (
+                                  <Text style={[styles.rowHint, styles.flex]}>
+                                    {attachment.name || "Photo not available"}
+                                  </Text>
+                                )}
+                              </View>
+                            ))}
+                          </View>
+                        ) : null}
                         {executionReadOnly && item.status === "pending" ? <Text style={styles.rowHint}>Not marked yet</Text> : null}
                         {!executionReadOnly || item.note ? (
                           <TextInput
@@ -1890,20 +1882,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
 
             {activeStep === "parts" ? (
               <View style={styles.section}>
-                <Card style={styles.card}>
-                  <Text style={styles.label}>Labor cost (₱)</Text>
-                  <TextInput
-                    style={[styles.input, !canEditDetails && styles.inputReadOnly]}
-                    editable={canEditDetails}
-                    keyboardType="decimal-pad"
-                    placeholder="0.00"
-                    placeholderTextColor={ui.faint}
-                    value={selectedOrder.laborCost == null ? "" : String(selectedOrder.laborCost)}
-                    onChangeText={(text) => updateLaborCost(selectedOrder.id, text)}
-                  />
-                  <Text style={styles.rowHint}>The total adds the parts below and the labor when you send it.</Text>
-                </Card>
-
                 {selectedOrder.executionItems.filter((item) => item.status === "changed" || item.requiresPhoto).map((item) => {
                   const partEntry = selectedOrder.partDetails[item.id] ?? createDefaultPartDetailEntry();
                   const partsQuery = partEntry.partsUsed.trim().toLowerCase();
@@ -2002,19 +1980,18 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                         partEntry.attachments.map((attachment) => (
                           <View key={attachment.id} style={styles.fileRow}>
                             {attachment.storageName ? (
-                              <Pressable onPress={() => void viewAttachment(selectedOrder.id, attachment)} style={styles.flex} accessibilityRole="button">
-                                <Text style={styles.link} numberOfLines={1}>
-                                  {attachment.name} <Text style={styles.rowHint}>{attachment.sizeMb} MB</Text>
-                                </Text>
-                              </Pressable>
+                              isImageAttachment(attachment) ? (
+                                <PhotoPreview scheduleId={selectedOrder.id} attachment={attachment} onPress={() => void viewAttachment(selectedOrder.id, attachment, canRemovePhotos ? () => void removeAttachment(selectedOrder.id, item.id, attachment) : undefined)} />
+                              ) : (
+                                <Pressable onPress={() => void viewAttachment(selectedOrder.id, attachment, canRemovePhotos ? () => void removeAttachment(selectedOrder.id, item.id, attachment) : undefined)} style={styles.fileLink} accessibilityRole="button">
+                                  <Text style={styles.link} numberOfLines={1}>
+                                    {attachment.name} <Text style={styles.rowHint}>{attachment.sizeMb} MB</Text>
+                                  </Text>
+                                </Pressable>
+                              )
                             ) : (
                               <Text style={[styles.rowHint, styles.flex]}>Upload “{attachment.name}” again to view it.</Text>
                             )}
-                            {isMechanicRole && selectedOrder.assignedMechanicId === user.id && attachment.storageName && !mechanicOrderLocked ? (
-                              <Pressable onPress={() => void removeAttachment(selectedOrder.id, item.id, attachment.id)} style={styles.linkButton} accessibilityRole="button">
-                                <Text style={styles.danger}>Delete</Text>
-                              </Pressable>
-                            ) : null}
                           </View>
                         ))
                       )}
@@ -2033,7 +2010,59 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
             {activeStep === "inspection" && isChiefMechanicRole ? (
               <View style={styles.section}>
                 <Text style={[styles.rowHint, styles.listNote]}>Check the work {selectedOrder.mechanic} sent.</Text>
+                {canChiefReviewSelectedOrder ? (
+                  <Card style={styles.card}>
+                    <Text style={styles.label}>Labor cost (PHP)</Text>
+                    <TextInput
+                      style={styles.input}
+                      keyboardType="decimal-pad"
+                      placeholder="0.00"
+                      placeholderTextColor={ui.faint}
+                      value={selectedOrder.laborCost == null ? "" : String(selectedOrder.laborCost)}
+                      onChangeText={(text) => updateLaborCost(selectedOrder.id, text)}
+                      accessibilityLabel="Labor cost"
+                    />
+                    <Text style={styles.rowHint}>Enter the labor cost during inspection. It is required before completing this work order.</Text>
+                  </Card>
+                ) : null}
                 {canChiefReviewSelectedOrder ? renderCosts() : null}
+                {canChiefReviewSelectedOrder ? (
+                  <Card style={styles.card}>
+                    <Text style={type.h2}>Parts and photos</Text>
+                    {getChangedExecutionItems(selectedOrder.executionItems).length === 0 ? (
+                      <Text style={[styles.muted, styles.topGap]}>No parts or photos were recorded.</Text>
+                    ) : getChangedExecutionItems(selectedOrder.executionItems).map((item, index) => {
+                      const entry = selectedOrder.partDetails[item.id] ?? createDefaultPartDetailEntry();
+                      return (
+                        <View key={item.id} style={[styles.partBlock, index > 0 && styles.line]}>
+                          <Text style={styles.rowTitle}>{item.label}</Text>
+                          <Text style={styles.rowBody}>
+                            {entry.partsUsed || "Part name missing"} · {entry.quantity || "–"} × {formatPeso(Number.parseFloat(entry.materialCost || "0") || 0)}
+                          </Text>
+                          <Text style={styles.money}>{formatPeso(calculatePartLineTotal(entry.quantity, entry.materialCost))}</Text>
+                          {entry.attachments.map((attachment) => isImageAttachment(attachment) ? (
+                            <PhotoPreview
+                              key={attachment.id}
+                              scheduleId={selectedOrder.id}
+                              attachment={attachment}
+                              onPress={() => void viewAttachment(selectedOrder.id, attachment)}
+                            />
+                          ) : (
+                            <Pressable
+                              key={attachment.id}
+                              accessibilityRole="button"
+                              accessibilityLabel={"View attachment " + attachment.name}
+                              onPress={() => void viewAttachment(selectedOrder.id, attachment)}
+                              style={styles.fileRow}
+                            >
+                              <Text style={styles.link} numberOfLines={1}>{attachment.name}</Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      );
+                    })}
+                  </Card>
+                ) : null}
                 <Card style={styles.listCard}>
                   {selectedOrder.inspectionItems.map((item, index) => (
                     <View key={item.id} style={[styles.itemBlock, index > 0 && styles.line]}>
@@ -2099,7 +2128,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                     : "Can start once Operations sets a start date"}
                 </Text>
               ) : null}
-              <Button label={actionLabel} tone="navy" disabled={actionDisabled} onPress={runAction} />
+              <Button label={actionLabel} tone={actionTone} disabled={actionDisabled} onPress={runAction} />
             </View>
           ) : null}
         </KeyboardAvoidingView>
@@ -2136,6 +2165,23 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
           </View>
         </Sheet>
 
+        <Sheet ref={repairSheet} title="Send this work order for repair?">
+          <Text style={type.body}>
+            At least one inspection item failed. This marks the maintenance type as Repair and sends the referral for repair review.
+          </Text>
+          <View style={styles.sheetButtons}>
+            <Button label="Keep reviewing" tone="soft" style={styles.flex} onPress={() => repairSheet.current?.close()} />
+            <Button
+              label="Confirm repair referral"
+              tone="danger"
+              style={styles.flex}
+              onPress={() => {
+                repairSheet.current?.close();
+                void performWorkflowAction("REPAIR");
+              }}
+            />
+          </View>
+        </Sheet>
         <Sheet
           ref={checklistSheet}
           title={checklistNoItems ? "No checklist yet" : "Finish the checklist first"}
@@ -2177,33 +2223,17 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
           ))}
         </Sheet>
 
-        <Modal
-          visible={previewAttachmentUri !== null}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setPreviewAttachmentUri(null)}
-        >
-          <Pressable
-            style={styles.previewBackdrop}
-            onPress={() => setPreviewAttachmentUri(null)}
-            accessibilityRole="button"
-            accessibilityLabel="Close the photo"
-          >
-            {previewAttachmentUri ? (
-              <View style={styles.previewFrame} onStartShouldSetResponder={() => true}>
-                <Image
-                  source={{ uri: previewAttachmentUri }}
-                  style={styles.previewImage}
-                  resizeMode="contain"
-                  onError={() => {
-                    setPreviewAttachmentUri(null);
-                    showToast("Couldn't show the photo", { description: "Upload it again." });
-                  }}
-                />
-              </View>
-            ) : null}
-          </Pressable>
-        </Modal>
+        {preview ? (
+          <PartPhotoViewer
+            uri={preview.uri}
+            onClose={() => setPreview(null)}
+            onRemove={preview.onRemove}
+            onError={() => {
+              setPreview(null);
+              notify({ kind: "err", title: "Couldn't show the photo", sub: "Upload it again." });
+            }}
+          />
+        ) : null}
       </View>
     );
   }
@@ -2271,7 +2301,6 @@ const styles = StyleSheet.create({
   card: { backgroundColor: ui.card, borderRadius: radius.card, padding: 16 },
   listCard: { paddingVertical: 4 },
   cardHead: { flexDirection: "row", alignItems: "center", gap: 8 },
-  cardButton: { marginTop: 12 },
   topGap: { marginTop: 8 },
   muted: { fontSize: 14, color: ui.muted, marginTop: 4 },
   label: { fontSize: 13, fontWeight: "600", color: ui.mutedStrong, marginBottom: 6 },
@@ -2298,26 +2327,24 @@ const styles = StyleSheet.create({
   suggestion: { minHeight: TOUCH, justifyContent: "center", paddingHorizontal: 14, borderTopWidth: 1, borderTopColor: ui.hairline },
   suggestionEmpty: { padding: 12, marginTop: 0 },
   addPhoto: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: TOUCH, paddingHorizontal: 8 },
+  requiredPhoto: { marginTop: 8, gap: 6 },
   fileRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: TOUCH },
+  photoPreview: { width: 128, height: 88, borderRadius: radius.field, overflow: "hidden", backgroundColor: ui.soft, marginVertical: 4 },
+  photoPreviewImage: { width: "100%", height: "100%" },
+  photoPreviewFallback: { flex: 1, alignItems: "center", justifyContent: "center" },
   partBlock: { paddingVertical: 12, gap: 2 },
   costRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 10 },
   money: { fontFamily: "monospace", fontSize: 14, fontWeight: "500", color: ui.ink },
   moneyTotal: { fontWeight: "700", fontSize: 16 },
+  fileLink: { flex: 1, minHeight: TOUCH, justifyContent: "center" },
   link: { color: ui.navy, fontWeight: "700", fontSize: 14 },
   linkButton: { minHeight: TOUCH, justifyContent: "center", paddingHorizontal: 6 },
-  danger: { color: ui.lateFg, fontWeight: "700", fontSize: 14 },
   errorText: { fontSize: 14, color: ui.lateFg, fontWeight: "600", marginTop: 4 },
   okText: { fontSize: 14, color: ui.ok, fontWeight: "600", marginTop: 4 },
   extension: { gap: 4, marginTop: 8 },
   historyItem: { paddingVertical: 10 },
-  aiStep: { flexDirection: "row", gap: 12, paddingVertical: 12 },
-  aiNumber: { width: 24, fontFamily: "monospace", fontWeight: "700", color: ui.navy, fontSize: 15 },
-  aiSection: { marginTop: 14 },
   bar: { paddingHorizontal: 16, paddingTop: 10, backgroundColor: ui.card, borderTopWidth: 1, borderTopColor: ui.chip, gap: 8 },
   barNote: { fontSize: 14, color: ui.body },
   menuRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52 },
   sheetButtons: { flexDirection: "row", gap: 10 },
-  previewBackdrop: { flex: 1, backgroundColor: "rgba(15, 20, 69, 0.92)", alignItems: "center", justifyContent: "center", padding: 16 },
-  previewFrame: { width: "100%", height: "80%" },
-  previewImage: { width: "100%", height: "100%" },
 });

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCheck, CheckCircle2, ChevronDown, ChevronRight, Inbox as InboxIcon, Play, WifiOff } from "lucide-react-native";
-import { toast } from "sonner-native";
 import { LoadError } from "../components/LoadError";
 import { SystemTag } from "../components/SystemTag";
 import { maintenanceLook, repairLook, type EventLook } from "./inboxLook";
@@ -19,7 +18,7 @@ import {
   type VrmsInboxGroup,
   type VrmsNowTag,
 } from "../services/inboxRows";
-
+import { notify } from "../components/notify";
 
 const labels = {
   CREATED: "New assignment",
@@ -32,6 +31,9 @@ const labels = {
   REPORT: "Fleet report",
   GENERAL: "Notification",
 };
+
+// S5: sections folded on this run of the app; a fresh start opens them all again
+const foldedSections = new Set<string>();
 
 export function NotificationsScreen({ notifications, loading, error, onRefresh, onOpen, onLoadingChange, fuel, unreadCount = 0, hasMore = false, loadingMore = false, onLoadMore, onMarkAllRead, showVmms = true, offline = false, plates = {}, vrms }: {
   notifications: MaintenanceNotification[];
@@ -84,6 +86,17 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
       return next;
     });
   const sections = useMemo(() => sectionInbox(merged.rows, new Date(), stickyNew), [merged.rows, stickyNew]);
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set(foldedSections));
+  const toggleSection = (id: string) => {
+    const next = new Set(folded);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    foldedSections.clear();
+    next.forEach((key) => foldedSections.add(key));
+    setFolded(next);
+  };
+  // S8: the system tag only tells two systems apart; one system needs no tag
+  const bothSystems = showVmms && Boolean(vrms);
   const [openGroups, setOpenGroups] = useState<Record<string, VrmsGroupItem[] | true>>({});
   const toggleGroup = async (group: VrmsInboxGroup) => {
     if (openGroups[group.key]) {
@@ -100,16 +113,16 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
   // AC-32: both systems' read all, then "All marked as read" with Undo for the VRMS items
   const markAllRead = async () => {
     if (offline) {
-      toast("Marking as read needs a connection");
+      notify({ kind: "refused", title: "Marking as read needs a connection" });
       return;
     }
     try {
       const ids = vrms ? await vrms.inbox.markAllRead() : [];
       await onMarkAllRead?.();
       setStickyNew(new Set());
-      toast("All marked as read", ids.length && vrms ? { action: { label: "Undo", onClick: () => void vrms.inbox.undo(ids) } } : undefined);
+      notify({ kind: "ok", title: "All marked as read", ...(ids.length && vrms ? { action: { label: "Undo", onPress: () => void vrms.inbox.undo(ids) } } : undefined) });
     } catch {
-      toast("Couldn't mark all as read. Try again.");
+      notify({ kind: "err", title: "Couldn't mark all as read. Try again." });
     }
   };
 
@@ -175,7 +188,7 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
               <Text style={styles.when}>{time(item.createdAt, inNew)}</Text>
             </View>
             <Text numberOfLines={2} style={[styles.line, unread && styles.lineUnread]}>{item.message}</Text>
-            <SystemTag system="VMMS" />
+            {bothSystems ? <SystemTag system="VMMS" /> : null}
           </View>
         </Pressable>
       );
@@ -193,7 +206,7 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
         <Pressable
           style={({ pressed }) => [styles.item, pressed && styles.pressed]}
           accessibilityRole="button"
-          accessibilityLabel={`${unread ? "Unread" : "Read"}. Repairs. ${group.ticket?.plate ?? ""} ${name}. ${latest.message}`}
+          accessibilityLabel={`${unread ? "Unread" : "Read"}. ${bothSystems ? "Repairs. " : ""}${group.ticket?.plate ?? ""} ${name}. ${latest.message}`}
           onPress={() => {
             leaveNew(row.key);
             vrms?.onOpen(group);
@@ -206,9 +219,9 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
               <Text numberOfLines={1} style={[styles.event, unread && styles.eventUnread]}>{name}</Text>
               <Text style={styles.when}>{time(latest.createdAt, inNew)}</Text>
             </View>
-            <Text numberOfLines={open ? undefined : 2} style={[styles.line, unread && styles.lineUnread]}>{latest.message}</Text>
+            <Text numberOfLines={2} style={[styles.line, unread && styles.lineUnread]}>{latest.message}</Text>
             {tag ? <NowTag text={tag} /> : null}
-            <SystemTag system="VRMS" />
+            {bothSystems ? <SystemTag system="VRMS" /> : null}
           </View>
         </Pressable>
         {earlier > 0 ? (
@@ -219,7 +232,8 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
             style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}
             onPress={() => void toggleGroup(group)}
           >
-            <Text style={styles.toggleText}>{open ? "Hide" : `Show ${earlierText}`}</Text>
+            {/* S7: one label in one place; only the chevron turns, so nothing moves */}
+            <Text style={styles.toggleText}>{earlierText}</Text>
             <View style={open ? styles.flipped : undefined}>
               <ChevronDown size={16} color={ui.navy} strokeWidth={2.2} />
             </View>
@@ -250,7 +264,7 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
                       {new Date(entry.createdAt).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                     </Text>
                   </View>
-                  <Text numberOfLines={2} style={styles.line}>{entry.message}</Text>
+                  <Text style={styles.line}>{entry.message}</Text>
                 </View>
               </Pressable>
             ))}
@@ -309,23 +323,41 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
           body={!vrms ? "Updates on your maintenance show up here." : showVmms ? "Updates on your repairs and maintenance show up here." : "Updates on your repairs show up here."}
         />
       ) : null}
-      {sections.map((section) => (
-        <View key={section.kind === "new" ? "new" : section.title}>
-          <View style={styles.sectionHead}>
-            <Text accessibilityRole="header" style={styles.sectionLabel}>{section.title}</Text>
-            {section.kind === "new" ? <Text style={styles.sectionCount}>{section.rows.length}</Text> : null}
-            {section.kind === "new" && unreadCount > 0 ? markAll : null}
-          </View>
-          <View style={styles.list}>
-            {section.rows.map((row, index) => (
-              <View key={row.key}>
-                {index > 0 ? <View style={styles.divider} /> : null}
-                {renderRow(row, section.kind === "new")}
+      {sections.map((section) => {
+        const id = section.kind === "new" ? "new" : section.title;
+        const shut = folded.has(id);
+        return (
+          <View key={id}>
+            <View style={styles.sectionHead}>
+              {/* S5: the head folds its section; the count stays so a folded one still says what it holds */}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: !shut }}
+                accessibilityLabel={`${section.title}, ${section.rows.length} ${section.rows.length === 1 ? "update" : "updates"}. ${shut ? "Show" : "Hide"}`}
+                onPress={() => toggleSection(id)}
+                style={({ pressed }) => [styles.sectionToggle, pressed && styles.headPressed]}
+              >
+                <Text accessibilityRole="header" style={styles.sectionLabel}>{section.title}</Text>
+                {section.kind === "new" || shut ? <Text style={styles.sectionCount}>{section.rows.length}</Text> : null}
+                <View style={shut ? styles.pointRight : undefined}>
+                  <ChevronDown size={16} color={ui.mutedStrong} strokeWidth={2.2} />
+                </View>
+              </Pressable>
+              {section.kind === "new" && unreadCount > 0 ? markAll : null}
+            </View>
+            {shut ? null : (
+              <View style={styles.list}>
+                {section.rows.map((row, index) => (
+                  <View key={row.key}>
+                    {index > 0 ? <View style={styles.divider} /> : null}
+                    {renderRow(row, section.kind === "new")}
+                  </View>
+                ))}
               </View>
-            ))}
+            )}
           </View>
-        </View>
-      ))}
+        );
+      })}
       {/* One fixed height: a load that fails must not resize the list and start another */}
       {merged.hasMore && onLoadMore ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Load older notifications" onPress={() => void onLoadMore()} disabled={loadingMore} style={styles.older}>
@@ -365,10 +397,13 @@ function NowTag({ text }: { text: string }) {
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   container: { paddingBottom: 24, flexGrow: 1 },
-  sectionHead: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingLeft: 20, paddingRight: 12, marginTop: 6 },
+  sectionHead: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingLeft: 12, paddingRight: 12, marginTop: 6 },
+  sectionToggle: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingHorizontal: 8, borderRadius: radius.pill },
+  headPressed: { backgroundColor: ui.softPress },
+  pointRight: { transform: [{ rotate: "-90deg" }] },
   sectionLabel: { fontSize: 15, fontWeight: "600", color: ui.ink },
   sectionCount: { fontSize: 13, color: ui.mutedStrong },
-  markAll: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36, paddingHorizontal: 8 },
+  markAll: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 8 },
   markAllText: { fontSize: 14, fontWeight: "600", color: ui.navy },
   dimmed: { opacity: 0.4 },
   list: { marginHorizontal: 16, backgroundColor: ui.card, borderRadius: radius.card, overflow: "hidden" },
@@ -387,7 +422,7 @@ const styles = StyleSheet.create({
   nowTagText: { fontSize: 12, fontWeight: "600" },
   flipped: { transform: [{ rotate: "180deg" }] },
   earlierEvent: { flex: 1, fontSize: 14, fontWeight: "500", color: ui.inkSoft },
-  toggle: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 40, paddingLeft: 68, paddingRight: 16, marginTop: -6 },
+  toggle: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, minHeight: 44, paddingLeft: 68, paddingRight: 16, marginTop: -8 },
   toggleText: { fontSize: 14, fontWeight: "600", color: ui.navy },
   timeline: { paddingBottom: 8 },
   step: { flexDirection: "row", gap: 12, paddingLeft: 32, paddingRight: 16 },

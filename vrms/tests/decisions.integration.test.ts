@@ -1,4 +1,4 @@
-import { approvedText, closeFieldOf, decisionFailure, declinedText, pickOptional, replacementChoices, workloadText, type RosterRow } from '../logic/decisions';
+import { approvedText, closeFieldOf, decisionFailure, declinedText, pickOptional, replacementChoices, withoutDecided, workloadText, type RosterRow } from '../logic/decisions';
 import { decidedTransfer, onTransferDecided, onVrmsDataCleared, transferDecided, vrmsDataCleared } from '../events';
 import { nextPermissions } from '../logic/permissions';
 import type { TicketDetail } from '../types';
@@ -101,5 +101,18 @@ describe('vrmsDataCleared (sign out, or someone else signs in)', () => {
     stop();
     expect(decidedTransfer('r9')).toBeNull();
     expect(heard).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('build 5, R8: a decided transfer leaves the queue', () => {
+  const item = (id: string) => ({ id }) as never;
+  it('drops the decided request and counts one fewer waiting', () => {
+    const queue = { items: [item('r1'), item('r2')], waitingCount: 2 };
+    expect(withoutDecided(queue, (id) => id === 'r1')).toEqual({ items: [item('r2')], waitingCount: 1 });
+  });
+  it('keeps the same object when nothing was decided, and never counts below zero', () => {
+    const queue = { items: [item('r1')], waitingCount: 0 };
+    expect(withoutDecided(queue, () => false)).toBe(queue);
+    expect(withoutDecided(queue, () => true).waitingCount).toBe(0);
   });
 });

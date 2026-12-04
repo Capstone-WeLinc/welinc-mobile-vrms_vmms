@@ -14,7 +14,6 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
-import { toast } from "sonner-native";
 import { NavigationContainer, StackActions, createNavigationContainerRef } from "@react-navigation/native";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 
@@ -31,10 +30,13 @@ import { FuelApprovalsScreen } from "./screens/FuelApprovalsScreen";
 import { NotificationsScreen } from "./screens/NotificationsScreen";
 import { useFuelApprovals } from "./services/useFuelApprovals";
 import { clearUserData, prepareForUser } from "./services/userData";
+import { applyDarkNavigationButtons, keepDarkNavigationButtons } from "./services/systemBars";
+import { setMonitoringUser } from "./services/monitoring";
 import { useNotifications } from "./services/useNotifications";
 import { useWorkOrderPlates } from "./services/useWorkOrderPlates";
 import { WorkOrderScreen } from "./screens/WorkOrderScreen";
 import { WorkOrderDepsProvider } from "./screens/workOrderDeps";
+import { canOpenFromNotification, notOpenableMessage } from "./screens/workOrderAccess";
 import {
   API_BASE_URL,
   AuthService,
@@ -42,6 +44,7 @@ import {
 } from "./services/AuthService";
 import type { MaintenanceNotification } from "./services/NotificationService";
 import { SyncService } from "./services/SyncService";
+import { subscribeSessionEnded } from "./services/mobileAuthRefresh";
 import { SignOutSheet } from "./components/SignOutSheet";
 import type { SheetHandle } from "./vrms/ui/Sheet";
 import { setVrmsAuthHandlers, vrmsApi } from "./vrms/api/client";
@@ -83,6 +86,7 @@ import { ShellToaster } from "./navigation/ShellToaster";
 import { useNetOffline } from "./services/useNetOffline";
 import { buildInboxRows, type VrmsInboxGroup } from "./services/inboxRows";
 import { RepairNotificationsScreen } from "./screens/RepairNotificationsScreen";
+import { notify, dismissNotify } from "./components/notify";
 
 // VRMS spec 0035, AC-21: pushes that arrive while the app is open still show
 configurePushPresentation();
@@ -167,6 +171,9 @@ export default function App() {
   // Child 0002, tasks 8 and 9: the VRMS inbox grouped by ticket, and Repairs notification settings
   const vrmsGrouped = useVrmsInboxGrouped(user?.id, holdsVrms);
   const vrmsPreferences = useVrmsPreferences(Boolean(user) && holdsVrms);
+  // Dark system navigation buttons on every light screen (the theme value alone leaves them white)
+  useEffect(() => keepDarkNavigationButtons(), []);
+  useEffect(() => applyDarkNavigationButtons(), [startupStatus, user]);
   const signOutSheet = useRef<SheetHandle>(null);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [isPageRefreshing, setIsPageRefreshing] = useState(false);
@@ -223,6 +230,8 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => setMonitoringUser(user), [user]);
+
   /**
    * VRMS spec 0035 child 0001, AC-11: a sign out the person chose deletes the VRMS queue (they
    * were warned); one forced by the session ending keeps it for when they sign in again.
@@ -238,6 +247,8 @@ export default function App() {
       await clearUserData();
       if (!forced) await clearOutbox().catch(() => undefined);
     } finally {
+      // S4: nothing from the person who left stays on screen (a toast about their work order)
+      dismissNotify();
       setUser(null);
       setAudienceState(null);
       setReloadKeys(NO_RELOADS);
@@ -245,6 +256,9 @@ export default function App() {
       setIsSearchOpen(false);
     }
   };
+
+  // Build 5 (B1): a Maintenance refresh the sign in service refused ends the session here too
+  useEffect(() => subscribeSessionEnded(() => void logout(true)));
 
   useEffect(() => {
     setVrmsAuthHandlers({
@@ -267,7 +281,7 @@ export default function App() {
       if (!active) return;
       setAudienceState(state);
       if (lost && state.audiences.length === 0) {
-        toast("Signed out", { description: "Your account no longer uses this app." });
+        notify({ kind: "info", title: "Signed out", sub: "Your account no longer uses this app." });
         void logout(true);
       }
     });
@@ -329,7 +343,7 @@ export default function App() {
       }
       setUser(refreshedUser);
     } catch (error) {
-      toast("Couldn't refresh your profile", { description: error instanceof Error ? error.message : undefined });
+      notify({ kind: "err", title: "Couldn't refresh your profile", sub: error instanceof Error ? error.message : undefined });
     } finally {
       setProfileRefreshing(false);
       setProfilePullRefreshing(false);
@@ -412,13 +426,27 @@ export default function App() {
     navigationRef.navigate(tab, { screen: "WorkOrder", params: { workOrderId: scheduleId, from }, initial: false });
   };
 
+  // S9: a notification may name a work order this person can't open (VMMS escalates an overdue
+  // one to every chief mechanic), so it opens only when saved here for them; otherwise it says why
+  const openNotificationWorkOrder = async (scheduleId: string, tab: "work-orders" | "notifications") => {
+    if (!user) return;
+    const role = user.roles.some((item) => item.system === "VMMS" && item.role === "CHIEF_MECHANIC") ? "chiefMechanic" : "mechanic";
+    const opens = await canOpenFromNotification(scheduleId, role, user.id, () => syncService.sync()).catch(() => false);
+    if (opens) {
+      openWorkOrder(scheduleId, tab);
+      return;
+    }
+    const { title, description } = notOpenableMessage(role);
+    notify({ kind: "refused", title, sub: description });
+  };
+
   const openNotification = (notification: MaintenanceNotification) => {
     void inbox.markRead(notification);
     const scheduleId =
       notification.actionTarget?.type === "MAINTENANCE_SCHEDULE"
         ? notification.actionTarget.id
         : notification.scheduleId;
-    if (scheduleId) openWorkOrder(scheduleId, "notifications");
+    if (scheduleId) void openNotificationWorkOrder(scheduleId, "notifications");
   };
 
   const openDashboardWorkOrders = (filter: DashboardWorkOrderFilter) => {
@@ -494,7 +522,7 @@ export default function App() {
             onOpenWorkOrder={(id) => openWorkOrder(id)}
             onOpenNotification={(notification) => {
               void inbox.markRead(notification);
-              if (notification.scheduleId) openWorkOrder(notification.scheduleId);
+              if (notification.scheduleId) void openNotificationWorkOrder(notification.scheduleId, "work-orders");
               else navigateTo("notifications");
             }}
             onClose={closeSearch}

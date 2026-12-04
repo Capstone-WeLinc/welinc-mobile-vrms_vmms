@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { Bell, BellOff, ChevronLeft, ChevronRight, CloudOff, Ellipsis, Mail, RotateCcw, Smartphone, TriangleAlert } from "lucide-react-native";
-import { toast } from "sonner-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { bellDisabled, bellNote, EMAIL_UNAVAILABLE_TEXT, groupPreferences } from "../vrms/logic/push";
@@ -22,6 +21,7 @@ import { useNetOffline } from "../services/useNetOffline";
 import { Button, IconButton, SkeletonRows } from "../vrms/ui/primitives";
 import { Sheet, type SheetHandle } from "../vrms/ui/Sheet";
 import { radius, ui } from "../vrms/ui/tokens";
+import { notify } from "../components/notify";
 
 // VRMS spec 0035 child 0002, AC-33 and AC-34 (N2b): Repair notifications. The types by the
 // server's groups with three marks each; a tap opens the type's sheet with its push preview,
@@ -44,18 +44,16 @@ export function RepairNotificationsScreen({ source, onBack }: Props) {
   const apply = useCallback(
     (changes: PreferenceReset[], done?: { title: string; undo: PreferenceReset[] }) => {
       if (offline) {
-        toast("Changes need a connection");
+        notify({ kind: "refused", title: "Changes need a connection" });
         return;
       }
       save(changes)
         .then(() => {
-          if (done) toast(done.title, { action: { label: "Undo", onClick: () => void save(done.undo).catch(() => undefined) } });
+          if (done) notify({ kind: "ok", title: done.title, action: { label: "Undo", onPress: () => void save(done.undo).catch(() => undefined) } });
         })
         .catch(() => {
           hapticWarning();
-          toast("Couldn't save. Try again.", {
-            action: { label: "Retry", onClick: () => retry.current(changes, done) },
-          });
+          notify({ kind: "err", title: "Couldn't save. Try again.", action: { label: "Retry", onPress: () => retry.current(changes, done) } });
         });
     },
     [save, offline],
@@ -348,7 +346,7 @@ const styles = StyleSheet.create({
   banner: { flexDirection: "row", gap: 12, backgroundColor: "#fff8e1", borderWidth: 1, borderColor: ui.backRing, borderRadius: 16, padding: 14, marginTop: 12 },
   bannerTitle: { color: ui.soonFg, fontSize: 15, fontWeight: "700" },
   bannerText: { color: ui.soonFg, fontSize: 14, marginTop: 2 },
-  bannerButton: { alignSelf: "flex-start", minHeight: 40, justifyContent: "center", paddingHorizontal: 14, marginTop: 10, borderRadius: 12, borderWidth: 1, borderColor: "#e0c46a", backgroundColor: ui.card },
+  bannerButton: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center", paddingHorizontal: 14, marginTop: 10, borderRadius: 12, borderWidth: 1, borderColor: "#e0c46a", backgroundColor: ui.card },
   bannerButtonText: { fontSize: 14, fontWeight: "600", color: ui.soonFg },
   groupLabel: { fontSize: 15, fontWeight: "600", color: ui.ink, paddingHorizontal: 4, paddingTop: 18, paddingBottom: 8 },
   card: { backgroundColor: ui.card, borderRadius: radius.card, overflow: "hidden" },
@@ -379,7 +377,7 @@ const styles = StyleSheet.create({
   navBtn: { width: 44, height: 44, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: ui.soft },
   changed: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: ui.softPress, borderRadius: 12, paddingVertical: 6, paddingHorizontal: 12 },
   changedText: { flex: 1, fontSize: 14, color: ui.body },
-  defaultBtn: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36 },
+  defaultBtn: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44 },
   defaultText: { fontSize: 14, fontWeight: "600", color: ui.navy },
   muted: { color: ui.muted, paddingHorizontal: 4, marginTop: 8 },
   failed: { alignItems: "center", gap: 12, paddingHorizontal: 32, paddingTop: 56 },

@@ -35,6 +35,37 @@ export class SystemAccessLostError extends Error {
   }
 }
 
+/** The refresh POST gives up after this, so one stalled connection never holds every request. */
+export const REFRESH_TIMEOUT_MS = 15_000;
+const NO_REFRESH_TOKEN = 'Your session has expired. Please sign in again.';
+
+/** What a failed refresh means: this system only, the whole session, or a passing failure. */
+export type RefreshFailure = 'lostAccess' | 'signOut' | 'transient';
+
+/**
+ * Only the sign in service saying no ends the session (no refresh token, 400 invalid_grant, 401).
+ * A timeout, a dead spot, a 5xx or an odd answer keeps every token for the next try.
+ */
+export function refreshFailureOf(error: unknown): RefreshFailure {
+  if (error instanceof SystemAccessLostError) return 'lostAccess';
+  if (!isAxiosError(error)) {
+    return error instanceof Error && error.message === NO_REFRESH_TOKEN ? 'signOut' : 'transient';
+  }
+  const status = error.response?.status;
+  const data = error.response?.data as { error?: unknown } | undefined;
+  if (status === 401 || (status === 400 && data?.error === 'invalid_grant')) return 'signOut';
+  return 'transient';
+}
+
+// The app listens so an ended session signs out at once, instead of staying on screen with no tokens
+const sessionEndedListeners = new Set<() => void>();
+export function subscribeSessionEnded(listener: () => void): () => void {
+  sessionEndedListeners.add(listener);
+  return () => {
+    sessionEndedListeners.delete(listener);
+  };
+}
+
 type RefreshableRequest = InternalAxiosRequestConfig & { _vmmsRefreshRetried?: boolean };
 type TokenAnswer = {
   access_token: string;
@@ -65,7 +96,7 @@ export function refreshAccessToken(apiBaseUrl: string): Promise<string> {
 
 async function runRefresh(apiBaseUrl: string, audience: MobileAudience): Promise<string> {
   const refreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
-  if (!refreshToken) throw new Error('Your session has expired. Please sign in again.');
+  if (!refreshToken) throw new Error(NO_REFRESH_TOKEN);
   const form = new URLSearchParams({
     grant_type: 'refresh_token',
     refresh_token: refreshToken,
@@ -77,7 +108,7 @@ async function runRefresh(apiBaseUrl: string, audience: MobileAudience): Promise
     response = await axios.post<TokenAnswer>(
       `${apiBaseUrl.replace(/\/$/, '')}/auth/token`,
       form.toString(),
-      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },
+      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: REFRESH_TIMEOUT_MS },
     );
   } catch (error) {
     const code = lostAccessCode(error);
@@ -173,9 +204,11 @@ export function installMobileAuthRefresh(api: AxiosInstance, apiBaseUrl: string)
         }
         return await api.request(config);
       } catch (refreshError) {
-        // AC-4: a lost VMMS role hides VMMS's tabs but keeps the session (and the VRMS tab)
-        if (!(refreshError instanceof SystemAccessLostError)) {
+        // AC-4: a lost VMMS role hides VMMS's tabs but keeps the session (and the VRMS tab).
+        // Build 5 (B1): only an answer that ends the session clears it; a passing failure keeps the tokens.
+        if (refreshFailureOf(refreshError) === 'signOut') {
           await clearStoredSession().catch(() => undefined);
+          for (const listener of sessionEndedListeners) listener();
         }
         return Promise.reject(refreshError);
       }

@@ -14,8 +14,10 @@ import type {
 } from "../database/tables";
 import type { MobileRepairReferral } from "./AuthService";
 import { ChecklistRepository } from "../repositories/ChecklistRepository";
+import { sendPhotoRemovals } from "./photoRemovals";
 import { MaintenanceRepository } from "../repositories/MaintenanceRepository";
 import { VehicleRepository } from "../repositories/VehicleRepository";
+import { withWriteTransaction } from "../database/writeTransaction";
 
 type AccessTokenProvider = () => Promise<string | null> | string | null;
 
@@ -67,6 +69,8 @@ interface ServerMaintenanceSchedule {
   startDate?: string | null;
   assignedMechanic?: string | null;
   assignedDriver?: string | null;
+  chiefMechanic?: string | null;
+  chiefMechanicName?: string | null;
   accountType?: string | null;
   checklistTemplateId?: string | null;
   odometerReading?: number | null;
@@ -170,6 +174,33 @@ export class SyncService {
     return this.syncInFlight;
   }
 
+  /**
+   * B10: only the work orders, for a list kept open. Vehicles and checklists stay as saved; a work
+   * order that needs one this phone has never seen runs the full sync. Nothing happens offline.
+   */
+  async syncWorkOrders(): Promise<void> {
+    if (this.syncInFlight) {
+      await this.syncInFlight;
+      return;
+    }
+    const network = await NetInfo.fetch();
+    if (network.isConnected !== true || network.isInternetReachable === false) return;
+    const response = await this.api.get<ServerMaintenanceSchedule[]>("/maintenance-schedules");
+    const schedules = unwrapArray<ServerMaintenanceSchedule>(response.data, "maintenanceSchedules")
+      .map((schedule) => mapMaintenanceSchedule(schedule, new Date().toISOString()));
+    const db = await initializeDatabase();
+    const [vehicles, templates] = await Promise.all([
+      db.getAllAsync<{ id: string }>("SELECT id FROM vehicles"),
+      db.getAllAsync<{ id: string }>("SELECT id FROM checklist_templates"),
+    ]);
+    const known = new Set([...vehicles, ...templates].map((row) => row.id));
+    if (schedules.some((item) => !known.has(item.vehicleId) || (item.checklistTemplateId && !known.has(item.checklistTemplateId)))) {
+      await this.sync();
+      return;
+    }
+    await withWriteTransaction((transaction) => new MaintenanceRepository(transaction).reconcileSnapshot(schedules));
+  }
+
   /** Refresh server snapshots without discarding queued work-order progress. */
   async forceRefreshFromBackend(): Promise<SyncResult> {
     return this.sync();
@@ -230,6 +261,8 @@ export class SyncService {
       // Push offline progress first so the schedule snapshot below includes any
       // changes the backend accepted during this synchronization.
       await this.syncPendingWorkOrderProgress(maintenanceRepository);
+      // B5: part photos removed on this phone, once their Undo time has passed
+      await sendPhotoRemovals(db, (orderId, photo) => this.api.delete(`/maintenance-schedules/${orderId}/attachments/${photo}`));
 
       const [vehicleResponse, scheduleResponse, checklistResponse] =
         await Promise.all([
@@ -251,7 +284,7 @@ export class SyncService {
         synchronizedAt,
       );
 
-      await db.withExclusiveTransactionAsync(async (transaction) => {
+      await withWriteTransaction(async (transaction) => {
         await new VehicleRepository(transaction).reconcileSnapshot(vehicles);
         await new MaintenanceRepository(transaction).reconcileSnapshot(schedules);
         await new ChecklistRepository(transaction).reconcileSnapshot(
@@ -339,8 +372,7 @@ export class SyncService {
         );
       } catch (error) {
         console.warn(
-          `[Sync] Work order ${schedule.id} progress remains queued for retry`,
-          error,
+          `[Sync] Work order ${schedule.id} progress remains queued for retry: ${getWorkOrderProgressSyncError(error)}`,
         );
       }
     }
@@ -434,6 +466,20 @@ function mapMaintenanceSchedule(
   const scheduleRecord = record as unknown as Record<string, unknown>;
   const rawPriority = extractStringValue(scheduleRecord, ["priority"]);
   const repairReferral = getValue(scheduleRecord, ["repairReferral"]);
+  const chiefMechanic = extractStringValue(scheduleRecord, [
+    "chiefMechanic",
+    "chiefMechanicName",
+    "chief_mechanic",
+    "chief_mechanic_name",
+  ]);
+  const rawWorkOrderProgress = serializeOptionalText(
+    findFirstValue(scheduleRecord, [
+      "workOrderProgress",
+      "work_order_progress",
+      "WorkOrderProgress",
+      "workorderprogress",
+    ]),
+  );
 
   return {
     id: requireText(getValue(scheduleRecord, ["id"]), "maintenanceSchedule.id"),
@@ -578,15 +624,10 @@ function mapMaintenanceSchedule(
           "previous_schedule",
         ]),
       ) ?? null,
-    workOrderProgress:
-      serializeOptionalText(
-        findFirstValue(scheduleRecord, [
-          "workOrderProgress",
-          "work_order_progress",
-          "WorkOrderProgress",
-          "workorderprogress",
-        ]),
-      ) ?? null,
+    workOrderProgress: withAssignedChiefMechanicName(
+      rawWorkOrderProgress,
+      chiefMechanic,
+    ),
     ...(repairReferral === undefined
       ? {}
       : { repairReferral: serializeOptionalText(repairReferral) }),
@@ -608,6 +649,27 @@ function mapMaintenanceSchedule(
       fallbackTimestamp,
     ),
   };
+}
+
+function withAssignedChiefMechanicName(
+  progressJson: string | null,
+  chiefMechanic: string | null,
+): string | null {
+  if (!chiefMechanic) return progressJson;
+  let progress: Record<string, unknown> = {};
+  if (progressJson) {
+    try {
+      const parsed: unknown = JSON.parse(progressJson);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return progressJson;
+      }
+      progress = parsed as Record<string, unknown>;
+    } catch {
+      return progressJson;
+    }
+  }
+  if (progress.chiefMechanic === chiefMechanic) return progressJson;
+  return JSON.stringify({ ...progress, chiefMechanic });
 }
 
 function mapChecklists(
@@ -1003,6 +1065,25 @@ function getSyncErrorMessage(error: unknown): string {
     if (error.response)
       return `API request failed with status ${error.response.status}`;
     if (error.code === "ECONNABORTED") return "API request timed out";
+    return error.message || "Network request failed";
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+function getWorkOrderProgressSyncError(error: unknown): string {
+  if (isAxiosError(error)) {
+    const responseData: unknown = error.response?.data;
+    const serverMessage =
+      responseData && typeof responseData === "object" && !Array.isArray(responseData)
+        ? (responseData as Record<string, unknown>).message
+        : undefined;
+    const detail = Array.isArray(serverMessage)
+      ? serverMessage.filter((value): value is string => typeof value === "string").join("; ")
+      : typeof serverMessage === "string"
+        ? serverMessage
+        : null;
+    if (detail) return `${error.response?.status ?? "HTTP error"}: ${detail}`;
+    if (error.response) return `API request failed with status ${error.response.status}`;
     return error.message || "Network request failed";
   }
   return error instanceof Error ? error.message : String(error);

@@ -5,12 +5,14 @@ import { BackHandler, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput
 import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { issueText } from '../logic/issueText';
 import { AddPhotoSheet } from '../components/ticket/OtherTabs';
 import { FixedBox, PhotoTile } from '../components/ticket/pieces';
 import { useSendDraft } from '../hooks/useSendDraft';
 import { useTicket } from '../hooks/useTicket';
+import { MultiShotCamera } from '../camera/MultiShotCamera';
 import { pendingPhotos, useTicketPhotos } from '../hooks/useTicketPhotos';
-import { fixedFromSteps, hoursQuick, parseHours, sendBody, sendIssueError, startSendForm, stepHours, typicalHoursOf, type SendIssueForm } from '../logic/forms';
+import { fixedFromSteps, hoursQuick, parseHours, sendBody, sendIssueError, sameSendForm, startSendForm, stepHours, typicalHoursOf, type SendIssueForm } from '../logic/forms';
 import { phoneMoves } from '../logic/moves';
 import { hoursText, stepProgress } from '../logic/myTickets';
 import { photoGroupFor } from '../logic/photos';
@@ -19,7 +21,7 @@ import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
 import { effectiveBlock } from '../sync/overlay';
 import type { TicketDetail, TicketIssue } from '../types';
-import { haptic, showToast } from '../ui/feedback';
+import { haptic, showQueued, showToast } from '../ui/feedback';
 import { Button, Card, ErrorLine, SkeletonRows } from '../ui/primitives';
 import { closeTopSheet, type SheetHandle } from '../ui/Sheet';
 import { TOUCH, type, ui } from '../ui/tokens';
@@ -34,7 +36,7 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
   const { ticketId } = route.params;
   const state = useTicket(userId, ticketId, !offline);
   const ticket = state.ticket as TicketDetail | null;
-  const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline);
+  const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline, state.waiting);
   const draft = useSendDraft(ticketId);
   const [page, setPage] = useState(0);
   /** Edit on the last page: the issue's button goes back there. */
@@ -69,7 +71,7 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
     () =>
       navigation.addListener('beforeRemove', () => {
         if (sent.current || !typed.current) return;
-        showToast('Draft kept on this phone', { action: { label: 'Discard', onPress: () => void clear() } });
+        showToast('Draft kept on this phone', { kind: 'info', action: { label: 'Discard', onPress: () => void clear() } });
       }),
     [clear, navigation],
   );
@@ -119,7 +121,8 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
     // A queued send can still be refused later: the draft stays until the server has it
     if (!result.waiting) await clear();
     haptic.success();
-    showToast(result.waiting ? 'Saved. It sends when you’re back.' : 'Sent for verification. The chief gets a push.');
+    if (result.waiting) showQueued();
+    else showToast('Sent to the chief', { description: 'The chief gets a push' });
     navigation.goBack();
   };
 
@@ -140,8 +143,8 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
           form={forms[issue.id]!}
           error={tried[issue.id] ? errorOf(issue) : null}
           onChange={(form) => {
-            typed.current = true;
-            draft.setForm(issue.id, form);
+            // A form back at its start values is no draft (R15): it is dropped, not saved
+            typed.current = draft.setForm(issue.id, form, sameSendForm(form, startSendForm(issue)));
           }}
         />
       ) : (
@@ -219,6 +222,7 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
           </>
         )}
       </KeyboardStickyView>
+      <MultiShotCamera {...photos.capture} />
       <AddPhotoSheet
         sheetRef={addSheet}
         group={photoGroupFor(ticket.workStartedAt)}
@@ -239,7 +243,7 @@ function IssuePage({ plate, issue, form, error, onChange }: { plate: string; iss
     <KeyboardAwareScrollView contentContainerStyle={styles.issue} keyboardShouldPersistTaps="handled" bottomOffset={96}>
       <Text style={styles.eyebrow}>What fixed it · {plate}</Text>
       <Text style={styles.title} accessibilityRole="header">
-        {issue.description}
+        {issueText(issue.description)}
       </Text>
       {progress.total > 0 ? (
         <Text style={type.cap}>{progress.ticked === progress.total ? `All ${progress.total} steps done` : `${progress.ticked} of ${progress.total} steps ticked`}</Text>
@@ -275,7 +279,7 @@ function IssuePage({ plate, issue, form, error, onChange }: { plate: string; iss
         placeholderTextColor={ui.faint}
         multiline
         style={[styles.input, error ? styles.inputBad : null]}
-        accessibilityLabel={`What fixed ${issue.description}`}
+        accessibilityLabel={`What fixed ${issueText(issue.description)}`}
       />
       <View style={styles.under}>
         {error ? (
@@ -405,7 +409,7 @@ const styles = StyleSheet.create({
   answer: { paddingHorizontal: 16, paddingVertical: 14, gap: 8 },
   answerHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   answerTitle: { flex: 1, fontSize: 16, fontWeight: '600', lineHeight: 21, color: ui.ink },
-  edit: { minHeight: 32, minWidth: 40, alignItems: 'flex-end' },
+  edit: { minHeight: TOUCH, minWidth: TOUCH, alignItems: 'flex-end', justifyContent: 'center' },
   link: { color: ui.navy, fontWeight: '600', fontSize: 14, lineHeight: 21 },
   photos: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   bar: { paddingHorizontal: 16, paddingTop: 10, backgroundColor: ui.card, borderTopWidth: 1, borderTopColor: ui.chip, gap: 8 },

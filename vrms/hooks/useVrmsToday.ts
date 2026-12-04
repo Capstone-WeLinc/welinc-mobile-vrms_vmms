@@ -50,7 +50,10 @@ export function useVrmsToday(userId: string | undefined, enabled: boolean): Vrms
     const permissions = await cachedPermissions().catch(() => null);
     const save = async (list: 'mine' | 'signoff') => {
       const { data } = await vrmsApi.get<TicketPage>('/vrms/repairs', { params: { view: list, page: 1, limit: PAGE_SIZE } });
-      await saveListPage(userId, list, 1, data.data, new Date().toISOString());
+      // The server answered: a failed cache write keeps the last copy, it is not a load failure
+      await saveListPage(userId, list, 1, data.data, new Date().toISOString()).catch((failure: unknown) => {
+        if (__DEV__) console.warn('[repairs] today cache write failed', failure);
+      });
     };
     // Outside the roster My tickets answers 403: a chief who isn't a mechanic too has only To check
     const inRoster = permissions?.inRoster !== false;

@@ -72,9 +72,16 @@ export function useTicketList(userId: string, list: TicketList, search = '', ena
       if (term) return;
       const now = new Date().toISOString();
       setFetchedAt(now);
-      await saveListPage(userId, list, page, data.data, now);
-      // The cached copy adds this phone's waiting changes (child 0001, AC-3)
-      setTickets(await readList(userId, list));
+      try {
+        await saveListPage(userId, list, page, data.data, now);
+        // The cached copy adds this phone's waiting changes (child 0001, AC-3)
+        const cached = await readList(userId, list);
+        if (request === latest.current) setTickets(cached);
+      } catch (failure) {
+        // The server answered and the list shows: a failed cache write costs only the offline copy
+        if (__DEV__) console.warn('[repairs] list cache write failed', failure);
+        return;
+      }
       // Child 0001, AC-1: the details follow in the background, so every ticket opens offline
       if (list === 'mine' || (list === 'done' && page === 1)) void prefetchDetails(userId).catch(() => undefined);
     },

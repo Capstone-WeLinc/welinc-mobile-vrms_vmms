@@ -15,7 +15,8 @@ export type RepairsStackParamList = {
   EditSteps: { ticketId: string; issueId: string };
   Search: undefined;
   // Full screen forms: every place someone types (AC-5). Pushed over the ticket or the list.
-  ReturnForm: { ticketId: string };
+  /** `remarks` starts the note, e.g. the issues the chief marked Not fixed (V2b). */
+  ReturnForm: { ticketId: string; remarks?: string };
   VerifyCloseForm: { ticketId: string };
   RejectTransferForm: { requestId: string; plate: string; requesterName?: string; ticketId?: string };
   TransferForm: { ticketId: string };

@@ -8,6 +8,9 @@
       "developmentClient": true,
       "distribution": "internal",
       "environment": "development",
+      "env": {
+        "SENTRY_ALLOW_FAILURE": "true"
+      },
       "android": {
         "buildType": "apk"
       },
@@ -20,7 +23,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://staging-api.welinc.app"
+        "EXPO_PUBLIC_API_BASE_URL": "https://staging-api.welinc.app",
+        "SENTRY_ALLOW_FAILURE": "true"
       },
       "channel": "preview"
     }

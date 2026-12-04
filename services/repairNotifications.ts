@@ -26,14 +26,28 @@ export type VrmsPreferencesSource = {
   refresh: () => Promise<void>;
 };
 
-/** "Push on for 10 of 12 · Email for 2", leaving out what the server can't send. */
+/** How many of `total` kinds a channel covers, in plain words: "all", "off" or "11 of 17". */
+const share = (on: number, total: number) => (on === total ? "all" : on === 0 ? "off" : `${on} of ${total}`);
+
+/**
+ * The Profile's one line under Repairs (S3): "Push: 11 of 17 · Email: off", leaving out what the
+ * server can't send. Everything on or off reads as a short sentence instead.
+ */
 export function repairsSummary(view: NotificationPreferences): string {
   const total = view.types.length;
   if (total === 0) return "Nothing in Repairs notifies you";
+  const push = view.types.filter((t) => t.push.value).length;
+  const email = view.types.filter((t) => t.email).length;
+  if (!view.pushAvailable && !view.emailAvailable) {
+    const bell = view.types.filter((t) => t.bell).length;
+    return `Inbox: ${share(bell, total)}`;
+  }
+  const pushAll = !view.pushAvailable || push === total;
+  const emailAll = !view.emailAvailable || email === total;
+  if (pushAll && emailAll) return view.pushAvailable && view.emailAvailable ? "Push and email for every update" : view.pushAvailable ? "Push for every update" : "Email for every update";
   const parts: string[] = [];
-  if (view.pushAvailable) parts.push(`Push on for ${view.types.filter((t) => t.push.value).length} of ${total}`);
-  if (view.emailAvailable) parts.push(`Email for ${view.types.filter((t) => t.email).length}`);
-  if (parts.length === 0) parts.push(`Inbox for ${view.types.filter((t) => t.bell).length} of ${total}`);
+  if (view.pushAvailable) parts.push(`Push: ${share(push, total)}`);
+  if (view.emailAvailable) parts.push(`Email: ${share(email, total)}`);
   return parts.join(" · ");
 }
 

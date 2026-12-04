@@ -1,15 +1,14 @@
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { CheckCircle2, SearchX, SlidersHorizontal, Wrench, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { AppState, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { AuthenticatedUser, MobileAccessRole } from "../services/AuthService";
 import type { SyncService } from "../services/SyncService";
-import { showToast } from "../vrms/ui/feedback";
+
 import {
   Button,
   Divider,
-  DueTag,
   EmptyState,
   Plate,
   PriorityTag,
@@ -26,10 +25,11 @@ import {
   type DashboardWorkOrderFilter,
 } from "./workOrderDashboardFilter";
 import { WORK_ORDER_ROUTE, type WorkOrderRouteParams } from "./workOrderDeps";
-import { checklistCount, priorityTag, statusText, workOrderCue } from "./workOrderLook";
+import { checklistCount, priorityTag, statusText } from "./workOrderLook";
 import { loadWorkOrdersFromCache, type WorkOrder } from "./workOrderModel";
 import { sortWorkOrdersForQueue } from "./workOrderPriority";
 import { isAwaitingChiefReview } from "./workOrderReview";
+import { notify } from "../components/notify";
 
 interface WorkOrderScreenProps {
   accessRole: MobileAccessRole;
@@ -43,6 +43,16 @@ type ListNavigation = { navigate: (name: typeof WORK_ORDER_ROUTE, params: WorkOr
 type ChiefTab = "review" | "monitoring";
 
 const PRIORITIES = ["HIGH", "MEDIUM", "LOW"];
+const STATUS_TABS = [
+  { key: "All", filter: null },
+  { key: "Overdue", filter: "Overdue" },
+  { key: "In-progress", filter: "In-progress" },
+  { key: "Due", filter: "Due" },
+  { key: "Pending", filter: "Pending" },
+  { key: "Done", filter: "Done" },
+  { key: "Completed", filter: "Completed" },
+  { key: "Returned", filter: "Returned" },
+] as const;
 const sentence = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
 
 // The Maintenance list, drawn like the Repairs list (VRMS spec 0035 child 0002, row 76): one card
@@ -79,12 +89,10 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
     void syncService
       .sync()
       .then((result) => {
-        if (result.status === "offline") showToast("You're offline", { description: "Showing the work orders saved on this phone." });
+        if (result.status === "offline") notify({ kind: "queued", title: "You're offline", sub: "Showing the work orders saved on this phone." });
       })
       .catch(() =>
-        showToast("Couldn't refresh", {
-          description: "Showing the work orders saved on this phone. Pull down to try again.",
-        }),
+        notify({ kind: "err", title: "Couldn't refresh", sub: "Showing the work orders saved on this phone. Pull down to try again." }),
       )
       .finally(reloadFromCache);
   };
@@ -126,22 +134,32 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
     };
   }, [syncService, accessRole, user.id, reloadVersion]);
 
-  // Back from a work order: read the cache again, so its saves show in the list
-  const wasFocused = useRef(isFocused);
+  const hasShown = useRef(false);
   useEffect(() => {
-    if (isFocused && !wasFocused.current) setReloadVersion((version) => version + 1);
-    wasFocused.current = isFocused;
-  }, [isFocused]);
-
-  useEffect(() => {
-    // The chief's review queue refreshes while the list is on screen (paused under a work order)
-    if (!isChief || !syncService || !isFocused) return;
-    const unsubscribe = syncService.subscribe(() => setReloadVersion((version) => version + 1));
-    const timer = setInterval(() => {
-      void syncService.sync().catch((error) =>
-        console.warn("[WorkOrderScreen] Review queue refresh failed", error));
-    }, 30000);
-    return () => { unsubscribe(); clearInterval(timer); };
+    // B10: the list on screen follows any sync, and asks for the work orders alone when it or the
+    // app comes back. VMMS tells no one when a mechanic submits, so the chief's list also asks each minute.
+    if (!isFocused) return;
+    const reload = () => setReloadVersion((version) => version + 1);
+    const returned = hasShown.current;
+    hasShown.current = true;
+    // Back from a work order: the saved copy first, so its saves show in the list at once
+    if (returned) reload();
+    if (!syncService) return;
+    const refresh = () => {
+      if (AppState.currentState !== "active") return;
+      void syncService.syncWorkOrders().then(reload).catch((error) =>
+        console.warn("[WorkOrderScreen] Work order refresh failed", error instanceof Error ? error.message : error));
+    };
+    // The first time, the load above already syncs
+    if (returned) refresh();
+    const unsubscribe = syncService.subscribe(reload);
+    const resumed = AppState.addEventListener("change", refresh);
+    const timer = isChief ? setInterval(refresh, 60_000) : null;
+    return () => {
+      unsubscribe();
+      resumed.remove();
+      if (timer) clearInterval(timer);
+    };
   }, [isChief, syncService, isFocused]);
 
   const supervised = workOrders.filter((order) => order.chiefMechanicId === user.id);
@@ -163,7 +181,11 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
         (!typeFilter || order.maintenanceType === typeFilter) &&
         (!priorityFilter || order.priority === priorityFilter),
     ),
+    statusFilter === null,
   );
+  const selectedStatusTab = statusFilter === "Awaiting Review"
+    ? "Done"
+    : statusFilter ?? "All";
   const filterCount = [statusFilter, mechanicFilter, typeFilter, priorityFilter].filter(Boolean).length;
   const clearFilters = () => {
     setStatusFilter(null);
@@ -192,6 +214,30 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
           onChange={setPickedTab}
         />
       ) : null}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.statusTabScroller}
+        contentContainerStyle={styles.statusTabs}
+        accessibilityRole="tablist"
+      >
+        {STATUS_TABS.map(({ key, filter }) => {
+          const selected = selectedStatusTab === key;
+          return (
+            <Pressable
+              key={key}
+              onPress={() => setStatusFilter(filter)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              style={({ pressed }) => [styles.statusTab, selected && styles.statusTabOn, pressed && styles.pressed]}
+            >
+              <Text style={[styles.statusTabText, selected && styles.statusTabTextOn]} maxFontSizeMultiplier={1.3}>
+                {key}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
       <FlatList
         data={filtered}
         keyExtractor={(order) => order.id}
@@ -275,9 +321,7 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
 
 export function WorkOrderRow({ order, chief, reviewing = false, onPress }: { order: WorkOrder; chief: boolean; reviewing?: boolean; onPress: () => void }) {
   const { done, total } = checklistCount(order);
-  const cue = workOrderCue(order);
-  // A chief's row names the mechanic; the status shows only where the cue doesn't already say it
-  const facts = [order.number, chief ? order.mechanic : null, cue || reviewing ? null : statusText(order.status)];
+  const facts = [order.number, chief ? order.mechanic : null];
   return (
     <Row
       label={`${reviewing ? "Review" : "Open"} work order ${order.number}, ${order.plate}, ${order.maintenanceType}, ${statusText(order.status)}, ${sentence(order.priority)} priority`}
@@ -288,13 +332,46 @@ export function WorkOrderRow({ order, chief, reviewing = false, onPress }: { ord
         <View style={styles.top}>
           <Plate plate={order.plate} />
           <PriorityTag label={priorityTag(order.priority)} />
+          <WorkOrderStatusTag status={order.status} />
         </View>
         <Text style={styles.task} numberOfLines={2}>{order.maintenanceType}</Text>
         <Text style={styles.facts} numberOfLines={1}>{facts.filter(Boolean).join(" · ")}</Text>
       </View>
-      <DueTag pill={cue} />
     </Row>
   );
+}
+
+function WorkOrderStatusTag({ status }: { status: WorkOrder["status"] }) {
+  const colors = workOrderStatusColors(status);
+  return (
+    <View style={[styles.statusBadge, { backgroundColor: colors.backgroundColor }]}>
+      <Text style={[styles.statusBadgeText, { color: colors.color }]} maxFontSizeMultiplier={1.2}>
+        {statusText(status)}
+      </Text>
+    </View>
+  );
+}
+
+function workOrderStatusColors(status: WorkOrder["status"]): { backgroundColor: string; color: string } {
+  switch (status) {
+    case "Overdue":
+      return { backgroundColor: ui.lateBg, color: ui.lateFg };
+    case "In Progress":
+      return { backgroundColor: "#e8f1fe", color: "#175cd3" };
+    case "Due":
+      return { backgroundColor: ui.soonBg, color: ui.soonFg };
+    case "Done":
+    case "For Verification":
+      return { backgroundColor: "#f3e8ff", color: "#6b21a8" };
+    case "Completed":
+      return { backgroundColor: "#dcfce7", color: "#166534" };
+    case "Rejected":
+    case "For Repair":
+      return { backgroundColor: ui.soonBg, color: ui.soonFg };
+    case "Pending":
+    case "Cancelled":
+      return { backgroundColor: ui.soft, color: ui.body };
+  }
 }
 
 /** One filter as chips; tapping the picked chip clears it. */
@@ -337,12 +414,18 @@ function FilterGroup({
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: ui.page },
+  statusTabScroller: { height: TOUCH + 4, flexGrow: 0, flexShrink: 0 },
+  statusTabs: { minWidth: "100%", alignItems: "flex-start", paddingHorizontal: 20, borderBottomWidth: 1, borderBottomColor: ui.tabLine, backgroundColor: ui.page },
+  statusTab: { minHeight: TOUCH + 4, marginRight: 22, justifyContent: "center", borderBottomWidth: 3, borderBottomColor: "transparent" },
+  statusTabOn: { borderBottomColor: ui.navy },
+  statusTabText: { fontSize: 14, fontWeight: "500", color: ui.muted, includeFontPadding: false },
+  statusTabTextOn: { fontWeight: "700", color: ui.ink },
   flex: { flex: 1 },
   shrink: { flexShrink: 1 },
   pressed: { opacity: 0.7 },
   content: { flexGrow: 1, paddingBottom: 32 },
   tools: { flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 20, paddingRight: 16, paddingVertical: 8 },
-  tool: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 40, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: ui.chip },
+  tool: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: ui.chip },
   toolOn: { backgroundColor: ui.navyTint },
   toolText: { fontSize: 14, fontWeight: "600", color: ui.navy },
   mechanic: { maxWidth: 160, backgroundColor: ui.navyTint },
@@ -351,6 +434,8 @@ const styles = StyleSheet.create({
   last: { borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card },
   middle: { flex: 1, minWidth: 0 },
   top: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
+  statusBadge: { minHeight: 24, justifyContent: "center", paddingHorizontal: 9, borderRadius: radius.pill },
+  statusBadgeText: { fontSize: 11, fontWeight: "700", includeFontPadding: false },
   task: { fontSize: 14, color: ui.body, marginTop: 2 },
   facts: { fontSize: 13, color: ui.muted, marginTop: 2 },
   clear: { alignSelf: "center", minWidth: 160 },

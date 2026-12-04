@@ -1,4 +1,5 @@
 import { getDatabase } from "../database/database";
+import { withWriteTransaction } from "../database/writeTransaction";
 
 export type SearchHistorySurface = "global" | "work-orders";
 
@@ -57,10 +58,10 @@ export async function recordRecentSearch(
   const normalizedQuery = query.trim();
   if (!normalizedQuery) return getRecentSearches(userId, surface);
 
-  const database = await getSearchHistoryDatabase();
+  await getSearchHistoryDatabase();
   let updatedHistory: string[] = [];
 
-  await database.withExclusiveTransactionAsync(async (transaction) => {
+  await withWriteTransaction(async (transaction) => {
     const rows = await transaction.getAllAsync<{ query: string }>(
       `SELECT query FROM mobile_search_history
        WHERE userId = ? AND surface = ?

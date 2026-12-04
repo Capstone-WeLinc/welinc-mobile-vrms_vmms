@@ -31,6 +31,8 @@ export function CodeField({ label, value, onChange, onSubmit, disabled = false, 
         autoComplete="one-time-code"
         autoFocus
         caretHidden
+        selectionColor="transparent"
+        underlineColorAndroid="transparent"
         editable={!disabled}
         keyboardType="number-pad"
         maxLength={CODE_LENGTH}
@@ -49,5 +51,7 @@ const styles = StyleSheet.create({
   box: { flex: 1, height: 56, borderRadius: 14, borderWidth: 1, borderColor: ui.tabLine, backgroundColor: ui.card, alignItems: "center", justifyContent: "center" },
   boxNow: { borderWidth: 2, borderColor: ui.navy },
   digit: { fontFamily: "monospace", fontSize: 22, fontWeight: "600", color: ui.ink },
-  input: { ...StyleSheet.absoluteFill, color: "transparent", backgroundColor: "transparent" },
+  // The real field covers the boxes but never shows: a transparent text colour alone still draws the
+  // digits on some Android skins (MIUI), all bunched in the first box, so it is near invisible too
+  input: { ...StyleSheet.absoluteFill, opacity: 0.01, fontSize: 1, color: "transparent", backgroundColor: "transparent" },
 });

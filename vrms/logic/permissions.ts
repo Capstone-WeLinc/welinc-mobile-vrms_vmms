@@ -4,7 +4,7 @@ import type { VrmsPermissions } from '../types';
 // (`GET /vrms/permissions/me`), never from a role code. The server still refuses what the keys
 // don't allow.
 
-export type TabKey = 'toCheck' | 'toDo' | 'waiting' | 'done';
+export type TabKey = 'toCheck' | 'myWork' | 'team' | 'toDo' | 'waiting' | 'done';
 
 export function hasKey(permissions: VrmsPermissions | null, key: string): boolean {
   return Boolean(permissions?.keys.includes(key));
@@ -20,20 +20,25 @@ export function showsTransferQueue(permissions: VrmsPermissions | null): boolean
   return showsToCheck(permissions) && hasKey(permissions, 'ticket.assign');
 }
 
+/** The garage's people and their jobs: the roster read's own keys. */
+export function showsTeam(permissions: VrmsPermissions | null): boolean {
+  return showsToCheck(permissions) && (hasKey(permissions, 'mechanics.view') || hasKey(permissions, 'team.manage'));
+}
+
 /**
- * AC-7 and AC-25: the tab strip. A chief adds To check first; someone outside the roster sees
- * only To check. Before the keys are known, the mechanic's three tabs show.
+ * AC-7, AC-25 and D4b M1: a chief gets To check, My work (only in the roster: nobody else can hold
+ * jobs) and Team; a mechanic To do, Waiting and Done. Before the keys are known, the mechanic's show.
  */
 export function repairTabs(permissions: VrmsPermissions | null): TabKey[] {
   const toCheck = showsToCheck(permissions);
-  if (permissions && !permissions.inRoster) return toCheck ? ['toCheck'] : [];
-  return toCheck ? ['toCheck', 'toDo', 'waiting', 'done'] : ['toDo', 'waiting', 'done'];
+  const inRoster = permissions?.inRoster !== false;
+  if (toCheck) return ['toCheck', ...(inRoster ? (['myWork'] as const) : []), ...(showsTeam(permissions) ? (['team'] as const) : [])];
+  return inRoster ? ['toDo', 'waiting', 'done'] : [];
 }
 
-/** AC-25: the strip opens on To check only when something waits there. */
-export function firstTab(tabs: TabKey[], toCheckCount: number): TabKey | null {
-  if (tabs[0] === 'toCheck' && (toCheckCount > 0 || tabs.length === 1)) return 'toCheck';
-  return tabs.find((tab) => tab !== 'toCheck') ?? tabs[0] ?? null;
+/** The strip opens on its first tab: To check for a chief (it always has something to show), To do for a mechanic. */
+export function firstTab(tabs: TabKey[]): TabKey | null {
+  return tabs[0] ?? null;
 }
 
 /** AC-4: a changed `version` refreshes the tab, its To check gate and the "…" menu. */

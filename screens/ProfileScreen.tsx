@@ -72,7 +72,7 @@ function SettingRow({ icon: Icon, title, caption, warn = false, onPress }: { ico
       </View>
       <View style={styles.middle}>
         <Text style={styles.rowTitle}>{title}</Text>
-        <Text style={[type.cap, warn && { color: ui.soonFg }]}>{caption}</Text>
+        <Text style={[type.cap, warn && { color: ui.soonFg }]} numberOfLines={1}>{caption}</Text>
       </View>
       <ChevronRight size={18} color={ui.faint} />
     </Row>

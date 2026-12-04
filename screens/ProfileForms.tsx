@@ -4,10 +4,11 @@ import { StyleSheet, Text } from "react-native";
 import { FormField } from "../components/FormField";
 import type { AuthenticatedUser, AuthService } from "../services/AuthService";
 import { isValidPhoneNumber, normalizePhoneNumber } from "../services/phoneNumber";
-import { haptic, showToast } from "../vrms/ui/feedback";
+import { haptic } from "../vrms/ui/feedback";
 import { FormScreen, useFormExit } from "../vrms/ui/FormScreen";
 import { ui } from "../vrms/ui/tokens";
 import { getApiErrorMessage } from "./workOrderModel";
+import { notify } from "../components/notify";
 
 // VRMS spec 0035 child 0002, AC-33: Profile's two account rows open these full screen forms
 // (typing never happens in a sheet). Same fields, rules and calls as before.
@@ -43,7 +44,7 @@ export function PersonalDetailsScreen({
     try {
       const updated = await authService.updateOwnProfile({ name: name.trim().replace(/\s+/g, " "), contact: contact || null });
       haptic.success();
-      showToast("Personal details saved");
+      notify({ kind: "ok", title: "Personal details saved" });
       done(cancel);
       onSaved(updated);
     } catch (failure) {
@@ -94,7 +95,7 @@ export function ChangePasswordScreen({ authService }: { authService: Pick<AuthSe
     try {
       await authService.changeOwnPassword({ currentPassword: current, newPassword: next, confirmPassword: confirm });
       haptic.success();
-      showToast("Password updated");
+      notify({ kind: "ok", title: "Password updated" });
       done(cancel);
     } catch (failure) {
       haptic.warning();

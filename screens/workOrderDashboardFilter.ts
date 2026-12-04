@@ -71,10 +71,13 @@ export function matchesWorkOrderDashboardFilter(
         (order.status === "Overdue" &&
           wasInProgressBeforeOverdue(order.workOrderProgress))
       );
+    case "In-progress":
+      return order.status === "In Progress";
     case "Due":
     case "Overdue":
     case "Completed":
       return order.status === statusFilter;
+    case "Done":
     case "Awaiting Review":
       return (
         !["Completed", "Rejected", "For Repair"].includes(order.status) &&

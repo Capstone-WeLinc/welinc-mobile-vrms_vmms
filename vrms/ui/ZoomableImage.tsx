@@ -39,6 +39,10 @@ export function ZoomableImage({ uri, width, height, label, active, onTap, onZoom
   const startY = useSharedValue(0);
   const pinching = useSharedValue(false);
   const pointers = useSharedValue(0);
+  const pinchPointers = useSharedValue(0);
+  const baseScale = useSharedValue(1);
+  const focalX = useSharedValue(0);
+  const focalY = useSharedValue(0);
 
   const report = (next: boolean) => {
     setZoomed(next);
@@ -55,21 +59,41 @@ export function ZoomableImage({ uri, width, height, label, active, onTap, onZoom
     setZoomed(false);
   }, [active, scale, x, y]);
 
+  // The pinch is anchored to the photo point under the fingers when it starts, and re-anchored
+  // whenever a finger is added or lifted: the focal point jumps to the remaining finger in that
+  // frame, so measuring from the old anchor made the photo leap toward the last finger on release.
+  // With one finger left the pinch lets go and the pan carries on from where the photo is.
   const pinch = Gesture.Pinch()
-    .onStart(() => {
+    .onStart((event) => {
       pinching.set(true);
+      pinchPointers.set(event.numberOfPointers);
       startScale.set(scale.get());
+      baseScale.set(event.scale);
       startX.set(x.get());
       startY.set(y.get());
+      focalX.set(event.focalX - width / 2);
+      focalY.set(event.focalY - height / 2);
     })
     .onUpdate((event) => {
-      const next = Math.min(MAX_SCALE, Math.max(1, startScale.get() * event.scale));
-      // The point under the fingers stays under them: x' = f(1 - k) + k x
-      const k = next / startScale.get();
       const fx = event.focalX - width / 2;
       const fy = event.focalY - height / 2;
-      x.set(clamp(fx * (1 - k) + k * startX.get(), next, width));
-      y.set(clamp(fy * (1 - k) + k * startY.get(), next, height));
+      if (event.numberOfPointers !== pinchPointers.get()) {
+        pinchPointers.set(event.numberOfPointers);
+        pinching.set(event.numberOfPointers >= 2);
+        startScale.set(scale.get());
+        baseScale.set(event.scale);
+        startX.set(x.get());
+        startY.set(y.get());
+        focalX.set(fx);
+        focalY.set(fy);
+        return;
+      }
+      if (event.numberOfPointers < 2 || baseScale.get() <= 0) return;
+      const next = Math.min(MAX_SCALE, Math.max(1, (startScale.get() * event.scale) / baseScale.get()));
+      // The photo point that was under the fingers stays under them: x = f - k (f0 - x0)
+      const k = next / startScale.get();
+      x.set(clamp(fx - k * (focalX.get() - startX.get()), next, width));
+      y.set(clamp(fy - k * (focalY.get() - startY.get()), next, height));
       scale.set(next);
     })
     .onFinalize(() => {

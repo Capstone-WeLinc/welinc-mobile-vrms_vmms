@@ -1,4 +1,4 @@
-import { chiefActions, dayText, dueAtOf, dueBody, dueDateError, isoWithOffset, lateBarActions, quickDuePicks, stepDay, stepTime, teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText, timeText } from '../logic/chiefActions';
+import { calendarWeeks, chiefActions, dayOffset, dayPickable, dayText, dueAtOf, dueBody, dueDateError, isoWithOffset, lateBarActions, quickDuePicks, stepDay, stepTime, teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText, timeText } from '../logic/chiefActions';
 import type { RosterRow } from '../logic/decisions';
 import { menuItems } from '../logic/ticketRules';
 import type { TicketDetail, VrmsPermissions } from '../types';
@@ -29,8 +29,8 @@ describe('chiefActions', () => {
     expect(lateBarActions(ticket({ can: { assign: false } as TicketDetail['can'] }), perms([]), NOW)).toBeNull();
   });
 
-  it('adds them to the … menu before Full history', () => {
-    expect(menuItems(ticket(), 0, CHIEF)).toEqual(['reassign', 'moveDue', 'history']);
+  it('adds them to the … menu', () => {
+    expect(menuItems(ticket(), 0, CHIEF)).toEqual(['reassign', 'moveDue']);
   });
 });
 
@@ -92,5 +92,25 @@ describe('move due date', () => {
     expect(dueDateError(new Date(2026, 11, 4, 14, 0), NOW)).toBe('Pick a time after now');
     expect(dueDateError(new Date(2027, 3, 1), NOW)).toMatch(/90 days/);
     expect(dueDateError(dueAtOf({ offset: 1, minutes: 600 }, NOW), NOW)).toBeNull();
+  });
+});
+
+describe('due date calendar (R10)', () => {
+  it('lays a month out Sunday first, padded to whole weeks', () => {
+    const weeks = calendarWeeks(2026, 11); // December 2026 starts on a Tuesday
+    expect(weeks[0]).toEqual([null, null, 1, 2, 3, 4, 5]);
+    expect(weeks.at(-1)).toEqual([27, 28, 29, 30, 31, null, null]);
+    expect(weeks.every((week) => week.length === 7)).toBe(true);
+  });
+
+  it('counts days from today across months and years, and allows today to 90 days', () => {
+    const now = new Date(2026, 11, 4, 15, 0);
+    expect(dayOffset(2026, 11, 4, now)).toBe(0);
+    expect(dayOffset(2026, 11, 3, now)).toBe(-1);
+    expect(dayOffset(2027, 0, 1, now)).toBe(28);
+    expect(dayPickable(0)).toBe(true);
+    expect(dayPickable(-1)).toBe(false);
+    expect(dayPickable(90)).toBe(true);
+    expect(dayPickable(91)).toBe(false);
   });
 });

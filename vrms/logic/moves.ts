@@ -37,6 +37,14 @@ export function statusLabel(status: string): string {
   return STATUS_LABELS[status] ?? status;
 }
 
+/** Build 5, F-5: what a move from the ticket's bar says once the server took it. */
+export function moveDoneText(from: string, to: string): { title: string; sub?: string } {
+  if (to === 'IN_PROGRESS') return from === 'ON_HOLD' ? { title: 'Job resumed' } : { title: 'Work started', sub: 'Steps are open' };
+  if (to === 'ON_HOLD') return { title: 'Put on hold' };
+  if (to === 'FOR_VERIFICATION') return { title: 'Sent to the chief', sub: 'The chief gets a push' };
+  return { title: `Now ${statusLabel(to)}` };
+}
+
 /** VRMS design.md, ticket status colors: five groups; an unknown value looks Stopped. */
 export type StatusGroup = 'waiting' | 'working' | 'signOff' | 'finished' | 'stopped';
 

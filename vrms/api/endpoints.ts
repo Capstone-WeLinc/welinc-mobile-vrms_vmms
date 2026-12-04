@@ -61,7 +61,8 @@ export async function prefetchKnowledgeEntries(ownerUserId: string): Promise<voi
 /** AC-25: the chief's transfer queue, replacing the cached copy. */
 export async function fetchTransferQueue(ownerUserId: string): Promise<TransferQueue> {
   const { data } = await vrmsApi.get<TransferQueue>('/vrms/transfer-requests');
-  await saveTransferQueue(ownerUserId, data);
+  // The server's answer stands even when the offline copy can't be written
+  await saveTransferQueue(ownerUserId, data).catch(() => undefined);
   return data;
 }
 

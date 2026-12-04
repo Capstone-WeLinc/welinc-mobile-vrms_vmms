@@ -5,6 +5,7 @@ import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
+import { REFRESH_TOKEN_KEY } from '../../services/mobileAuthRefresh';
 import { vrmsApi } from '../api/client';
 import { isExpoPushToken, pushPermissionOf, type PushPermission } from '../logic/push';
 
@@ -19,12 +20,12 @@ const UNREGISTER_TIMEOUT_MS = 5000;
 /** Pushes that arrive while the app is open still show as a banner (AC-21). */
 export function configurePushPresentation(): void {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    }),
+    // Build 5, B4a: a phone nobody is signed in to shows no one's pushes. The refresh token exists
+    // only while someone is signed in, so it answers that without any app state.
+    handleNotification: async () => {
+      const signedIn = Boolean(await SecureStore.getItemAsync(REFRESH_TOKEN_KEY).catch(() => null));
+      return { shouldShowBanner: signedIn, shouldShowList: signedIn, shouldPlaySound: signedIn, shouldSetBadge: false };
+    },
   });
 }
 

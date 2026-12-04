@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, History, Lightbulb, ListChecks, MoreHorizontal, Play, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, Lightbulb, ListChecks, MoreHorizontal, Play, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,10 +11,11 @@ import { NotAppliedCard, OfflineStrip, StepsBanner, TransferCard } from '../comp
 import { WorkTab } from '../components/ticket/WorkTab';
 import { TicketTransferDecision } from '../components/TransferDecision';
 import { useTicket } from '../hooks/useTicket';
+import { MultiShotCamera } from '../camera/MultiShotCamera';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { markLastWorked } from '../hooks/useWorkingOn';
 import { lateBarActions } from '../logic/chiefActions';
-import { phoneMoves } from '../logic/moves';
+import { moveDoneText, phoneMoves } from '../logic/moves';
 import { dueChip, priorityTag, stepProgress } from '../logic/myTickets';
 import { photoGroupFor } from '../logic/photos';
 import { blockedText, canEditSteps, menuItems, showsAi, stepsMode, trackerFor, TRACKER_STEPS, type MenuItem, type SuggestionMark } from '../logic/ticketRules';
@@ -24,7 +25,7 @@ import { useVrmsSession } from '../session';
 import { effectiveBlock } from '../sync/overlay';
 import type { OutboxRow } from '../sync/replayRules';
 import type { TicketDetail, TicketIssue } from '../types';
-import { haptic, showToast } from '../ui/feedback';
+import { haptic, showNeedsConnection, showQueued, showToast } from '../ui/feedback';
 import { Button, Card, DueChip, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
 import { ticketOpened } from '../events';
@@ -55,7 +56,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   const { ticketId, from = 'Repairs' } = route.params;
   const state = useTicket(userId, ticketId, !offline);
   const ticket = state.ticket as TicketDetail | null;
-  const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline);
+  const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline, state.waiting);
   const [tab, setTab] = useState<Tab>('work');
   const [folded, setFolded] = useState(false);
   const [barError, setBarError] = useState<string | null>(null);
@@ -80,7 +81,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   // AC-2: a ticket that answers 404 says so and goes back
   useEffect(() => {
     if (state.error && /not found|404|can't open/i.test(state.error)) {
-      showToast("You can't open this ticket anymore");
+      showToast("You can't open this ticket anymore", { kind: 'refused' });
       navigation.goBack();
     }
   }, [navigation, state.error]);
@@ -121,7 +122,11 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
     const result = await state.move({ status: to, lastUpdatedAt: ticket.updatedAt });
     if (result.ok) {
       haptic.success();
-      showToast(result.waiting ? 'Saved. It sends when you’re back.' : to === 'IN_PROGRESS' ? 'Work started. Steps are open.' : 'Done');
+      if (result.waiting) showQueued();
+      else {
+        const done = moveDoneText(ticket.status, to);
+        showToast(done.title, { description: done.sub });
+      }
     } else {
       haptic.warning();
       setBarError(result.message);
@@ -129,15 +134,14 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   };
 
   const chiefAction = (item: 'reassign' | 'moveDue') => {
-    if (offline) return showToast('Decisions need a connection');
+    if (offline) return showNeedsConnection();
     if (item === 'reassign') reassignSheet.current?.open();
     else navigation.navigate('DueDateForm', { ticketId });
   };
 
   const pick = (item: MenuItem) => {
     menu.current?.close();
-    if (item === 'history') setTab('history');
-    else if (item === 'editSteps') navigation.navigate('EditSteps', { ticketId, issueId: ticket.issues[0]?.id ?? '' });
+    if (item === 'editSteps') navigation.navigate('EditSteps', { ticketId, issueId: ticket.issues[0]?.id ?? '' });
     else if (item === 'reassign' || item === 'moveDue') chiefAction(item);
     else extras.onMenu?.(item, ticket);
   };
@@ -147,7 +151,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
       <TopBar
         from={from}
         onBack={() => navigation.goBack()}
-        onMore={() => menu.current?.open()}
+        onMore={items.length > 0 ? () => menu.current?.open() : undefined}
         folded={folded ? { plate: ticket.vehiclePlate, count: `${progress.ticked}/${progress.total}` } : null}
       />
       <ScrollView onScroll={onScroll} scrollEventThrottle={32} stickyHeaderIndices={[1]} contentContainerStyle={{ paddingBottom: 24 }}>
@@ -267,7 +271,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                 <Camera size={22} color={ui.navy} />
               </Pressable>
             ) : null}
-            {moves.map((move) => {
+            {(deciding ? chiefBarOrder(moves) : moves).map((move) => {
               const reason = effectiveBlock(move, state.waiting);
               // The one thing in the way is a photo: the button takes it instead of going grey
               if (reason === 'beforePhoto' && photos.canAdd) {
@@ -288,7 +292,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                   icon={move.to === 'CLOSED' ? Check : deciding ? Undo2 : ticket.status === 'ASSIGNED' ? Play : undefined}
                   tone={deciding && move.to === 'IN_PROGRESS' ? 'line' : 'navy'}
                   disabled={blocked}
-                  style={{ flex: 1 }}
+                  style={deciding && move.to === 'IN_PROGRESS' && moves.length > 1 ? { width: 128 } : { flex: 1 }}
                   onPress={() => {
                     if (extras.onMove?.(move.to, ticket)) return;
                     if (move.to === 'IN_PROGRESS' && ticket.status === 'ASSIGNED') startSheet.current?.open();
@@ -370,6 +374,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
         }}
         onCancel={() => startSheet.current?.close()}
       />
+      <MultiShotCamera {...photos.capture} />
       <AddPhotoSheet
         sheetRef={addSheet}
         group={photoGroupFor(ticket.workStartedAt)}
@@ -389,7 +394,6 @@ const MENU: Record<MenuItem, { label: string; hint: string; Icon: LucideIcon }> 
   suggest: { label: 'Suggest a known fix', hint: 'Save what worked for the next mechanic', Icon: Lightbulb },
   reassign: { label: 'Who’s on this job', hint: 'Add a helper or swap someone', Icon: UserRoundCog },
   moveDue: { label: 'Move due date', hint: 'Set a new date, with a reason', Icon: CalendarClock },
-  history: { label: 'Full history', hint: 'Past repairs on this truck and this job’s timeline', Icon: History },
 };
 
 function chiefCan(items: MenuItem[]): boolean {
@@ -413,6 +417,11 @@ function TopBar({ from, onBack, onMore, folded = null }: { from: string; onBack:
       {onMore ? <IconButton icon={MoreHorizontal} label="More" tone="plain" onPress={onMore} /> : null}
     </View>
   );
+}
+
+/** The chief's bar reads like the quick review: Return on the left, Verify and close (primary) on the right. */
+function chiefBarOrder<M extends { to: string }>(moves: M[]): M[] {
+  return [...moves].sort((a, b) => Number(a.to === 'CLOSED') - Number(b.to === 'CLOSED'));
 }
 
 const styles = StyleSheet.create({
@@ -441,7 +450,7 @@ const styles = StyleSheet.create({
   menuHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: -6, paddingBottom: 4 },
   menuPlate: { ...type.plate, fontSize: 17 },
   menuNumber: { flex: 1, fontFamily: 'monospace', fontSize: 12, color: ui.muted },
-  menuClose: { width: 36, height: 36, borderRadius: 18, backgroundColor: ui.page, alignItems: 'center', justifyContent: 'center' },
+  menuClose: { width: TOUCH, height: TOUCH, borderRadius: TOUCH / 2, backgroundColor: ui.page, alignItems: 'center', justifyContent: 'center' },
   menuRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 14, marginHorizontal: -12, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14 },
   menuIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
   menuLabel: { fontSize: 16, fontWeight: '600', color: ui.ink },

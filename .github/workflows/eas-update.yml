@@ -35,3 +35,7 @@ jobs:
       - run: >-
           eas update --channel preview --environment preview --non-interactive
           --message "development ${GITHUB_SHA::7}"
+      # Readable stack traces in Sentry (VRMS spec 0025). SENTRY_AUTH_TOKEN comes from the same EAS
+      # environment; a failed upload never fails the update
+      - run: eas env:exec preview "npx sentry-expo-upload-sourcemaps dist" --non-interactive
+        continue-on-error: true

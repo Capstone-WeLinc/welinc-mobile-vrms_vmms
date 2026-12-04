@@ -1,4 +1,5 @@
-import { fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { BackHandler } from "react-native";
 import { ForgotPasswordScreen } from "../screens/ForgotPasswordScreen";
 import { LoginScreen } from "../screens/LoginScreen";
 import { AuthService } from "../services/AuthService";
@@ -186,4 +187,33 @@ test("validates the reset code format and rejects an invalid or expired code", a
   );
   expect(resetPassword).not.toHaveBeenCalled();
   expect(view.getByLabelText("6-digit reset code").props.value).toBe("");
+});
+
+describe("Android Back on the sign in steps (U-1)", () => {
+  // The last listener added is the one Android calls first
+  const pressBack = () => {
+    const calls = (BackHandler.addEventListener as jest.Mock).mock.calls.filter(([event]) => event === "hardwareBackPress");
+    const live = calls.map(([, handler]) => handler as () => boolean);
+    return act(() => live[live.length - 1]());
+  };
+  beforeEach(() => jest.spyOn(BackHandler, "addEventListener"));
+  afterEach(() => jest.restoreAllMocks());
+
+  test("steps back from the code to the email, keeping it, then to sign in; never closes the app", async () => {
+    const authService = new AuthService("http://localhost:3000");
+    jest.spyOn(authService, "requestPasswordReset").mockResolvedValue(undefined);
+    const onBack = jest.fn();
+    const view = await render(<ForgotPasswordScreen authService={authService} onBack={onBack} />);
+    await fireEvent.changeText(view.getByPlaceholderText("you@welinc.com"), "user@example.com");
+    await fireEvent.press(view.getByRole("button", { name: "Send code" }));
+    await waitFor(() => expect(view.getByText("Check your email")).toBeTruthy());
+
+    expect(await pressBack()).toBe(true);
+    expect(view.getByText("Reset your password")).toBeTruthy();
+    expect(view.getByPlaceholderText("you@welinc.com").props.value).toBe("user@example.com");
+    expect(onBack).not.toHaveBeenCalled();
+
+    expect(await pressBack()).toBe(true);
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,13 +1,16 @@
 import { useFocusEffect } from '@react-navigation/native';
 
-import { AlertTriangle, ArrowLeftRight, CheckCircle2, ChevronRight, Clock, Inbox as InboxIcon, RotateCcw, Search, Wrench } from 'lucide-react-native';
+import { AlertTriangle, ArrowLeftRight, CheckCircle2, ChevronLeft, ChevronRight, Clock, Inbox as InboxIcon, RotateCcw, Search, Wrench } from 'lucide-react-native';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { issueLines, issueText } from '../logic/issueText';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { queueTransferWithdraw } from '../actions';
 import { useRepairsHome } from '../hooks/useRepairsHome';
+import { useCheckedByYou } from '../hooks/useCheckedByYou';
+import { useTeam } from '../hooks/useTeam';
 import { useQueueCounts } from '../hooks/useQueueCounts';
 import {
   doneGroups,
@@ -22,7 +25,7 @@ import { firstTab, type TabKey } from '../logic/permissions';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
 import type { TicketDetail, TicketView } from '../types';
-import { haptic, showToast } from '../ui/feedback';
+import { haptic, showQueued, showToast } from '../ui/feedback';
 import {
   Button,
   Card,
@@ -37,6 +40,7 @@ import {
   PriorityTag,
   Row,
   SectionHead,
+  Segments,
   SkeletonRows,
   StepRing,
   Tracker,
@@ -44,12 +48,17 @@ import {
 } from '../ui/primitives';
 import { type SheetHandle } from '../ui/Sheet';
 import { type, ui } from '../ui/tokens';
+import { CheckedRows } from '../components/CheckedRows';
+import { TeamView } from './TeamView';
 import { ToCheckView } from './ToCheckView';
+import { FreshnessCaption } from '../components/FreshnessCaption';
 
 // VRMS spec 0035 child 0002, K6 (AC-7 to AC-11): the Repairs tab's home. Big title, search,
 // the tab strip from the permission keys, To do in three sections, Waiting cards, Done by week.
+// D4b M1: a chief gets To check, My work and Team; what is done sits at the foot of the first two,
+// and its All link opens the whole list in place.
 
-const TAB_LABEL: Record<TabKey, string> = { toCheck: 'To check', toDo: 'To do', waiting: 'Waiting', done: 'Done' };
+const TAB_LABEL: Record<TabKey, string> = { toCheck: 'To check', myWork: 'My work', team: 'Team', toDo: 'To do', waiting: 'Waiting', done: 'Done' };
 
 export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>) {
   const { userId, refreshSignal, offline } = useVrmsSession();
@@ -58,19 +67,25 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
   const insets = useSafeAreaInsets();
   const [toCheckCount, setToCheckCount] = useState(0);
   const [picked, setPicked] = useState<TabKey | null>(null);
-  const tab = picked && home.tabs.includes(picked) ? picked : firstTab(home.tabs, toCheckCount);
+  const tab = picked && home.tabs.includes(picked) ? picked : firstTab(home.tabs);
+  const chief = home.tabs[0] === 'toCheck';
+  const checked = useCheckedByYou(userId);
+  const team = useTeam(userId);
+  const [pulled, setPulled] = useState(0);
+  const [all, setAll] = useState<'checked' | 'finished' | null>(null);
   const scroll = useRef<ScrollView>(null);
 
   const open = useCallback((ticket: Pick<TicketView, 'id'>) => navigation.navigate('Ticket', { ticketId: ticket.id, from: 'Repairs' }), [navigation]);
 
   // AC-11: a failed load with no cached copy shows Retry; with a copy, the copy
-  const list = tab === 'done' ? home.done : home.mine;
+  const finished = tab === 'done' || all === 'finished';
+  const list = finished ? home.done : home.mine;
   const showOffline = offline || list.offline;
 
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (tab !== 'done') return;
+    if (!finished && all !== 'checked') return;
     const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
-    if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 400) void home.done.loadMore();
+    if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 400) void (finished ? home.done.loadMore() : checked.loadMore());
   };
 
   useFocusEffect(
@@ -81,6 +96,29 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
     }, []),
   );
 
+  // Android back closes an All list first
+  useFocusEffect(
+    useCallback(() => {
+      if (!all) return undefined;
+      const back = BackHandler.addEventListener('hardwareBackPress', () => {
+        setAll(null);
+        return true;
+      });
+      return () => back.remove();
+    }, [all]),
+  );
+
+  const showAll = (which: 'checked' | 'finished' | null) => {
+    setAll(which);
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  };
+
+  const refreshAll = () => {
+    if (chief) setPulled((n) => n + 1);
+    if (tab === 'team') void team.refresh();
+    void home.refreshAll();
+  };
+
   const tabs = home.tabs.map((key) => ({
     key,
     label: TAB_LABEL[key],
@@ -88,6 +126,8 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
     count:
       key === 'toCheck'
         ? toCheckCount
+        : key === 'myWork'
+          ? home.mine.tickets.length
         : key === 'toDo'
           ? home.sections.sentBack.length + home.sections.inProgress.length + home.sections.toStart.length
           : key === 'waiting'
@@ -98,19 +138,21 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
       <View style={styles.titleRow}>
-        <Text style={[type.big, styles.title]} accessibilityRole="header">
-          Repairs
+        {all ? <IconButton icon={ChevronLeft} label="Back" tone="plain" onPress={() => showAll(null)} /> : null}
+        <Text style={[all ? styles.allTitle : type.big, styles.title]} accessibilityRole="header">
+          {all === 'checked' ? 'Checked by you' : all === 'finished' ? 'Finished' : 'Repairs'}
         </Text>
         {showOffline ? <OfflinePill label={counts.waiting > 0 ? `${counts.waiting} to send` : 'Offline'} /> : null}
         <IconButton icon={Search} label="Search your repairs" onPress={() => navigation.navigate('Search')} />
       </View>
-      {tabs.length > 1 && tab ? <UnderlineTabs tabs={tabs} current={tab} onChange={setPicked} /> : null}
+      {chief && tabs.length > 1 && tab && !all ? <Segments tabs={tabs} current={tab} onChange={setPicked} /> : null}
+      {!chief && tabs.length > 1 && tab ? <UnderlineTabs tabs={tabs} current={tab} onChange={setPicked} /> : null}
       <ScrollView
         ref={scroll}
         contentContainerStyle={styles.content}
         onScroll={onScroll}
         scrollEventThrottle={200}
-        refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={() => void home.refreshAll()} colors={[ui.navy]} />}
+        refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={refreshAll} colors={[ui.navy]} />}
       >
         {counts.notApplied > 0 ? (
           <Pressable style={styles.notApplied} accessibilityRole="button" onPress={() => counts.firstNotAppliedTicket && open({ id: counts.firstNotAppliedTicket })}>
@@ -124,7 +166,21 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
             <ChevronRight size={18} color={ui.lateFg} />
           </Pressable>
         ) : null}
-        {tab === 'toCheck' ? <ToCheckView onCount={setToCheckCount} navigation={navigation} /> : null}
+        {all !== 'checked' && (tab === 'toDo' || tab === 'waiting' || tab === 'done' || tab === 'myWork') ? (
+          <FreshnessCaption fetchedAt={list.fetchedAt} failed={Boolean(list.error) && list.tickets.length > 0} offline={showOffline} onRetry={() => void list.refresh()} />
+        ) : null}
+        {all === 'checked' ? (
+          <>
+            <CheckedRows rows={checked.rows} open={open} />
+            {checked.loadingMore ? <SkeletonRows count={1} /> : null}
+          </>
+        ) : null}
+        {all === 'finished' ? <Done list={home.done} open={open} /> : null}
+        {tab === 'toCheck' && !all ? (
+          <ToCheckView onCount={setToCheckCount} navigation={navigation} checked={checked} onAllChecked={() => showAll('checked')} pulled={pulled + refreshSignal} />
+        ) : null}
+        {tab === 'myWork' && !all ? <MyWork home={home} open={open} onAll={() => showAll('finished')} /> : null}
+        {tab === 'team' ? <TeamView data={team} open={open} /> : null}
         {tab === 'toDo' ? <ToDo home={home} open={open} onDone={() => setPicked('done')} /> : null}
         {tab === 'waiting' ? <Waiting cards={home.waiting} details={home.details} loading={home.mine.loading} open={open} userId={userId} offline={showOffline} /> : null}
         {tab === 'done' ? <Done list={home.done} open={open} /> : null}
@@ -175,6 +231,59 @@ function ToDo({ home, open, onDone }: { home: Home; open: (ticket: TicketView) =
   );
 }
 
+const FINISHED_SHOWN = 3;
+
+/** D4b M1: the chief's own jobs, sent back first, then what they finished. */
+function MyWork({ home, open, onAll }: { home: Home; open: (ticket: TicketView) => void; onAll: () => void }) {
+  const { sentBack, inProgress, toStart } = home.sections;
+  if (home.mine.loading && home.mine.tickets.length === 0) return <SkeletonRows />;
+  if (home.mine.error && home.mine.tickets.length === 0) return <ErrorLine message={home.mine.error} onRetry={() => void home.mine.refresh()} />;
+  const listed = [...sentBack, ...inProgress, ...toStart];
+  // Sent to another chief, or anything else still open: last, so no job goes missing
+  const jobs = [...listed, ...home.mine.tickets.filter((ticket) => !listed.includes(ticket))];
+  const finished = doneGroups(home.done.tickets).flatMap((group) => group.tickets);
+  return (
+    <>
+      {jobs.length > 0 ? (
+        <>
+          <SectionHead title="Working on" count={jobs.length} />
+          <Card style={styles.inset}>
+            {jobs.map((ticket, index) => (
+              <View key={ticket.id}>
+                {index > 0 ? <Divider /> : null}
+                {sentBack.includes(ticket) ? (
+                  <SentBackRow ticket={ticket} detail={home.details.get(ticket.id)} onPress={() => open(ticket)} />
+                ) : (
+                  <TicketRow ticket={ticket} onPress={() => open(ticket)} />
+                )}
+              </View>
+            ))}
+          </Card>
+        </>
+      ) : (
+        <EmptyState icon={Wrench} title="No jobs of your own" body="Jobs you take on yourself show here." />
+      )}
+      {finished.length > 0 ? (
+        <>
+          <SectionHead
+            title="Finished"
+            count={home.done.total ?? finished.length}
+            action={(home.done.total ?? finished.length) > FINISHED_SHOWN ? { label: 'All', hint: 'All your finished jobs', onPress: onAll } : undefined}
+          />
+          <Card style={styles.inset}>
+            {finished.slice(0, FINISHED_SHOWN).map((ticket, index) => (
+              <View key={ticket.id}>
+                {index > 0 ? <Divider inset={16} /> : null}
+                <DoneRow ticket={ticket} onPress={() => open(ticket)} />
+              </View>
+            ))}
+          </Card>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 function TicketSection({ title, tickets, open }: { title: string; tickets: TicketView[]; open: (ticket: TicketView) => void }) {
   return (
     <>
@@ -193,21 +302,23 @@ function TicketSection({ title, tickets, open }: { title: string; tickets: Ticke
 
 function TicketRow({ ticket, onPress }: { ticket: TicketView; onPress: () => void }) {
   const progress = stepProgress(ticket);
+  const issue = issueLines(ticket);
   const next = ticket.status === 'IN_PROGRESS' ? progress.next : null;
-  const onHold = ticket.status === 'ON_HOLD';
+  const tag = ticket.status === 'ON_HOLD' ? 'On hold' : ticket.status === 'FOR_VERIFICATION' ? 'Sent to check' : null;
   return (
-    <Row label={`${ticket.vehiclePlate}, ${ticket.issueDescription}`} onPress={onPress}>
+    <Row label={`${ticket.vehiclePlate}, ${issueText(ticket.issueDescription)}`} onPress={onPress}>
       <StepRing ticked={progress.ticked} total={progress.total} />
       <View style={styles.rowMiddle}>
         <View style={styles.rowTop}>
           <Plate plate={ticket.vehiclePlate} />
           <PriorityTag label={priorityTag(ticket.priority)} />
-          {onHold ? <Text style={styles.onHold}>On hold</Text> : null}
+          {tag ? <Text style={styles.onHold}>{tag}</Text> : null}
           {ticket.pendingCount ? <Text style={styles.pending}>Waiting to send</Text> : null}
         </View>
         <Text style={styles.issue} numberOfLines={next ? 1 : 2}>
-          {ticket.issueDescription}
+          {issue.title}
         </Text>
+        {issue.caption ? <Text style={styles.category}>{issue.caption}</Text> : null}
         {next ? (
           <Text style={styles.nextStep} numberOfLines={1}>
             Next: {next}
@@ -222,8 +333,9 @@ function TicketRow({ ticket, onPress }: { ticket: TicketView; onPress: () => voi
 function SentBackRow({ ticket, detail, onPress }: { ticket: TicketView; detail: TicketDetail | undefined; onPress: () => void }) {
   const rejection = detail?.lastRejection;
   const times = sentBackTimes(ticket);
+  const issue = issueLines(ticket);
   return (
-    <Row label={`Sent back: ${ticket.vehiclePlate}, ${ticket.issueDescription}`} onPress={onPress} style={{ backgroundColor: ui.backRow }}>
+    <Row label={`Sent back: ${ticket.vehiclePlate}, ${issueText(ticket.issueDescription)}`} onPress={onPress} style={{ backgroundColor: ui.backRow }}>
       <IconWell icon={RotateCcw} bg={ui.backIcon} color={ui.soonFg} />
       <View style={styles.rowMiddle}>
         <View style={styles.rowTop}>
@@ -231,8 +343,9 @@ function SentBackRow({ ticket, detail, onPress }: { ticket: TicketView; detail: 
           <PriorityTag label={priorityTag(ticket.priority)} />
         </View>
         <Text style={styles.issue} numberOfLines={2}>
-          {ticket.issueDescription}
+          {issue.title}
         </Text>
+        {issue.caption ? <Text style={styles.category}>{issue.caption}</Text> : null}
         {rejection ? (
           <Text style={styles.remark} numberOfLines={2}>
             {rejection.byName}: “{rejection.remarks}”
@@ -273,7 +386,8 @@ function Waiting({
     confirm.current?.close();
     await queueTransferWithdraw(userId, withdrawing.ticket.id, withdrawing.request.id);
     haptic.success();
-    showToast(offline ? 'Withdraw waiting to send' : 'Request withdrawn');
+    if (offline) showQueued('Withdraw saved on this phone');
+    else showToast('Request withdrawn');
   };
 
   return (
@@ -284,7 +398,7 @@ function Waiting({
             <Plate plate={card.ticket.vehiclePlate} />
             <Text style={[type.cap, { marginLeft: 'auto' }]}>{card.kind === 'verification' ? 'With the chief' : 'Transfer asked'}</Text>
           </View>
-          <Text style={styles.waitTitle}>{card.ticket.issueDescription}</Text>
+          <Text style={styles.waitTitle}>{issueText(card.ticket.issueDescription)}</Text>
           {card.kind === 'verification' ? (
             <Tracker
               steps={['Sent', 'Chief verifies', 'Closed']}
@@ -344,21 +458,7 @@ function Done({ list, open }: { list: Home['done']; open: (ticket: TicketView) =
             {group.tickets.map((ticket, index) => (
               <View key={ticket.id}>
                 {index > 0 ? <Divider inset={16} /> : null}
-                <Row label={`${ticket.vehiclePlate}, ${doneLine(ticket)}`} onPress={() => open(ticket)} style={{ alignItems: 'flex-start' }}>
-                  <View style={styles.rowMiddle}>
-                    <Plate plate={ticket.vehiclePlate} />
-                    <Text style={[styles.issue, { color: ui.inkSoft }]} numberOfLines={1}>
-                      {ticket.issueDescription}
-                    </Text>
-                    <View style={styles.verified}>
-                      <CheckCircle2 size={14} color={ui.ok} strokeWidth={2.4} />
-                      <Text style={styles.verifiedText}>{doneLine(ticket)}</Text>
-                    </View>
-                  </View>
-                  {ticket.closedAt ? (
-                    <Text style={styles.date}>{new Date(ticket.closedAt).toLocaleDateString('en-GB', group.title === 'This week' ? { weekday: 'short' } : { day: 'numeric', month: 'short' })}</Text>
-                  ) : null}
-                </Row>
+                <DoneRow ticket={ticket} onPress={() => open(ticket)} weekday={group.title === 'This week'} />
               </View>
             ))}
           </Card>
@@ -369,17 +469,38 @@ function Done({ list, open }: { list: Home['done']; open: (ticket: TicketView) =
   );
 }
 
+function DoneRow({ ticket, onPress, weekday = false }: { ticket: TicketView; onPress: () => void; weekday?: boolean }) {
+  return (
+    <Row label={`${ticket.vehiclePlate}, ${doneLine(ticket)}`} onPress={onPress} style={{ alignItems: 'flex-start' }}>
+      <View style={styles.rowMiddle}>
+        <Plate plate={ticket.vehiclePlate} />
+        <Text style={[styles.issue, { color: ui.inkSoft }]} numberOfLines={1}>
+          {issueText(ticket.issueDescription)}
+        </Text>
+        <View style={styles.verified}>
+          <CheckCircle2 size={14} color={ui.ok} strokeWidth={2.4} />
+          <Text style={styles.verifiedText}>{doneLine(ticket)}</Text>
+        </View>
+      </View>
+      {ticket.closedAt ? (
+        <Text style={styles.date}>{new Date(ticket.closedAt).toLocaleDateString('en-GB', weekday ? { weekday: 'short' } : { day: 'numeric', month: 'short' })}</Text>
+      ) : null}
+    </Row>
+  );
+}
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: ui.page },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 8 },
   title: { flex: 1, color: ui.ink },
+  allTitle: { fontSize: 22, fontWeight: '700' },
   content: { paddingBottom: 120 },
   inset: { marginHorizontal: 16 },
   sentBackCard: { borderWidth: 1, borderColor: ui.backRing },
   rowMiddle: { flex: 1, minWidth: 0 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   issue: { fontSize: 14, color: ui.body, marginTop: 2 },
+  category: { fontSize: 13, color: ui.muted, marginTop: 2 },
   nextStep: { fontSize: 13, fontWeight: '600', color: ui.navy, marginTop: 2 },
   remark: { fontSize: 14, color: ui.soonFg, marginTop: 4 },
   times: { fontSize: 12, color: ui.soonFg, marginTop: 2, fontWeight: '600' },

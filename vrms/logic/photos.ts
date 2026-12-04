@@ -49,3 +49,51 @@ export function photoResize(
   if (width <= maxSide && height <= maxSide) return null;
   return width >= height ? { width: maxSide } : { height: maxSide };
 }
+
+/**
+ * Build 5, R14: the stored photos as this phone's waiting changes leave them, so a move or a remove
+ * shows at once in the viewer and on the ticket. A change the server refuses leaves the waiting
+ * rows (it turns Not applied), so the photo comes back as it was by itself.
+ */
+export function withWaitingPhotoChanges<T extends { id: string; kind: string }>(
+  photos: T[],
+  waiting: readonly { kind: string; payload: string; created_at: string }[],
+): T[] {
+  const changes = waiting
+    .filter((row) => row.kind === 'photo.move' || row.kind === 'photo.remove')
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  if (changes.length === 0) return photos;
+  let result = photos;
+  for (const row of changes) {
+    let payload: { attachmentId?: unknown; kind?: unknown };
+    try {
+      payload = JSON.parse(row.payload) as typeof payload;
+    } catch {
+      continue;
+    }
+    if (typeof payload.attachmentId !== 'string') continue;
+    const id = payload.attachmentId;
+    if (row.kind === 'photo.remove') result = result.filter((photo) => photo.id !== id);
+    else if (typeof payload.kind === 'string') {
+      const kind = payload.kind;
+      result = result.map((photo) => (photo.id === id ? { ...photo, kind } : photo));
+    }
+  }
+  return result;
+}
+
+/**
+ * A signed photo link changes on every list read (a new signature), and swapping an Image's
+ * source on Android blanks it while the new one loads, sometimes for good (R4). The link already
+ * shown is kept while it points at the same file and stays valid for another minute; `se` is the
+ * expiry of an Azure SAS link. A link without an expiry, or a new file, is taken as given.
+ */
+export function keepSignedLink(shown: string | null | undefined, next: string, now: number): string {
+  if (!shown || shown === next) return next;
+  const [shownPath, shownQuery = ''] = shown.split('?');
+  const [nextPath] = next.split('?');
+  if (shownPath !== nextPath) return next;
+  const expiry = new URLSearchParams(shownQuery).get('se');
+  const until = expiry ? Date.parse(expiry) : NaN;
+  return Number.isFinite(until) && until - now > 60_000 ? shown : next;
+}

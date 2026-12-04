@@ -6,6 +6,7 @@ import { KeyboardAvoidingView, KeyboardStickyView } from 'react-native-keyboard-
 import ReorderableList, { reorderItems, useIsActive, useReorderableDrag } from 'react-native-reorderable-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { issueText } from '../logic/issueText';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { saveChecklist } from '../actions';
 import { useTicket } from '../hooks/useTicket';
@@ -15,7 +16,7 @@ import { canEditSteps } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
 import type { TicketDetail, TicketStep } from '../types';
-import { haptic, showToast } from '../ui/feedback';
+import { haptic, showQueued, showToast } from '../ui/feedback';
 import { useFormExit } from '../ui/FormScreen';
 import { Button, ErrorLine, IconButton, SkeletonRows } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
@@ -114,7 +115,8 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
         return;
       }
       haptic.success();
-      showToast(result.state === 'saved' ? 'Steps saved' : offline ? 'Saved. It sends when you’re back.' : 'Saved on this phone. Waiting to send.');
+      if (result.state === 'saved') showToast('Steps saved');
+      else showQueued();
       done(() => navigation.goBack());
     } catch {
       haptic.warning();
@@ -157,7 +159,7 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
           contentContainerStyle={styles.stack}
           ListHeaderComponent={
             <View style={{ gap: 6, marginBottom: 10 }}>
-              <Text style={styles.title}>{issue.description}</Text>
+              <Text style={styles.title}>{issueText(issue.description)}</Text>
               <Text style={type.cap}>
                 {ticket.vehiclePlate} · {steps.length} {steps.length === 1 ? 'step' : 'steps'}
               </Text>
@@ -322,7 +324,7 @@ const styles = StyleSheet.create({
   doneButton: { marginLeft: 'auto', minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 12 },
   doneText: { fontSize: 14, fontWeight: '600', color: ui.navy },
   closed: { minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', gap: 10, paddingRight: 8 },
-  box: { width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: '#c3c9d6', alignItems: 'center', justifyContent: 'center' },
+  box: { width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: ui.muted, alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: ui.navy, borderColor: ui.navy },
   tag: { fontSize: 11, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   error: { fontSize: 13, color: ui.lateFg, fontWeight: '600' },

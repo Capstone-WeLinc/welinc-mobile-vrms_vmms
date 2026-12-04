@@ -95,12 +95,17 @@ export function IconWell({ icon: Icon, bg = ui.soft, color = ui.body }: { icon: 
   );
 }
 
-export function SectionHead({ title, count, note }: { title: string; count?: number; note?: string }) {
+export function SectionHead({ title, count, note, action }: { title: string; count?: number; note?: string; action?: { label: string; hint: string; onPress: () => void } }) {
   return (
     <View style={styles.sectionHead} accessibilityRole="header">
       <Text style={type.h2}>{title}</Text>
       {count !== undefined ? <Text style={type.cap}>{count}</Text> : null}
       {note ? <Text style={[type.cap, { marginLeft: 'auto' }]}>{note}</Text> : null}
+      {action ? (
+        <Pressable onPress={action.onPress} hitSlop={{ top: 14, bottom: 14, left: 16, right: 16 }} style={{ marginLeft: 'auto' }} accessibilityRole="button" accessibilityLabel={action.hint}>
+          <Text style={styles.sectionAction}>{action.label}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -252,6 +257,25 @@ export function UnderlineTabs<T extends string>({
   );
 }
 
+/** The chief's three parts of the Repairs tab (D4b M1), as one segmented control. */
+export function Segments<T extends string>({ tabs, current, onChange }: { tabs: { key: T; label: string; count?: number }[]; current: T; onChange: (key: T) => void }) {
+  return (
+    <View style={styles.segments} accessibilityRole="tablist">
+      {tabs.map((tab) => {
+        const on = tab.key === current;
+        return (
+          <Pressable key={tab.key} onPress={() => onChange(tab.key)} accessibilityRole="tab" accessibilityState={{ selected: on }} style={[styles.segment, on && styles.segmentOn]}>
+            <Text style={[styles.segmentText, on && { color: ui.navy }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+              {tab.label}
+            </Text>
+            {tab.count ? <Text style={styles.tabBadge}>{tab.count}</Text> : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 /**
  * The job's tracker (AC-8, AC-13): done steps navy with a tick, the current one ringed (amber
  * when the job was sent back). Each step draws its own half lines behind its dot, so no line is
@@ -380,6 +404,11 @@ export const styles = StyleSheet.create({
   dueText: { fontSize: 13, fontWeight: '700' },
   ringText: { flex: 1, textAlign: 'center', textAlignVertical: 'center', lineHeight: 44, fontFamily: 'monospace', fontSize: 12, fontWeight: '600' },
   well: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  sectionAction: { fontSize: 14, fontWeight: '600', color: ui.navy },
+  segments: { flexDirection: 'row', gap: 4, padding: 4, marginHorizontal: 16, marginTop: 6, marginBottom: 4, borderRadius: 16, backgroundColor: ui.chip },
+  segment: { flex: 1, minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 12 },
+  segmentOn: { backgroundColor: ui.card },
+  segmentText: { fontSize: 14, fontWeight: '600', color: ui.body, flexShrink: 1 },
   sectionHead: { flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 8 },
   card: { backgroundColor: ui.card, borderRadius: radius.card, overflow: 'hidden', elevation: 1, shadowColor: ui.navyDeep, shadowOpacity: 0.05, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } },
   cardInset: { marginHorizontal: 16 },
