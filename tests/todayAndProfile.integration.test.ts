@@ -1,6 +1,6 @@
 import type { MaintenanceSchedule } from "../database/tables";
 import type { NotificationPreference, NotificationPreferences } from "../vrms/logic/push";
-import { buildTodayRows, chiefSummary, syncPill, vmmsTodaySchedules, type VrmsTodayItem } from "../services/todayList";
+import { buildTodayRows, syncPill, todayPill, vmmsTodaySchedules, type VrmsTodayItem } from "../services/todayList";
 import {
   backToDefault,
   preferenceBanners,
@@ -82,10 +82,7 @@ describe("Today list (AC-35)", () => {
     ]);
   });
 
-  test("the chief row and the Offline pill", () => {
-    expect(chiefSummary({ toCheck: 3, transfers: 1 })).toBe("3 to check, 1 transfer");
-    expect(chiefSummary({ toCheck: 0, transfers: 2 })).toBe("2 transfers");
-    expect(chiefSummary({ toCheck: 0, transfers: 0 })).toBeNull();
+  test("the Offline pill", () => {
     const now = new Date("2026-12-03T10:00:00.000Z");
     expect(syncPill("offline", "2026-12-03T09:15:00.000Z", now)).toEqual({ offline: true, lastSynced: "Last synced 45 min ago" });
     expect(syncPill("online", null, now)).toEqual({ offline: false, lastSynced: null });
@@ -150,4 +147,13 @@ describe("Repair notifications (AC-33, AC-34)", () => {
     });
     expect(resetAll(view.types).changes.map((c) => c.type)).toEqual(["ticket.verified"]);
   });
+});
+
+test("Today's pill says how late, or when it is due", () => {
+  const now = new Date(2026, 11, 3, 12, 0);
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 0).toISOString();
+  expect(todayPill({ system: "VRMS", band: 0, at: at(1, 9) }, now)).toEqual({ text: "2 days late", tone: "late" });
+  expect(todayPill({ system: "VRMS", band: 0, at: at(3, 9) }, now)).toEqual({ text: "3 h late", tone: "late" });
+  expect(todayPill({ system: "VMMS", band: 1, at: at(3, 0) }, now)).toEqual({ text: "Today", tone: "soon" });
+  expect(todayPill({ system: "VRMS", band: 2, at: null }, now)).toBeNull();
 });

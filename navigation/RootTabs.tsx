@@ -3,10 +3,11 @@ import { createBottomTabNavigator, type BottomTabBarProps } from "@react-navigat
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { ScreenKey } from "../vrms/logic/audiences";
+import { FORM_ROUTES, FULL_SCREEN_ROUTES, repairsScreens } from "../vrms/screens";
+import { WorkOrderDetailScreen } from "../screens/WorkOrderDetailScreen";
 import type {
   DashboardStackParams,
   InboxStackParams,
-  MyTicketsParams,
   ProfileStackParams,
   RepairsStackParams,
   RootTabParams,
@@ -18,8 +19,15 @@ import type {
 // show what they showed before the navigator (PR 2a changes structure, not looks).
 
 export type ShellRender = {
-  /** The content of a tab's root screen; Repairs also gets the ticket to open. */
-  screen: (key: ScreenKey, repairs?: MyTicketsParams) => ReactNode;
+  /** The content of a shell tab's root screen (Repairs draws its own). */
+  screen: (key: Exclude<ScreenKey, "repairs">) => ReactNode;
+  /** Profile > Repair notifications (AC-33). */
+  repairNotifications: (goBack: () => void) => ReactNode;
+  /** Inbox > Fuel approvals, for VMMS's chief mechanic. */
+  fuelApprovals: (goBack: () => void) => ReactNode;
+  /** Profile > Personal details and Password and security (AC-33). */
+  personalDetails: () => ReactNode;
+  changePassword: () => ReactNode;
 };
 
 const ShellContext = createContext<ShellRender | null>(null);
@@ -46,20 +54,49 @@ function DashboardHome() {
 function WorkOrdersHome() {
   return <>{useShellRender().screen("work-orders")}</>;
 }
-function MyTickets({ route }: NativeStackScreenProps<RepairsStackParams, "MyTickets">) {
-  return <>{useShellRender().screen("repairs", route.params)}</>;
-}
+
+// The ticket and the screens it opens, registered by name (vrms/screens/index.ts)
+const flowScreens = Object.entries(repairsScreens).filter(([name, component]) => name !== "MyTickets" && component) as [
+  keyof RepairsStackParams,
+  NonNullable<(typeof repairsScreens)[keyof RepairsStackParams]>,
+][];
+// Full screen forms (Return, Verify and close, Turn down a transfer, and the mechanic ones as they
+// ship): no swipe back, so typed text only leaves through the form's own guard
+const formRoutes = new Set<string>(FORM_ROUTES);
+const formOptions = { gestureEnabled: false, headerShown: false } as const;
+const flowOptions = (name: string) => (formRoutes.has(name) ? formOptions : undefined);
 function InboxHome() {
   return <>{useShellRender().screen("notifications")}</>;
 }
 function ProfileHome() {
   return <>{useShellRender().screen("profile")}</>;
 }
+function RepairNotificationsRoute({ navigation }: NativeStackScreenProps<ProfileStackParams, "RepairNotifications">) {
+  return <>{useShellRender().repairNotifications(() => navigation.goBack())}</>;
+}
+function FuelApprovalsRoute({ navigation }: NativeStackScreenProps<InboxStackParams, "FuelApprovals">) {
+  return <>{useShellRender().fuelApprovals(() => navigation.goBack())}</>;
+}
+function PersonalDetailsRoute() {
+  return <>{useShellRender().personalDetails()}</>;
+}
+function ChangePasswordRoute() {
+  return <>{useShellRender().changePassword()}</>;
+}
 
 function DashboardTab() {
   return (
     <DashboardStack.Navigator screenOptions={stackOptions}>
       <DashboardStack.Screen name="DashboardHome" component={DashboardHome} />
+      <DashboardStack.Screen name="WorkOrder" component={WorkOrderDetailScreen} />
+      {flowScreens.map(([name, component]) => (
+        <DashboardStack.Screen
+          key={name}
+          name={name as Exclude<keyof RepairsStackParams, "MyTickets">}
+          component={component}
+          options={flowOptions(name)}
+        />
+      ))}
     </DashboardStack.Navigator>
   );
 }
@@ -67,13 +104,17 @@ function WorkOrdersTab() {
   return (
     <WorkOrdersStack.Navigator screenOptions={stackOptions}>
       <WorkOrdersStack.Screen name="WorkOrdersHome" component={WorkOrdersHome} />
+      <WorkOrdersStack.Screen name="WorkOrder" component={WorkOrderDetailScreen} />
     </WorkOrdersStack.Navigator>
   );
 }
 function RepairsTab() {
   return (
     <RepairsStack.Navigator screenOptions={stackOptions}>
-      <RepairsStack.Screen name="MyTickets" component={MyTickets} />
+      {repairsScreens.MyTickets ? <RepairsStack.Screen name="MyTickets" component={repairsScreens.MyTickets} /> : null}
+      {flowScreens.map(([name, component]) => (
+        <RepairsStack.Screen key={name} name={name} component={component} options={flowOptions(name)} />
+      ))}
     </RepairsStack.Navigator>
   );
 }
@@ -81,6 +122,16 @@ function InboxTab() {
   return (
     <InboxStack.Navigator screenOptions={stackOptions}>
       <InboxStack.Screen name="InboxHome" component={InboxHome} />
+      <InboxStack.Screen name="FuelApprovals" component={FuelApprovalsRoute} />
+      <InboxStack.Screen name="WorkOrder" component={WorkOrderDetailScreen} />
+      {flowScreens.map(([name, component]) => (
+        <InboxStack.Screen
+          key={name}
+          name={name as Exclude<keyof RepairsStackParams, "MyTickets">}
+          component={component}
+          options={flowOptions(name)}
+        />
+      ))}
     </InboxStack.Navigator>
   );
 }
@@ -88,6 +139,9 @@ function ProfileTab() {
   return (
     <ProfileStack.Navigator screenOptions={stackOptions}>
       <ProfileStack.Screen name="ProfileHome" component={ProfileHome} />
+      <ProfileStack.Screen name="RepairNotifications" component={RepairNotificationsRoute} />
+      <ProfileStack.Screen name="PersonalDetails" component={PersonalDetailsRoute} options={formOptions} />
+      <ProfileStack.Screen name="ChangePassword" component={ChangePasswordRoute} options={formOptions} />
     </ProfileStack.Navigator>
   );
 }
@@ -105,7 +159,7 @@ type Props = {
   tabs: ScreenKey[];
   /** The home tab: the app opens on it and Android back on another tab's root returns to it. */
   home: ScreenKey;
-  /** Today's header and tab row, drawn above the screens. */
+  /** The bottom tab bar (AC-1). */
   tabBar: (props: BottomTabBarProps) => ReactNode;
 };
 
@@ -115,11 +169,16 @@ export function RootTabs({ tabs, home, tabBar }: Props) {
       initialRouteName={home}
       backBehavior="initialRoute"
       tabBar={tabBar}
-      screenOptions={{ headerShown: false, tabBarPosition: "top", sceneStyle: { backgroundColor: "#f1f5f9" } }}
+      screenOptions={{ headerShown: false, tabBarPosition: "bottom", sceneStyle: { backgroundColor: "#f1f5f9" } }}
     >
       {tabs.map((key) => (
         <Tab.Screen key={key} name={key} component={TAB_COMPONENTS[key]} />
       ))}
     </Tab.Navigator>
   );
+}
+
+/** Every form is drawn full screen (no tab bar, no working on bar) and is in each ticket stack. */
+export function formsAreFullScreen(): boolean {
+  return FORM_ROUTES.every((name) => FULL_SCREEN_ROUTES.includes(name) && flowScreens.some(([flow]) => flow === name));
 }

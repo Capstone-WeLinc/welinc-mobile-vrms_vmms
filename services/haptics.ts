@@ -12,9 +12,13 @@ function run(android: Haptics.AndroidHaptics, ios: () => Promise<void>): void {
   void done.catch(() => undefined);
 }
 
-/** A step ticked or unticked. */
+/**
+ * A step ticked or unticked. On Android this one uses the vibrator (impactAsync), not a haptic
+ * feedback type, so it buzzes even when the phone's touch vibration is off (the retest showed it).
+ */
 export function hapticTick(): void {
-  run(Haptics.AndroidHaptics.Virtual_Key, () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
+  const style = Platform.OS === "android" ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light;
+  void Haptics.impactAsync(style).catch(() => undefined);
 }
 
 /** A move succeeded (Start work, Send for verification, Verify and close, Return, Approve, Reject, Withdraw). */

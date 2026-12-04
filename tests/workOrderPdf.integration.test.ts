@@ -52,3 +52,16 @@ test("renders an empty checklist state when there are no execution items", () =>
 
   expect(html).toContain("No checklist items are available for this work order.");
 });
+
+test("a schedule detail the work order also carries prints once", () => {
+  const html = buildWorkOrderPdfHtml({
+    ...workOrder,
+    scheduleDetails: [
+      { label: "Created", value: "Nov 23, 2026" },
+      { label: "Scheduled start", value: "Nov 24, 2026" },
+    ],
+  });
+
+  expect(html.match(/Nov 23, 2026/g)).toHaveLength(1);
+  expect(html.match(/Nov 24, 2026/g)).toHaveLength(1);
+});

@@ -8,11 +8,10 @@ test("toggles password visibility from the login field", async () => {
     <LoginScreen
       authService={new AuthService("http://localhost:3000")}
       onAuthenticated={jest.fn()}
-      onBack={jest.fn()}
       onForgotPassword={jest.fn()}
     />,
   );
-  const passwordInput = view.getByPlaceholderText("Enter password");
+  const passwordInput = view.getByLabelText("Password");
 
   expect(passwordInput.props.secureTextEntry).toBe(true);
   await fireEvent.press(view.getByRole("button", { name: "Show password" }));
@@ -38,7 +37,6 @@ test("requests a reset code, resets the password, and returns to sign-in", async
     <LoginScreen
       authService={authService}
       onAuthenticated={jest.fn()}
-      onBack={jest.fn()}
       onForgotPassword={onForgotPassword}
     />,
   );
@@ -70,26 +68,26 @@ test("requests a reset code, resets the password, and returns to sign-in", async
     expect(view.getByText("Set a new password")).toBeTruthy();
   });
   expect(
-    view.getByPlaceholderText("New Password").props.secureTextEntry,
+    view.getByLabelText("New password").props.secureTextEntry,
   ).toBe(true);
-  await fireEvent.press(view.getByRole("button", { name: "Show password" }));
+  await fireEvent.press(view.getByRole("button", { name: "Show new password" }));
   expect(
-    view.getByPlaceholderText("New Password").props.secureTextEntry,
+    view.getByLabelText("New password").props.secureTextEntry,
   ).toBe(false);
-  await fireEvent.press(view.getByRole("button", { name: "Hide password" }));
+  await fireEvent.press(view.getByRole("button", { name: "Hide new password" }));
   expect(
-    view.getByPlaceholderText("New Password").props.secureTextEntry,
+    view.getByLabelText("New password").props.secureTextEntry,
   ).toBe(true);
 
   await fireEvent.changeText(
-    view.getByPlaceholderText("New Password"),
+    view.getByLabelText("New password"),
     "NewPassword1!",
   );
   await fireEvent.changeText(
-    view.getByPlaceholderText("Confirm Password"),
+    view.getByLabelText("Confirm password"),
     "NewPassword1!",
   );
-  await fireEvent.press(view.getByRole("button", { name: "Change Password" }));
+  await fireEvent.press(view.getByRole("button", { name: "Change password" }));
 
   await waitFor(() => {
     expect(resetPassword).toHaveBeenCalledWith({
@@ -132,14 +130,14 @@ test("rejects a password that does not meet the auth policy", async () => {
   await fireEvent.press(view.getByRole("button", { name: "Verify" }));
   await waitFor(() => expect(view.getByText("Set a new password")).toBeTruthy());
   await fireEvent.changeText(
-    view.getByPlaceholderText("New Password"),
+    view.getByLabelText("New password"),
     "weak",
   );
   await fireEvent.changeText(
-    view.getByPlaceholderText("Confirm Password"),
+    view.getByLabelText("Confirm password"),
     "weak",
   );
-  await fireEvent.press(view.getByRole("button", { name: "Change Password" }));
+  await fireEvent.press(view.getByRole("button", { name: "Change password" }));
 
   expect(
     view.getByText("Password doesn't meet all requirements."),

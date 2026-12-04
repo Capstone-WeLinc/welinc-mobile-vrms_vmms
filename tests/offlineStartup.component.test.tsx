@@ -32,6 +32,8 @@ jest.mock("../services/AuthService", () => ({
 jest.mock("../database/database", () => ({
   initializeDatabase: mockInitializeDatabase,
   clearDatabase: mockClearDatabase,
+  getMaintenanceSchedules: jest.fn().mockResolvedValue([]),
+  getVehicles: jest.fn().mockResolvedValue([]),
 }));
 
 jest.mock("../services/useNotifications", () => ({
@@ -43,10 +45,6 @@ jest.mock("../services/useNotifications", () => ({
     refresh: jest.fn().mockResolvedValue(undefined),
     markRead: jest.fn().mockResolvedValue(undefined),
   }),
-}));
-
-jest.mock("../screens/SplashScreen", () => ({
-  SplashScreen: () => null,
 }));
 
 // Load App after its startup dependencies have been mocked.

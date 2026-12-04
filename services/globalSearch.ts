@@ -39,15 +39,27 @@ export interface NotificationSearchItem {
 
 export type GlobalSearchItem = WorkOrderSearchItem | NotificationSearchItem;
 
-export type GlobalSearchDestination =
-  | { screen: "work-orders"; workOrderId: string }
-  | { screen: "notifications" };
+/**
+ * The chief's name by work order id. A work order only carries the name once its checklist was
+ * started, so an untouched one takes it from another work order with the same chief.
+ */
+export function chiefNamesByOrder(
+  orders: { id: string; chiefMechanicId: string | null; chiefMechanic: string }[],
+): Map<string, string> {
+  const byChief = new Map<string | null, string>();
+  for (const order of orders) {
+    if (order.chiefMechanicId && order.chiefMechanic) byChief.set(order.chiefMechanicId, order.chiefMechanic);
+  }
+  return new Map(orders.map((order) => [order.id, order.chiefMechanic || (byChief.get(order.chiefMechanicId) ?? "")]));
+}
 
 export function buildWorkOrderSearchItems(
   schedules: SearchableSchedule[],
   vehicles: SearchableVehicle[],
   userId: string,
   accessRole: "mechanic" | "chiefMechanic",
+  /** The chief's name by work order id (chiefNamesByOrder). */
+  chiefNames: ReadonlyMap<string, string> = new Map(),
 ): WorkOrderSearchItem[] {
   const vehiclesById = new Map(vehicles.map((vehicle) => [vehicle.id, vehicle]));
 
@@ -74,6 +86,7 @@ export function buildWorkOrderSearchItems(
         schedule.status,
         schedule.priority,
         schedule.assignedMechanic,
+        chiefNames.get(schedule.id),
         vehicle?.plateNumber,
         vehicle?.model,
       ]
@@ -119,16 +132,4 @@ export function filterGlobalSearchItems(
   return items.filter((item) =>
     item.searchText.toLowerCase().includes(normalizedQuery),
   );
-}
-
-export function getGlobalSearchDestination(
-  item: GlobalSearchItem,
-): GlobalSearchDestination {
-  if (item.kind === "work-order") {
-    return { screen: "work-orders", workOrderId: item.workOrderId };
-  }
-
-  return item.notification.scheduleId
-    ? { screen: "work-orders", workOrderId: item.notification.scheduleId }
-    : { screen: "notifications" };
 }

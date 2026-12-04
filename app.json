@@ -3,7 +3,7 @@
     "name": "welinc-mobile-vrms_vmms",
     "slug": "welinc-mobile-vrms_vmms",
     "owner": "welinc",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -12,9 +12,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0f1445",
         "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
@@ -33,6 +32,14 @@
           "enableFileSharing": true
         }
       ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0f1445",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200
+        }
+      ],
       "expo-sqlite",
       "expo-status-bar",
       "expo-notifications"
@@ -47,6 +54,10 @@
     },
     "updates": {
       "url": "https://u.expo.dev/fafef85d-2c75-4e30-907d-31f6a616be9f"
+    },
+    "androidNavigationBar": {
+      "enforceContrast": false,
+      "barStyle": "dark-content"
     }
   }
 }

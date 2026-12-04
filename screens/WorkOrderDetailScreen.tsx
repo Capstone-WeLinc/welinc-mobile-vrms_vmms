@@ -1,0 +1,2323 @@
+import {
+  getChangedExecutionItems,
+  getChangedPartsSubmissionError,
+  getChecklistSubmissionError,
+  calculatePartLineTotal,
+  mergeUploadedAttachments,
+  normalizePartDetailEntries,
+  type PartDetailEntry,
+} from "./workOrderSubmission";
+import { isWorkOrderStartDateReached } from "./workOrderStartDate";
+import {
+  canOpenWorkOrder,
+  isAwaitingChiefReview,
+} from "./workOrderReview";
+import {
+  wasInProgressBeforeOverdue,
+} from "./workOrderDashboardFilter";
+import { formatWorkOrderDate as formatReadableDate } from "../services/workOrderDates";
+import { isLaterDateOnly, isValidDateOnly } from "./scheduleExtensionDate";
+import { buildWorkOrderPdfHtml } from "./workOrderPdf";
+import {
+  getAutomaticInspectionRemark,
+  type InspectionRemark,
+} from "./inspectionRemark";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { haptic, showToast } from "../vrms/ui/feedback";
+import { Camera, ChevronLeft, FileDown, Image as ImageIcon, MoreHorizontal, Sparkles } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Sheet, type SheetHandle } from "../vrms/ui/Sheet";
+import { Button, Card, DueTag, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from "../vrms/ui/primitives";
+import { TOUCH, radius, type, ui } from "../vrms/ui/tokens";
+import { WORK_ORDER_TRACKER, checklistCount, priorityTag, statusText, workOrderCue, workOrderTrack } from "./workOrderLook";
+import {
+  ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
+  Image,
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import * as ImagePicker from "expo-image-picker";
+import * as DocumentPicker from "expo-document-picker";
+import * as Print from "expo-print";
+import * as FileSystemLegacy from "expo-file-system/legacy";
+import * as SecureStore from "expo-secure-store";
+import { File, Paths } from "expo-file-system";
+import { attachmentCacheDirectory } from "../services/userData";
+
+import type {
+  CreatedMaintenanceScheduleExtension,
+  MaintenanceScheduleExtensionHistory,
+  MaintenanceScheduleExtensionRequest,
+} from "../services/AuthService";
+import { API_BASE_URL, AuthService } from "../services/AuthService";
+import {
+  WorkOrderAnalyticsService,
+  type WorkOrderRecommendationsResponse,
+} from "../services/WorkOrderAnalyticsService";
+import { getDatabase } from "../database/database";
+import { ChecklistRepository } from "../repositories/ChecklistRepository";
+import { MaintenanceRepository } from "../repositories/MaintenanceRepository";
+
+
+import { useWorkOrderDeps, type WorkOrderRouteParams } from "./workOrderDeps";
+import {
+  calculateWorkOrderPartsCost,
+  formatPeso,
+  repairReferralStatusLabel,
+  repairReferralSubmissionMessage,
+  formatRepairStatus,
+  getApiErrorMessage,
+  formatManilaTimestamp,
+  parseWorkOrderProgress,
+  createDefaultPartDetailEntry,
+  buildExecutionItems,
+  reconcileExecutionItems,
+  buildInspectionItems,
+  reconcileInspectionItems,
+  resolveChecklistTemplate,
+  parseAiExecutionSections,
+  loadWorkOrdersFromCache,
+  WORK_ORDER_PDF_DIRECTORY_KEY,
+  type ExecutionItem,
+  type InspectionItem,
+  type StepKey,
+  type PdfExportModalState,
+  type WorkOrder,
+} from "./workOrderModel";
+
+type Props = {
+  route: { params: WorkOrderRouteParams };
+  navigation: { goBack: () => void };
+};
+
+// VRMS spec 0035 child 0002, row 76 (qa 2): the work order is a real stack screen. It takes the
+// work order id as a route param, so Android back and Back return to where it was opened
+// (the Maintenance list, the Dashboard or the Inbox), and the list keeps its place.
+export function WorkOrderDetailScreen({ route, navigation }: Props) {
+  const { accessRole, user, syncService } = useWorkOrderDeps();
+  const selectedOrderId = route.params.workOrderId;
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const localSaveQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const syncWarningShown = useRef(false);
+  const progressRevision = useRef(new Map<string, number>());
+  const actionInFlight = useRef(false);
+  const [savingAction, setSavingAction] = useState(false);
+  const [isExportingPDF, setIsExportingPDF] = useState(false);
+  // PDF export feedback is a toast now (AC-5's look); the menu row shows the busy state
+  const setPdfExportModal = (state: PdfExportModalState) => {
+    if (state.status === "preparing") showToast("Preparing the PDF");
+    else if (state.status === "success") showToast("PDF saved", { description: state.message });
+    else if (state.status === "error") showToast("Couldn't export the PDF", { description: state.message });
+    else if (state.status === "cancelled") showToast("Export cancelled", { description: "No PDF was saved. Try again and choose a folder." });
+    else if (state.status === "print") showToast("Print dialog opened", { description: "Choose Save as PDF to finish." });
+  };
+  const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [pullRefreshing, setPullRefreshing] = useState(false);
+  const [reloadVersion, setReloadVersion] = useState(0);
+  const [activeStep, setActiveStep] = useState<StepKey>("details");
+  const [checklistRequiredError, setChecklistRequiredError] = useState<string | null>(null);
+  const detailScrollRef = useRef<ScrollView | null>(null);
+  const detailViewportHeightRef = useRef(0);
+  const executionDetailCardTopRef = useRef(0);
+  const focusedExecutionCardLayoutRef = useRef<{ y: number; height: number } | null>(null);
+  const executionCardLayoutsRef = useRef(new Map<string, { y: number; height: number }>());
+  const maintenanceRemarksLayoutRef = useRef<{ y: number; height: number } | null>(null);
+  const keyboardVisibleRef = useRef(false);
+  const [detailViewportHeight, setDetailViewportHeight] = useState(0);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [extensionPanelOpen, setExtensionPanelOpen] = useState(false);
+  const [extensionHistory, setExtensionHistory] =
+    useState<MaintenanceScheduleExtensionHistory | null>(null);
+  const [extensionHistoryLoading, setExtensionHistoryLoading] = useState(false);
+  const [extensionHistoryError, setExtensionHistoryError] = useState<string | null>(null);
+  const [extensionRequestedDueDate, setExtensionRequestedDueDate] = useState("");
+  const [extensionReason, setExtensionReason] = useState("");
+  const [extensionSubmitting, setExtensionSubmitting] = useState(false);
+  const [extensionSuccessMessage, setExtensionSuccessMessage] = useState<string | null>(null);
+  const [activePartSuggestionItemId, setActivePartSuggestionItemId] = useState<string | null>(null);
+  const [previewAttachmentUri, setPreviewAttachmentUri] = useState<string | null>(null);
+  const [aiAdvisoryLoading, setAiAdvisoryLoading] = useState(false);
+  const [aiRecommendations, setAiRecommendations] =
+    useState<WorkOrderRecommendationsResponse | null>(null);
+  const extensionHistoryRequestId = useRef(0);
+  const insets = useSafeAreaInsets();
+  const menuSheet = useRef<SheetHandle>(null);
+  const startSheet = useRef<SheetHandle>(null);
+  const checklistSheet = useRef<SheetHandle>(null);
+  const attachSheet = useRef<SheetHandle>(null);
+  const attachTarget = useRef<{ orderId: string; itemId: string } | null>(null);
+  const openAttachSheet = (orderId: string, itemId: string) => {
+    attachTarget.current = { orderId, itemId };
+    attachSheet.current?.open();
+  };
+  useEffect(() => {
+    if (checklistRequiredError) checklistSheet.current?.open();
+  }, [checklistRequiredError]);
+
+  const centerFocusedExecutionCard = useCallback(() => {
+    const scroll = detailScrollRef.current;
+    const layout = focusedExecutionCardLayoutRef.current;
+    const viewportHeight = detailViewportHeightRef.current;
+    if (!scroll || !layout || viewportHeight <= 0) return;
+
+    scroll.scrollTo({
+      y: Math.max(
+        0,
+        executionDetailCardTopRef.current + layout.y + (layout.height - viewportHeight) / 2,
+      ),
+      animated: true,
+    });
+  }, []);
+
+  const focusExecutionCard = useCallback(
+    (layout: { y: number; height: number } | null) => {
+      focusedExecutionCardLayoutRef.current = layout;
+      if (layout && keyboardVisibleRef.current) {
+        requestAnimationFrame(() => centerFocusedExecutionCard());
+      }
+    },
+    [centerFocusedExecutionCard],
+  );
+
+  useEffect(() => {
+    const keyboardDidShow = Keyboard.addListener("keyboardDidShow", () => {
+      keyboardVisibleRef.current = true;
+      setKeyboardVisible(true);
+      requestAnimationFrame(() => centerFocusedExecutionCard());
+    });
+    const keyboardDidHide = Keyboard.addListener("keyboardDidHide", () => {
+      keyboardVisibleRef.current = false;
+      focusedExecutionCardLayoutRef.current = null;
+      setKeyboardVisible(false);
+    });
+
+    return () => {
+      keyboardDidShow.remove();
+      keyboardDidHide.remove();
+    };
+  }, [centerFocusedExecutionCard]);
+
+
+  const closeOrder = () => navigation.goBack();
+
+  const refreshWorkOrders = () => {
+    if (isLoading || pullRefreshing) return;
+    setPullRefreshing(true);
+    const reloadFromCache = () => setReloadVersion((version) => version + 1);
+    if (syncService) {
+      void syncService.sync()
+        .then(result => {
+          if (result.status === "offline") showToast("You're offline", { description: "Showing the copy saved on this phone." });
+        })
+        .catch(() => showToast("Couldn't refresh", { description: "Showing the copy saved on this phone. Pull down to try again." }))
+        .finally(reloadFromCache);
+    } else {
+      reloadFromCache();
+    }
+  };
+
+  const refreshControl = <RefreshControl refreshing={pullRefreshing} onRefresh={refreshWorkOrders} colors={[ui.navy]} tintColor={ui.navy} />;
+
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadWorkOrders(): Promise<void> {
+      setIsLoading(true);
+      try {
+        // The list already synced; the work order reads the cache (pull down syncs again).
+        const converted = await loadWorkOrdersFromCache();
+        if (!mounted) return;
+        setWorkOrders(converted);
+        const target = converted.find(
+          (order) => order.id === selectedOrderId && canOpenWorkOrder(order, accessRole, user.id),
+        );
+        if (!target && reloadVersion === 0) {
+          showToast("Work order unavailable", {
+            description: "It may have been removed or reassigned. Refresh your work orders and try again.",
+          });
+          navigation.goBack();
+        }
+      } catch (error) {
+        console.error("[WorkOrderDetailScreen] Failed to load the work order", error);
+        if (mounted && reloadVersion === 0) {
+          showToast("Couldn't open the work order", { description: "Check your connection and try again." });
+          navigation.goBack();
+        }
+      } finally {
+        if (mounted) {
+          setIsLoading(false);
+          setPullRefreshing(false);
+        }
+      }
+    }
+
+    void loadWorkOrders();
+    return () => {
+      mounted = false;
+    };
+    // navigation is stable for the screen's life; the id never changes for one screen
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessRole, user.id, reloadVersion]);
+
+  useEffect(() => {
+    if (!selectedOrderId) {
+      return;
+    }
+
+    let mounted = true;
+
+    async function loadExecutionItemsForSelectedOrder(): Promise<void> {
+      try {
+        const db = await getDatabase();
+        const checklistRepo = new ChecklistRepository(db);
+        const currentOrder = workOrders.find(
+          (order) => order.id === selectedOrderId,
+        );
+
+        if (!currentOrder) {
+          return;
+        }
+
+        const resolvedTemplate = await resolveChecklistTemplate(
+          checklistRepo,
+          currentOrder.checklistTemplateId,
+          currentOrder.checklistTemplateId ? currentOrder.maintenanceType : null,
+        );
+
+        if (!mounted) {
+          return;
+        }
+
+        const executionItems = buildExecutionItems(
+          resolvedTemplate.templateItems,
+        );
+        const savedProgress = parseWorkOrderProgress(
+          currentOrder.workOrderProgress,
+          executionItems,
+        );
+
+        setWorkOrders((current) =>
+          current.map((order) => {
+            if (order.id !== selectedOrderId) {
+              return order;
+            }
+
+            const savedPartDetails = normalizePartDetailEntries(order.partDetails);
+            const partDetails = executionItems.reduce<
+              Record<string, PartDetailEntry>
+            >(
+              (accumulator, item) => ({
+                ...accumulator,
+                [item.id]:
+                  savedPartDetails[item.id] ?? createDefaultPartDetailEntry(),
+              }),
+              {},
+            );
+
+            return {
+              ...order,
+              executionItems: reconcileExecutionItems(
+                executionItems,
+                savedProgress.executionItems,
+              ),
+              partDetails,
+              inspectionItems: reconcileInspectionItems(
+                reconcileExecutionItems(executionItems, savedProgress.executionItems),
+                savedProgress.inspectionItems,
+              ),
+              workOrderProgress: currentOrder.workOrderProgress,
+            };
+          }),
+        );
+      } catch (error) {
+        console.error(
+          "[WorkOrderScreen] Failed to load checklist items for selected work order",
+          error,
+        );
+      }
+    }
+
+    loadExecutionItemsForSelectedOrder();
+
+    return () => {
+      mounted = false;
+    };
+    // The loader updates workOrders, so including it here would rerun the loader
+    // after its own update. A new order selection triggers the required reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedOrderId]);
+
+  const loadAiAdvisory = useCallback(async (order: WorkOrder) => {
+    setAiAdvisoryLoading(true);
+    try {
+      const analyticsService = new WorkOrderAnalyticsService();
+      const result = await analyticsService.getWorkOrderRecommendations(
+        order.id,
+        order.maintenanceType,
+        order.plate,
+        order.executionItems.map((item) => ({ text: item.label })),
+      );
+      setAiRecommendations(result);
+    } catch (err) {
+      console.error("[WorkOrderScreen] Failed to load AI recommendations", err);
+    } finally {
+      setAiAdvisoryLoading(false);
+    }
+  }, []);
+
+  const selectedOrderRecord =
+    workOrders.find((order) => order.id === selectedOrderId) ?? null;
+  // Older/offline work-order progress may not contain collections added in a
+  // newer app version. Normalize at the selection boundary before rendering.
+  const selectedOrder = selectedOrderRecord
+    ? {
+        ...selectedOrderRecord,
+        executionItems: Array.isArray(selectedOrderRecord.executionItems)
+          ? selectedOrderRecord.executionItems
+          : [],
+        partDetails: normalizePartDetailEntries(selectedOrderRecord.partDetails),
+        inspectionItems: Array.isArray(selectedOrderRecord.inspectionItems)
+          ? selectedOrderRecord.inspectionItems
+          : [],
+        scheduleDetails: Array.isArray(selectedOrderRecord.scheduleDetails)
+          ? selectedOrderRecord.scheduleDetails
+          : [],
+      }
+    : null;
+
+  const partNameSuggestions = useMemo(() => {
+    const names = new Set<string>();
+    workOrders.forEach((order) => {
+      if (order.id === selectedOrderId) return;
+      Object.values(order.partDetails).forEach((entry) => {
+        const name = entry.partsUsed.trim();
+        if (name) names.add(name);
+      });
+    });
+    return [...names].sort((left, right) => left.localeCompare(right));
+  }, [selectedOrderId, workOrders]);
+
+  useEffect(() => {
+    // Clear recommendations as soon as the selected order changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setAiRecommendations(null);
+    setAiAdvisoryLoading(false);
+  }, [selectedOrderId]);
+
+  const persistWorkOrder = (order: WorkOrder, _status?: string, action = "SAVE") => {
+    const partDetails = normalizePartDetailEntries(order.partDetails);
+    const partsCost = calculateWorkOrderPartsCost({ ...order, partDetails });
+    const laborCost = Number(order.laborCost);
+    const totalCost = Number.isFinite(laborCost) && laborCost >= 0
+      ? Math.round((partsCost + laborCost + Number.EPSILON) * 100) / 100
+      : null;
+    const progress = {
+      executionItems: Array.isArray(order.executionItems) ? order.executionItems : [], partDetails,
+      inspectionItems: Array.isArray(order.inspectionItems) ? order.inspectionItems : [], chiefMechanic: order.chiefMechanic,
+      maintenanceRemarks: order.maintenanceRemarks, inspectorRemarks: order.inspectorRemarks,
+      maintenanceClass: order.maintenanceClass,
+      serviceOdometerReading: order.serviceOdometerReading,
+      laborCost: order.laborCost,
+      rejectionRemarks: order.rejectionRemarks, approvalStatus: order.approvalStatus,
+      mechanicSubmitted: order.mechanicSubmitted, workflowStatus: order.status, action,
+      partsCost,
+      totalCost,
+    };
+    const revision = (progressRevision.current.get(order.id) ?? 0) + 1;
+    progressRevision.current.set(order.id, revision);
+    const pendingProgress = { ...progress, _syncPending: true, _localRevision: revision };
+    const pendingProgressJson = JSON.stringify(pendingProgress);
+    // Keep the in-memory work-order snapshot in step with its local save. The
+    // checklist reload on re-entry reads this field to restore item statuses.
+    setWorkOrders((current) =>
+      current.map((item) =>
+        item.id === order.id
+          ? { ...item, partsCost, totalCost, workOrderProgress: pendingProgressJson }
+          : item,
+      ),
+    );
+    const localSave = localSaveQueue.current.catch(() => undefined).then(async () => {
+      const db = await getDatabase();
+      await new MaintenanceRepository(db).updateWorkOrderProgress(
+        order.id,
+        pendingProgressJson,
+      );
+    });
+    localSaveQueue.current = localSave;
+    const pending = saveQueue.current.catch(() => undefined).then(async () => {
+      await localSave;
+      const result = await new AuthService(API_BASE_URL).updateMaintenanceProgress(order.id, progress);
+      const repairReferralSnapshot =
+        result.repairReferral === undefined
+          ? undefined
+          : result.repairReferral === null
+            ? null
+            : JSON.stringify(result.repairReferral);
+      const db = await getDatabase();
+      if (progressRevision.current.get(order.id) === revision) {
+        await new MaintenanceRepository(db).updateWorkOrderProgress(
+          order.id,
+          JSON.stringify({ ...result.workOrderProgress, _syncPending: false }),
+          result.status,
+          repairReferralSnapshot,
+        );
+        if (result.repairReferral !== undefined) {
+          setWorkOrders((current) =>
+            current.map((item) =>
+              item.id === order.id
+                ? { ...item, repairReferral: result.repairReferral ?? null }
+                : item,
+            ),
+          );
+        }
+      }
+      syncWarningShown.current = false;
+      return result;
+    });
+    saveQueue.current = pending;
+    if (action === "SAVE") void pending.catch(() => {
+      if (syncWarningShown.current) return;
+      syncWarningShown.current = true;
+      showToast("Saved on this phone", { description: "It syncs when you're back online." });
+    });
+    return pending;
+  };
+
+  const performWorkflowAction = async (action: string) => {
+    if (!selectedOrder || actionInFlight.current) return;
+    if (action === "START" && !isWorkOrderStartDateReached(selectedOrder.startDate)) {
+      haptic.warning();
+      showToast("Not ready to start", {
+        description: selectedOrder.startDate
+          ? `It can be started on ${formatReadableDate(selectedOrder.startDate)}.`
+          : "It has no scheduled start date. Ask Operations to update its schedule.",
+      });
+      return;
+    }
+    if (action === "START" || action === "SUBMIT") {
+      const error =
+        action === "START"
+          ? selectedOrder.executionItems.length === 0
+            ? "No assigned checklist items are available. Refresh the work order or ask Operations to assign a checklist."
+            : null
+          : getChecklistSubmissionError(selectedOrder.executionItems);
+      if (error) {
+        setActivePartSuggestionItemId(null);
+        setActiveStep("execution");
+        setChecklistRequiredError(error);
+        return;
+      }
+    }
+    if (action === "SUBMIT") {
+      const partsError = getChangedPartsSubmissionError(
+        selectedOrder.executionItems,
+        selectedOrder.partDetails,
+      );
+      if (partsError) {
+        setActivePartSuggestionItemId(null);
+        setActiveStep("parts");
+        haptic.warning();
+        showToast("Parts details incomplete", { description: partsError });
+        return;
+      }
+    }
+    actionInFlight.current = true;
+    setSavingAction(true);
+    try {
+      const result = await persistWorkOrder(selectedOrder, undefined, action);
+      const saved = parseWorkOrderProgress(
+        JSON.stringify(result.workOrderProgress),
+        selectedOrder.executionItems,
+      );
+      setWorkOrders((orders) => orders.map((order) => order.id === selectedOrder.id ? {
+        ...order, ...saved, status: saved.status ?? order.status,
+        mechanicSubmitted: saved.mechanicSubmitted ?? order.mechanicSubmitted,
+        approvalStatus: saved.approvalStatus ?? order.approvalStatus,
+        repairReferral: result.repairReferral === undefined
+          ? order.repairReferral
+          : result.repairReferral,
+      } : order));
+      if (action === "REPAIR") {
+        const referral = result.repairReferral;
+        if (referral?.status === "FAILED") haptic.warning();
+        else haptic.success();
+        showToast(referral?.status === "FAILED" ? "Couldn't reach VRMS" : "Repair referral updated", {
+          description: repairReferralSubmissionMessage(referral),
+        });
+      } else if (action === "START") {
+        haptic.success();
+        showToast("Work started");
+      } else {
+        haptic.success();
+        showToast(action === "SUBMIT" ? "Sent to the chief for review" : action === "APPROVE" ? "Work order completed" : "Returned to the mechanic", {
+          description: action === "SUBMIT" ? "It waits for the chief mechanic's approval." : undefined,
+        });
+      }
+      if (action !== "START" && action !== "REPAIR") {
+        closeOrder();
+      }
+    } catch (error) {
+      const response = (error as { response?: { data?: { message?: string | string[] } } }).response;
+      const message = response?.data?.message;
+      haptic.warning();
+      showToast("Status not updated", {
+        description: Array.isArray(message) ? message.join("\n") : message || "Check your connection, refresh the work order and try again.",
+      });
+    } finally {
+      actionInFlight.current = false;
+      setSavingAction(false);
+    }
+  };
+
+  const updateWorkOrder = (
+    orderId: string,
+    update: (order: WorkOrder) => WorkOrder,
+  ) => {
+    const order = workOrders.find((item) => item.id === orderId);
+    if (!order) return;
+    if (
+      accessRole === "mechanic" &&
+      (order.mechanicSubmitted ||
+        order.approvalStatus === "Verified" ||
+        order.status === "Done" || order.status === "Completed") &&
+      order.approvalStatus !== "Rejected"
+    ) {
+      return;
+    }
+    if (savingAction || (isMechanicRole && order.status !== "In Progress")) return;
+    const normalizedOrder = {
+      ...order,
+      executionItems: Array.isArray(order.executionItems) ? order.executionItems : [],
+      partDetails: normalizePartDetailEntries(order.partDetails),
+      inspectionItems: Array.isArray(order.inspectionItems) ? order.inspectionItems : [],
+      scheduleDetails: Array.isArray(order.scheduleDetails) ? order.scheduleDetails : [],
+    };
+    const updatedOrder = update(normalizedOrder);
+    setWorkOrders((current) =>
+      current.map((item) => (item.id === orderId ? updatedOrder : item)),
+    );
+    persistWorkOrder(
+      updatedOrder,
+      updatedOrder.status === "Done"
+        ? "COMPLETED"
+        : updatedOrder.status === "For Verification"
+          ? "IN_PROGRESS"
+          : undefined,
+    );
+  };
+
+  useEffect(() => {
+    if (!selectedOrderId) return;
+    detailScrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [activeStep, selectedOrderId]);
+
+
+  const updateExecutionStatus = (
+    orderId: string,
+    itemId: string,
+    status: ExecutionItem["status"],
+  ) => {
+    updateWorkOrder(orderId, (order) => ({
+      ...order,
+      executionItems: order.executionItems.map((item) =>
+        item.id === itemId ? { ...item, status } : item,
+      ),
+      inspectionItems: order.inspectionItems.length
+        ? order.inspectionItems
+        : buildInspectionItems(order.executionItems),
+    }));
+  };
+
+  const updateExecutionNote = (
+    orderId: string,
+    itemId: string,
+    note: string,
+  ) => {
+    updateWorkOrder(orderId, (order) => ({
+      ...order,
+      executionItems: order.executionItems.map((item) =>
+        item.id === itemId ? { ...item, note } : item,
+      ),
+    }));
+  };
+
+  const updateInspectionStatus = (
+    orderId: string,
+    itemId: string,
+    status: InspectionItem["status"],
+  ) => {
+    updateWorkOrder(orderId, (order) => {
+      const inspectionItems = order.inspectionItems.map((item) =>
+        item.id === itemId ? { ...item, status } : item,
+      );
+      return {
+        ...order,
+        inspectionItems,
+        approvalStatus: getAutomaticInspectionRemark(inspectionItems),
+      };
+    });
+  };
+
+  const updateInspectionNote = (
+    orderId: string,
+    itemId: string,
+    note: string,
+  ) => {
+    updateWorkOrder(orderId, (order) => ({
+      ...order,
+      inspectionItems: order.inspectionItems.map((item) =>
+        item.id === itemId ? { ...item, note } : item,
+      ),
+    }));
+  };
+
+  const updateInspectorRemarks = (orderId: string, remarks: string) => {
+    updateWorkOrder(orderId, (order) => ({
+      ...order,
+      inspectorRemarks: remarks,
+    }));
+  };
+
+  const updateMaintenanceRemarks = (orderId: string, remarks: string) => {
+    updateWorkOrder(orderId, (order) => ({
+      ...order,
+      maintenanceRemarks: remarks,
+    }));
+  };
+
+  const updateMaintenanceClass = (orderId: string, maintenanceClass: WorkOrder["maintenanceClass"]) => {
+    updateWorkOrder(orderId, (order) => ({ ...order, maintenanceClass }));
+  };
+
+  const updateLaborCost = (orderId: string, rawValue: string) => {
+    const parsed = rawValue.trim() === "" ? null : Number(rawValue);
+    updateWorkOrder(orderId, (order) => ({
+      ...order,
+      laborCost: parsed !== null && Number.isFinite(parsed) && parsed >= 0 ? parsed : null,
+    }));
+  };
+
+  const updateServiceOdometer = (orderId: string, rawValue: string) => {
+    const parsed = rawValue.trim() === "" ? null : Number(rawValue);
+    updateWorkOrder(orderId, (order) => ({
+      ...order,
+      serviceOdometerReading: parsed !== null && Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null,
+    }));
+  };
+
+  const updatePartDetailField = (
+    orderId: string,
+    itemId: string,
+    field: keyof PartDetailEntry,
+    value: string,
+  ) => {
+    updateWorkOrder(orderId, (order) => ({
+      ...order,
+      partDetails: {
+        ...order.partDetails,
+        [itemId]: {
+          ...order.partDetails[itemId],
+          [field]: value,
+        },
+      },
+    }));
+  };
+
+  const appendAttachmentToItem = (
+    orderId: string,
+    itemId: string,
+    attachment: PartDetailEntry["attachments"][number],
+  ) => {
+    updateWorkOrder(orderId, (order) => {
+      const existing = normalizePartDetailEntries({ [itemId]: order.partDetails[itemId] })[itemId] ?? createDefaultPartDetailEntry();
+      return {
+        ...order,
+        partDetails: {
+          ...order.partDetails,
+          [itemId]: {
+            ...existing,
+            attachments: mergeUploadedAttachments(existing.attachments, attachment),
+            attachmentName: "",
+          },
+        },
+      };
+    });
+  };
+
+  const viewAttachment = async (orderId: string, attachment: PartDetailEntry["attachments"][number]) => {
+    try {
+      const auth = new AuthService(API_BASE_URL);
+      const extension = attachment.name.match(/\.[a-z0-9]+$/i)?.[0] ?? "";
+      const localFile = new File(attachmentCacheDirectory(), `${attachment.id}${extension}`);
+      const fileBytes = await auth.downloadMaintenanceAttachment(orderId, attachment.id);
+      localFile.create({ intermediates: true, overwrite: true });
+      localFile.write(fileBytes);
+      const isImage = attachment.contentType?.startsWith("image/") ||
+        /\.(avif|gif|jpe?g|png|webp)$/i.test(attachment.name);
+      if (isImage) {
+        setPreviewAttachmentUri(localFile.uri);
+        return;
+      }
+      // Android external viewers cannot access an app-private file:// URI.
+      const openUri = Platform.OS === "android" ? localFile.contentUri : localFile.uri;
+      await Linking.openURL(openUri);
+    } catch (error) {
+      showToast("Couldn't open the photo", { description: error instanceof Error ? error.message : undefined });
+    }
+  };
+
+  const removeAttachment = async (orderId: string, itemId: string, attachmentId: string) => {
+    try {
+      await new AuthService(API_BASE_URL).deleteMaintenanceAttachment(orderId, attachmentId);
+      const updatedOrder = workOrders.find((order) => order.id === orderId);
+      if (!updatedOrder) return;
+      const entry = normalizePartDetailEntries({ [itemId]: updatedOrder.partDetails[itemId] })[itemId] ?? createDefaultPartDetailEntry();
+      const partDetails = {
+        ...updatedOrder.partDetails,
+        [itemId]: { ...entry, attachments: entry.attachments.filter((file) => file.id !== attachmentId) },
+      };
+      const progress = {
+        executionItems: updatedOrder.executionItems,
+        partDetails,
+        inspectionItems: updatedOrder.inspectionItems,
+        maintenanceRemarks: updatedOrder.maintenanceRemarks,
+        chiefMechanic: updatedOrder.chiefMechanic,
+        inspectorRemarks: updatedOrder.inspectorRemarks,
+        rejectionRemarks: updatedOrder.rejectionRemarks,
+        approvalStatus: updatedOrder.approvalStatus,
+        mechanicSubmitted: updatedOrder.mechanicSubmitted,
+        workflowStatus: updatedOrder.status,
+      };
+      setWorkOrders((orders) => orders.map((order) => order.id === orderId
+        ? { ...order, partDetails, workOrderProgress: JSON.stringify(progress) }
+        : order));
+      const db = await getDatabase();
+      await new MaintenanceRepository(db).updateWorkOrderProgress(orderId, JSON.stringify(progress));
+    } catch (error) {
+      showToast("Couldn't delete the photo", { description: error instanceof Error ? error.message : "Try again." });
+    }
+  };
+
+  const addAttachmentToItem = async (orderId: string, itemId: string, source: "gallery" | "camera" | "files") => {
+    const order = workOrders.find((item) => item.id === orderId);
+    if (!order) return;
+
+    const currentEntry = normalizePartDetailEntries({ [itemId]: order.partDetails[itemId] })[itemId] ?? {
+      partsUsed: "",
+      quantity: "",
+      materialCost: "",
+      attachments: [],
+      attachmentName: "",
+    };
+
+    if (currentEntry.attachments.length >= 5) {
+      showToast("Photo limit reached", { description: "You can add up to 5 photos per item." });
+      return;
+    }
+
+    const pickMedia = async () => {
+      const permissionResult =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permissionResult.granted) {
+        showToast("Photos are blocked", { description: "Allow access to your photos in the phone's settings." });
+        return null;
+      }
+
+      return ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: false,
+        allowsMultipleSelection: true,
+        selectionLimit: Math.max(1, 5 - currentEntry.attachments.length),
+        quality: 0.8,
+      });
+    };
+
+    const takePhoto = async () => {
+      const permissionResult =
+        await ImagePicker.requestCameraPermissionsAsync();
+      if (!permissionResult.granted) {
+        showToast("The camera is blocked", { description: "Allow camera access in the phone's settings." });
+        return null;
+      }
+
+      return ImagePicker.launchCameraAsync({
+        allowsEditing: false,
+        quality: 0.8,
+      });
+    };
+
+    const pickFile = async () => {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ["image/jpeg", "image/png"],
+        copyToCacheDirectory: true,
+        multiple: true,
+      });
+
+      if ("canceled" in result && result.canceled) {
+        return null;
+      }
+
+      return result;
+    };
+
+    const uploadFile = async (uri: string, name: string, type: string) => {
+      try {
+        await saveQueue.current.catch(() => undefined);
+        const uploaded = await new AuthService(API_BASE_URL).uploadMaintenanceAttachment(
+          orderId, itemId, { uri, name, type },
+        );
+        appendAttachmentToItem(orderId, itemId, uploaded);
+      } catch (error) {
+        showToast("Couldn't upload the photo", { description: error instanceof Error ? error.message : "Try again when you're online." });
+      }
+    };
+
+    const uploadPickedFiles = async (
+      files: { uri: string; name: string; type: string; size?: number }[],
+    ) => {
+      const remainingSlots = 5 - currentEntry.attachments.length;
+      if (files.length > remainingSlots) {
+        showToast("Photo limit reached", { description: `Pick up to ${remainingSlots} more for this item.` });
+        return;
+      }
+
+      for (const file of files) {
+        const extension = file.name.split(".").pop()?.toLowerCase();
+        const mimeType = file.type.toLowerCase().split(";")[0].trim();
+        const supportedMimeType = mimeType === "image/jpeg" || mimeType === "image/jpg"
+          ? "image/jpeg"
+          : mimeType === "image/png"
+            ? "image/png"
+            : null;
+        const supportedExtension = extension === "jpg" || extension === "jpeg"
+          ? "image/jpeg"
+          : extension === "png"
+            ? "image/png"
+            : null;
+        const normalizedType = supportedMimeType ?? (mimeType === "" || mimeType === "application/octet-stream" ? supportedExtension : null);
+        if (!normalizedType) {
+          showToast("Skipped a file", { description: `${file.name} isn't a JPG or PNG image.` });
+          continue;
+        }
+        if (file.size !== undefined && file.size > 5 * 1024 * 1024) {
+          showToast("Skipped a file", { description: `${file.name} is larger than 5 MB.` });
+          continue;
+        }
+        await uploadFile(file.uri, file.name, normalizedType);
+      }
+    };
+
+    if (source === "gallery") {
+      const result = await pickMedia();
+      if (!result || result.canceled) return;
+      await uploadPickedFiles((result.assets ?? []).map((asset, index) => ({
+        uri: asset.uri,
+        name: asset.fileName ?? `Gallery attachment ${index + 1}.jpg`,
+        type: asset.mimeType ?? "image/jpeg",
+        size: asset.fileSize,
+      })));
+    } else if (source === "camera") {
+      const result = await takePhoto();
+      if (!result || result.canceled) return;
+      const asset = result.assets?.[0];
+      if (!asset) return;
+      const fileSizeMb = (asset.fileSize ?? 0) / (1024 * 1024);
+      if (fileSizeMb > 5) {
+        showToast("That photo is too big", { description: "Each photo must be 5 MB or less." });
+        return;
+      }
+      await uploadPickedFiles([{
+        uri: asset.uri,
+        name: asset.fileName ?? "Camera photo.jpg",
+        type: asset.mimeType ?? "image/jpeg",
+        size: asset.fileSize,
+      }]);
+    } else {
+      const result = await pickFile();
+      if (!result) return;
+      await uploadPickedFiles((result.assets ?? []).map((asset) => ({
+        uri: asset.uri,
+        name: asset.name,
+        type: asset.mimeType ?? "application/octet-stream",
+        size: asset.size,
+      })));
+    }
+  };
+
+
+  const isMechanicRole = accessRole === "mechanic";
+  const isChiefMechanicRole = accessRole === "chiefMechanic";
+
+  const loadExtensionHistory = async (scheduleId: string) => {
+    const requestId = ++extensionHistoryRequestId.current;
+    setExtensionHistoryLoading(true);
+    setExtensionHistoryError(null);
+    setExtensionSuccessMessage(null);
+    try {
+      const history = await new AuthService(API_BASE_URL)
+        .getMaintenanceScheduleExtensionHistory(scheduleId);
+      if (requestId === extensionHistoryRequestId.current) {
+        setExtensionHistory(history);
+      }
+    } catch (error) {
+      if (requestId === extensionHistoryRequestId.current) {
+        setExtensionHistoryError(
+          getApiErrorMessage(error, "Unable to load extension history."),
+        );
+      }
+    } finally {
+      if (requestId === extensionHistoryRequestId.current) {
+        setExtensionHistoryLoading(false);
+      }
+    }
+  };
+
+  const toggleExtensionPanel = () => {
+    if (extensionPanelOpen) {
+      setExtensionPanelOpen(false);
+      return;
+    }
+    setExtensionPanelOpen(true);
+    if (selectedOrder && !extensionHistory && !extensionHistoryLoading) {
+      void loadExtensionHistory(selectedOrder.id);
+    }
+  };
+
+  const submitExtensionRequest = async () => {
+    if (!selectedOrder || !extensionHistory) return;
+    const requestedDueDate = extensionRequestedDueDate.trim();
+    const reason = extensionReason.trim();
+    if (!isLaterDateOnly(requestedDueDate, extensionHistory.currentTargetDueDate)) {
+      setExtensionHistoryError("Enter a valid date later than the current target due date.");
+      return;
+    }
+    if (!reason || reason.length > 2000) {
+      setExtensionHistoryError("Enter a request reason of 1 to 2000 characters.");
+      return;
+    }
+    if (
+      extensionHistory.requests.length >= 2 ||
+      extensionHistory.requests.some((request) => request.reviewStatus === "PENDING")
+    ) {
+      setExtensionHistoryError("This schedule has no extension requests available.");
+      return;
+    }
+
+    const requestId = extensionHistoryRequestId.current;
+    setExtensionSubmitting(true);
+    setExtensionHistoryError(null);
+    setExtensionSuccessMessage(null);
+    try {
+      const created: CreatedMaintenanceScheduleExtension =
+        await new AuthService(API_BASE_URL).requestMaintenanceScheduleExtension(
+          selectedOrder.id,
+          { requestedDueDate, reason },
+        );
+      if (requestId !== extensionHistoryRequestId.current) return;
+      const newRequest: MaintenanceScheduleExtensionRequest = {
+        ...created,
+        reviewedByName: null,
+        reviewReason: null,
+        reviewedAt: null,
+      };
+      setExtensionHistory((current) =>
+        current
+          ? { ...current, requests: [newRequest, ...current.requests] }
+          : current,
+      );
+      setExtensionRequestedDueDate("");
+      setExtensionReason("");
+      setExtensionSuccessMessage("Request sent for Admin review.");
+    } catch (error) {
+      if (requestId === extensionHistoryRequestId.current) {
+        setExtensionHistoryError(
+          getApiErrorMessage(error, "Unable to submit the extension request."),
+        );
+      }
+    } finally {
+      if (requestId === extensionHistoryRequestId.current) {
+        setExtensionSubmitting(false);
+      }
+    }
+  };
+  const canChiefReviewSelectedOrder = Boolean(isChiefMechanicRole && selectedOrder &&
+    selectedOrder.chiefMechanicId === user.id && selectedOrder.mechanicSubmitted &&
+    isAwaitingChiefReview(selectedOrder, user.id));
+  const visibleSteps = [
+    { key: "details" as StepKey, label: "Details" },
+    ...(isMechanicRole
+      ? [
+          { key: "execution" as StepKey, label: "Checklist" },
+          ...(selectedOrder && getChangedExecutionItems(selectedOrder.executionItems).length > 0
+            ? [{ key: "parts" as StepKey, label: "Parts" }]
+            : []),
+        ]
+      : selectedOrder
+        ? [
+            { key: "execution" as StepKey, label: "Progress" },
+            ...(canChiefReviewSelectedOrder
+              ? [{ key: "inspection" as StepKey, label: "Inspection" }]
+              : []),
+          ]
+        : []),
+  ];
+
+  const exportPDF = async () => {
+    if (!selectedOrder || isExportingPDF) return;
+    setIsExportingPDF(true);
+    setPdfExportModal({ status: "preparing" });
+    try {
+      const html = buildWorkOrderPdfHtml({
+        number: selectedOrder.number,
+        plate: selectedOrder.plate,
+        maintenanceType: selectedOrder.maintenanceType,
+        maintenanceClass: selectedOrder.maintenanceClass,
+        status: selectedOrder.status,
+        mechanic: selectedOrder.mechanic,
+        template: selectedOrder.template,
+        dateCreated: selectedOrder.dateCreated,
+        startDate: selectedOrder.startDate
+          ? formatReadableDate(selectedOrder.startDate)
+          : null,
+        serviceOdometerReading: selectedOrder.serviceOdometerReading,
+        summary: selectedOrder.summary,
+        partsCost: calculateWorkOrderPartsCost(selectedOrder),
+        laborCost: selectedOrder.laborCost,
+        totalCost: Math.round((calculateWorkOrderPartsCost(selectedOrder) + (Number(selectedOrder.laborCost) || 0) + Number.EPSILON) * 100) / 100,
+        scheduleDetails: selectedOrder.scheduleDetails,
+        maintenanceRemarks: selectedOrder.maintenanceRemarks,
+        rejectionRemarks: isMechanicRole ? selectedOrder.rejectionRemarks : "",
+        executionItems: selectedOrder.executionItems,
+        partDetails: selectedOrder.partDetails,
+      });
+
+      if (Platform.OS === "web") {
+        await Print.printAsync({ html });
+        setPdfExportModal({ status: "print" });
+        return;
+      }
+
+      const { base64, uri: generatedPdfUri } = await Print.printToFileAsync({
+        html,
+        base64: true,
+      });
+      if (!base64) {
+        throw new Error("The work-order PDF could not be read after it was generated.");
+      }
+
+      const safeOrderNumber =
+        selectedOrder.number.replace(/[^a-z0-9_-]/gi, "-") || "export";
+      const generatedPdfId = new File(generatedPdfUri).name.replace(
+        /\.pdf$/i,
+        "",
+      );
+      const fileName = `work-order-${safeOrderNumber}-${generatedPdfId}.pdf`;
+
+      if (Platform.OS === "android") {
+        const storage = FileSystemLegacy.StorageAccessFramework;
+        const saveToDirectory = async (directoryUri: string) => {
+          const fileUri = await storage.createFileAsync(
+            directoryUri,
+            fileName.replace(/\.pdf$/i, ""),
+            "application/pdf",
+          );
+          await storage.writeAsStringAsync(fileUri, base64, {
+            encoding: FileSystemLegacy.EncodingType.Base64,
+          });
+        };
+
+        let directoryUri = await SecureStore.getItemAsync(
+          WORK_ORDER_PDF_DIRECTORY_KEY,
+        );
+        if (directoryUri) {
+          try {
+            await saveToDirectory(directoryUri);
+          } catch (error) {
+            console.warn(
+              "[WorkOrderScreen] Saved PDF folder is no longer available; requesting access again",
+              error,
+            );
+            await SecureStore.deleteItemAsync(WORK_ORDER_PDF_DIRECTORY_KEY);
+            directoryUri = null;
+          }
+        }
+
+        if (!directoryUri) {
+          const permission =
+            await storage.requestDirectoryPermissionsAsync(
+              storage.getUriForDirectoryInRoot("Download"),
+            );
+          if (!permission.granted) {
+              setPdfExportModal({ status: "cancelled" });
+            return;
+          }
+
+          directoryUri = permission.directoryUri;
+          await SecureStore.setItemAsync(
+            WORK_ORDER_PDF_DIRECTORY_KEY,
+            directoryUri,
+          );
+          await saveToDirectory(directoryUri);
+        }
+      } else {
+        const savedPdf = new File(Paths.document, fileName);
+        savedPdf.create({ intermediates: true });
+        savedPdf.write(base64, { encoding: "base64" });
+        if (!savedPdf.exists || savedPdf.size === 0) {
+          throw new Error("The work-order PDF was not saved to device storage.");
+        }
+      }
+
+      setPdfExportModal({
+        status: "success",
+        message:
+          Platform.OS === "android"
+            ? `Work order ${selectedOrder.number} was saved to the selected folder. Details and Execution are included.`
+            : `Work order ${selectedOrder.number} was saved to this app's Documents folder, available in the Files app. Details and Execution are included.`,
+      });
+    } catch (error) {
+      console.error("[WorkOrderScreen] Failed to export work-order PDF", error);
+      setPdfExportModal({
+        status: "error",
+        message: getApiErrorMessage(
+          error,
+          "The work-order PDF could not be created. Please try again.",
+        ),
+      });
+    } finally {
+      setIsExportingPDF(false);
+    }
+  };
+
+  const handleCompleteOrder = () => {
+    if (isMechanicRole) void performWorkflowAction("SUBMIT");
+  };
+
+  const getInspectionActionLabel = (remark: InspectionRemark): string => {
+    switch (remark) {
+      case "Verified":
+        return "Mark as completed";
+      case "Rejected":
+        return "Return to the mechanic";
+      case "For Repair":
+        return "Send to repair";
+      default:
+        return "Mark as completed";
+    }
+  };
+
+  const handleInspectionAction = () => {
+    if (!selectedOrder || !isChiefMechanicRole) return;
+    const remark = getAutomaticInspectionRemark(selectedOrder.inspectionItems);
+    if (remark === "Unverified") return;
+    if (remark === "Rejected" && !selectedOrder.inspectorRemarks.trim()) {
+      haptic.warning();
+      showToast("Add remarks first", { description: "Say what needs fixing before it goes back to the mechanic." });
+      return;
+    }
+    void performWorkflowAction(remark === "Verified" ? "APPROVE" : remark === "Rejected" ? "REJECT" : "REPAIR");
+  };
+
+  const inspectionDecisionLabel = (remark: InspectionRemark): string => {
+    if (remark === "Verified") return "Inspection approved";
+    if (remark === "Rejected" || remark === "For Repair") {
+      return "Inspection not approved";
+    }
+    return "";
+  };
+
+  const inspectionResultLabel = (remark: InspectionRemark): string => {
+    const decision = inspectionDecisionLabel(remark);
+    return decision ? `${remark} - ${decision}` : remark;
+  };
+
+  const ensureFourProcedureSections = (
+    rawText: string | undefined,
+    maintenanceType: string,
+    executionItems: ExecutionItem[],
+  ): { title: string; items: string[] }[] => {
+    const parsed = rawText ? parseAiExecutionSections(rawText) : [];
+    if (parsed.length >= 2) {
+      return parsed;
+    }
+
+    const itemNames =
+      executionItems.map((i) => i.label).join(", ") || maintenanceType;
+
+    return [
+      {
+        title: "Safety and PPE",
+        items: [
+          `Put on safety glasses, heat-resistant mechanic gloves, and steel-toe boots before servicing ${maintenanceType}.`,
+          `Ensure engine has cooled sufficiently to prevent severe burns before draining fluids or handling hot parts.`,
+        ],
+      },
+      {
+        title: "Tools and parts",
+        items: [
+          `Gather floor jack, jack stands, oil filter wrench, drain pan, torque wrench, and diagnostic tools for ${maintenanceType}.`,
+          `Obtain correct OEM-spec engine oil/fluids, new filter, and replacement crush washer.`,
+        ],
+      },
+      {
+        title: "Doing the work",
+        items: [
+          `Safely elevate and support vehicle, then drain fluids and remove worn components relevant to ${itemNames}.`,
+          `Install new parts/filters, refill to proper fluid capacity, and reset maintenance light via dash or OBD tool.`,
+        ],
+      },
+      {
+        title: "Quality check",
+        items: [
+          `Lower vehicle and run engine briefly, inspecting underneath for leaks around drain plug and filter.`,
+          `Verify fluid level on dipstick, ensure zero diagnostic error codes, and confirm sign-off.`,
+        ],
+      },
+    ];
+  };
+
+  const renderAiAdvisoryCard = () => {
+    if (!selectedOrder) return null;
+
+    if (!aiRecommendations && !aiAdvisoryLoading) {
+      return (
+        <Card style={styles.card}>
+          <View style={styles.cardHead}>
+            <Sparkles size={18} color={ui.navy} strokeWidth={2} />
+            <Text style={type.h2}>AI recommendations</Text>
+          </View>
+          <Text style={styles.muted}>Steps, tools and safety notes for {selectedOrder.maintenanceType}.</Text>
+          <Button label="Get recommendations" tone="soft" onPress={() => void loadAiAdvisory(selectedOrder)} style={styles.cardButton} />
+        </Card>
+      );
+    }
+
+    const procedureCards = ensureFourProcedureSections(
+      aiRecommendations?.aiRecommendations,
+      selectedOrder.maintenanceType,
+      selectedOrder.executionItems,
+    );
+
+    const checklistSteps =
+      aiRecommendations?.checklist && aiRecommendations.checklist.length > 0
+        ? aiRecommendations.checklist
+        : selectedOrder.executionItems.length > 0
+          ? selectedOrder.executionItems.map((item, idx) => ({
+              stepNumber: idx + 1,
+              title: item.label,
+              description: `Follow OEM service guidelines to inspect, service, or test ${item.label}. Verify proper torque, cleanliness, and operation.`,
+              priority: idx < 2 ? "HIGH" : idx < 4 ? "MEDIUM" : "NORMAL",
+            }))
+          : [
+              { stepNumber: 1, title: "Safety and visual check", description: "Inspect the workspace, secure the vehicle and check for leaks or damage around the area.", priority: "HIGH" },
+              { stepNumber: 2, title: "Take apart and inspect", description: `Access and inspect the parts for ${selectedOrder.maintenanceType}.`, priority: "HIGH" },
+              { stepNumber: 3, title: "Replace parts or fluids", description: "Replace worn parts or fluids by the VMMS service manual.", priority: "HIGH" },
+              { stepNumber: 4, title: "Check torque and fasteners", description: "Torque every bolt, fitting and clamp to the OEM spec.", priority: "MEDIUM" },
+              { stepNumber: 5, title: "Test after service", description: "Run the engine or system and check for leaks or error codes.", priority: "MEDIUM" },
+              { stepNumber: 6, title: "Sign off and log", description: "Log the tasks done, the parts used and the new odometer reading.", priority: "LOW" },
+            ];
+
+    return (
+      <Card style={styles.card}>
+        <View style={styles.cardHead}>
+          <Sparkles size={18} color={ui.navy} strokeWidth={2} />
+          <Text style={[type.h2, styles.flex]}>AI recommendations</Text>
+          {aiAdvisoryLoading ? (
+            <ActivityIndicator size="small" color={ui.navy} accessibilityLabel="Getting recommendations" />
+          ) : (
+            <Pressable onPress={() => void loadAiAdvisory(selectedOrder)} style={styles.linkButton} accessibilityRole="button">
+              <Text style={styles.link}>Again</Text>
+            </Pressable>
+          )}
+        </View>
+        {aiAdvisoryLoading ? (
+          <Text style={styles.muted}>Reading the checklist for {selectedOrder.maintenanceType}…</Text>
+        ) : (
+          <>
+            {checklistSteps.map((step, index) => (
+              <View key={step.stepNumber} style={[styles.aiStep, index > 0 && styles.line]}>
+                <Text style={styles.aiNumber}>{step.stepNumber}</Text>
+                <View style={styles.flex}>
+                  <Text style={styles.rowTitle}>{step.title}</Text>
+                  <Text style={styles.rowBody}>{step.description}</Text>
+                  {step.priority === "HIGH" ? <Text style={styles.rowHint}>High priority</Text> : null}
+                </View>
+              </View>
+            ))}
+            {procedureCards.map((section, index) => (
+              <View key={`${index}-${section.title}`} style={styles.aiSection}>
+                <Text style={styles.label}>{section.title}</Text>
+                {section.items.map((bullet, bulletIndex) => (
+                  <Text key={bulletIndex} style={styles.rowBody}>
+                    • {bullet}
+                  </Text>
+                ))}
+              </View>
+            ))}
+          </>
+        )}
+      </Card>
+    );
+  };
+
+  if (selectedOrder) {
+    const canManuallyStart = ["Pending", "Due", "Overdue", "Rejected"].includes(selectedOrder.status) &&
+      !selectedOrder.mechanicSubmitted;
+    const startDateReached = isWorkOrderStartDateReached(selectedOrder.startDate);
+    const mechanicOrderLocked =
+      isMechanicRole &&
+      (selectedOrder.status === "Cancelled" || (
+        (selectedOrder.mechanicSubmitted ||
+          selectedOrder.approvalStatus === "Verified" ||
+          selectedOrder.status !== "In Progress") &&
+        selectedOrder.approvalStatus !== "Rejected"
+      ));
+    const executionReadOnly = isChiefMechanicRole || mechanicOrderLocked;
+    const canEditDetails = isMechanicRole && !selectedOrder.mechanicSubmitted && !mechanicOrderLocked;
+    const recordedParts = getChangedExecutionItems(selectedOrder.executionItems).flatMap((item) => {
+      const entry = selectedOrder.partDetails[item.id];
+      return (typeof entry?.partsUsed === "string" && entry.partsUsed.trim()) || entry?.attachments?.length
+        ? [{ item, entry }]
+        : [];
+    });
+    const isAssignedMechanic =
+      isMechanicRole && selectedOrder.assignedMechanicId === user.id;
+    const canRequestExtension = isAssignedMechanic && (
+      selectedOrder.status === "In Progress" ||
+      (selectedOrder.status === "Overdue" &&
+        wasInProgressBeforeOverdue(selectedOrder.workOrderProgress))
+    );
+    const hasPendingExtension = extensionHistory?.requests.some(
+      (request) => request.reviewStatus === "PENDING",
+    ) ?? false;
+    const extensionLimitReached = (extensionHistory?.requests.length ?? 0) >= 2;
+    const extensionDateValid = Boolean(
+      extensionHistory?.currentTargetDueDate &&
+        isLaterDateOnly(
+          extensionRequestedDueDate.trim(),
+          extensionHistory.currentTargetDueDate,
+        ),
+    );
+    const canSubmitExtension = Boolean(
+      canRequestExtension &&
+        extensionHistory?.currentTargetDueDate &&
+        !hasPendingExtension &&
+        !extensionLimitReached &&
+        extensionDateValid &&
+        extensionReason.trim().length > 0 &&
+        !extensionSubmitting,
+    );
+
+    const from = route.params.from ?? "Maintenance";
+    const track = workOrderTrack(selectedOrder);
+    const count = checklistCount(selectedOrder);
+    const inspectionRemark = getAutomaticInspectionRemark(selectedOrder.inspectionItems);
+    const finished = selectedOrder.status === "Completed" || selectedOrder.approvalStatus === "Verified";
+    const startsWork = isMechanicRole && canManuallyStart;
+    const showAction = !isChiefMechanicRole || (canChiefReviewSelectedOrder && activeStep === "inspection");
+    const actionDisabled = savingAction || selectedOrder.status === "Completed" || selectedOrder.status === "Cancelled" ||
+      (isChiefMechanicRole && (!selectedOrder.mechanicSubmitted || inspectionRemark === "Unverified")) ||
+      (isMechanicRole && selectedOrder.mechanicSubmitted) ||
+      (isMechanicRole && canManuallyStart && !startDateReached);
+    const actionLabel = savingAction
+      ? "Saving…"
+      : isMechanicRole
+        ? finished
+          ? "Completed"
+          : selectedOrder.mechanicSubmitted
+            ? "Waiting for the chief"
+            : startsWork
+              ? "Start work"
+              : "Mark done and send"
+        : getInspectionActionLabel(inspectionRemark);
+    const runAction = () => {
+      if (isMechanicRole) {
+        if (startsWork) startSheet.current?.open();
+        else handleCompleteOrder();
+      } else handleInspectionAction();
+    };
+    const materials = calculateWorkOrderPartsCost(selectedOrder);
+    const laborNumber = Number(selectedOrder.laborCost);
+    const laborAmount = Number.isFinite(laborNumber) && laborNumber >= 0 ? laborNumber : 0;
+    const costRows = [
+      { label: "Materials", value: materials as number | null },
+      { label: "Labor", value: (isChiefMechanicRole ? selectedOrder.laborCost : laborAmount) as number | null },
+      { label: "Total", value: Math.round((materials + (Number(selectedOrder.laborCost) || 0) + Number.EPSILON) * 100) / 100 },
+    ];
+    const renderCosts = () => (
+      <View style={styles.card} accessibilityLabel="Materials, labor and total cost">
+        {costRows.map((cost, index) => (
+          <View key={cost.label} style={[styles.costRow, index > 0 && styles.line]}>
+            <Text style={[styles.rowBody, index === costRows.length - 1 && styles.rowTitle]}>{cost.label}</Text>
+            <Text style={[styles.money, index === costRows.length - 1 && styles.moneyTotal]}>
+              {cost.value == null ? "Not recorded" : formatPeso(cost.value)}
+            </Text>
+          </View>
+        ))}
+      </View>
+    );
+    const checklistNoItems = checklistRequiredError?.startsWith("No ") ?? false;
+
+    return (
+      <View style={[styles.page, { paddingTop: insets.top }]}>
+        <View style={styles.topbar}>
+          <Pressable onPress={closeOrder} style={styles.back} accessibilityRole="button" accessibilityLabel={`Back to ${from}`}>
+            <ChevronLeft size={24} color={ui.navy} />
+            <Text style={styles.backText}>{from}</Text>
+          </Pressable>
+          <View style={styles.flex} />
+          <IconButton icon={MoreHorizontal} label="More" tone="plain" onPress={() => menuSheet.current?.open()} />
+        </View>
+        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+          <ScrollView
+            ref={detailScrollRef}
+            style={styles.flex}
+            stickyHeaderIndices={[1]}
+            contentContainerStyle={[
+              styles.scrollContent,
+              activeStep === "execution" &&
+                keyboardVisible && {
+                  paddingBottom: Math.max(24, detailViewportHeight / 2),
+                },
+            ]}
+            onLayout={(event) => {
+              const height = event.nativeEvent.layout.height;
+              detailViewportHeightRef.current = height;
+              setDetailViewportHeight(height);
+              if (keyboardVisibleRef.current && focusedExecutionCardLayoutRef.current) {
+                requestAnimationFrame(() => centerFocusedExecutionCard());
+              }
+            }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            refreshControl={refreshControl}
+          >
+            <View style={styles.headerWrap}>
+              <Card style={styles.header}>
+                <View style={styles.headerTop}>
+                  <Plate plate={selectedOrder.plate} size={24} />
+                  <PriorityTag label={priorityTag(selectedOrder.priority)} />
+                  <View style={styles.flex} />
+                  <DueTag pill={workOrderCue(selectedOrder)} />
+                </View>
+                <Text style={styles.headerTitle}>{selectedOrder.maintenanceType}</Text>
+                <Text style={styles.headerLine}>
+                  {statusText(selectedOrder.status)} · <Text style={styles.mono}>{selectedOrder.number}</Text>
+                </Text>
+                {track.kind === "path" ? (
+                  <Tracker
+                    steps={WORK_ORDER_TRACKER}
+                    current={track.current}
+                    notes={track.current === 1 && count.total > 0 ? { 1: `${count.done}/${count.total} items` } : {}}
+                  />
+                ) : (
+                  <Text style={styles.offPath}>{track.label}</Text>
+                )}
+                {isMechanicRole && selectedOrder.rejectionRemarks.trim() ? (
+                  <View style={styles.remark}>
+                    <Text style={styles.remarkTitle}>Sent back by the chief</Text>
+                    <Text style={styles.remarkText}>“{selectedOrder.rejectionRemarks}”</Text>
+                  </View>
+                ) : null}
+              </Card>
+            </View>
+            <UnderlineTabs
+              tabs={visibleSteps.map((step) => ({ key: step.key, label: step.label }))}
+              current={activeStep}
+              onChange={(key) => {
+                setActivePartSuggestionItemId(null);
+                setActiveStep(key);
+              }}
+            />
+
+            {activeStep === "details" ? (
+              <View style={styles.section}>
+                {renderAiAdvisoryCard()}
+                <Card style={styles.card}>
+                  <Text style={styles.label}>Type of work</Text>
+                  <View style={styles.choices}>
+                    {([
+                      { value: "REPAIR" as const, label: "Repair" },
+                      { value: "PREVENTIVE" as const, label: "Preventive" },
+                    ]).map((option) => (
+                      <Choice
+                        key={option.value}
+                        label={option.label}
+                        on={selectedOrder.maintenanceClass === option.value}
+                        disabled={!canEditDetails}
+                        onPress={() => updateMaintenanceClass(selectedOrder.id, option.value)}
+                      />
+                    ))}
+                  </View>
+                  <Text style={[styles.label, styles.labelGap]}>Odometer at service (km)</Text>
+                  <TextInput
+                    style={[styles.input, !canEditDetails && styles.inputReadOnly]}
+                    editable={canEditDetails}
+                    keyboardType="number-pad"
+                    placeholder="Current reading"
+                    placeholderTextColor={ui.faint}
+                    value={selectedOrder.serviceOdometerReading == null ? "" : String(selectedOrder.serviceOdometerReading)}
+                    onChangeText={(text) => updateServiceOdometer(selectedOrder.id, text)}
+                  />
+                </Card>
+
+                <Card style={styles.listCard}>
+                  {selectedOrder.scheduleDetails.map((detail, idx) => (
+                    <View key={idx} style={[styles.infoRow, idx > 0 && styles.line]}>
+                      <Text style={styles.infoLabel}>{detail.label}</Text>
+                      <Text style={styles.infoValue}>
+                        {detail.label === "Priority" ? priorityText(selectedOrder.priority) : detail.value}
+                      </Text>
+                    </View>
+                  ))}
+                </Card>
+
+                {selectedOrder.maintenanceRemarks.trim() ? (
+                  <Card style={styles.card}>
+                    <Text style={styles.label}>Mechanic’s remarks</Text>
+                    <Text style={styles.rowBody}>{selectedOrder.maintenanceRemarks}</Text>
+                  </Card>
+                ) : null}
+
+                {selectedOrder.repairReferral ? (
+                  <Card style={styles.card}>
+                    <Text style={styles.label}>Repair handoff to VRMS</Text>
+                    <Text style={styles.rowBody}>{repairReferralStatusLabel(selectedOrder.repairReferral.status)}</Text>
+                    {selectedOrder.repairReferral.repairTicketNumber ? (
+                      <Text style={styles.rowBody}>
+                        Repair ticket <Text style={styles.mono}>{selectedOrder.repairReferral.repairTicketNumber}</Text>
+                      </Text>
+                    ) : null}
+                    {selectedOrder.repairReferral.repairStatus ? (
+                      <Text style={styles.rowBody}>Repair status: {formatRepairStatus(selectedOrder.repairReferral.repairStatus)}</Text>
+                    ) : null}
+                    {selectedOrder.repairReferral.outsideShopName ? (
+                      <Text style={styles.rowBody}>Outside shop: {selectedOrder.repairReferral.outsideShopName}</Text>
+                    ) : null}
+                    {selectedOrder.repairReferral.outcomeReason ? (
+                      <Text style={styles.rowBody}>
+                        {selectedOrder.repairReferral.status === "REJECTED" ? "Why VRMS turned it down" : "VRMS update"}:{" "}
+                        {selectedOrder.repairReferral.outcomeReason}
+                      </Text>
+                    ) : null}
+                  </Card>
+                ) : selectedOrder.approvalStatus === "For Repair" ? (
+                  <Card style={styles.card}>
+                    <Text style={styles.label}>Repair handoff to VRMS</Text>
+                    <Text style={styles.rowBody}>Not known yet. Pull down to refresh after the next sync.</Text>
+                  </Card>
+                ) : null}
+
+                {isAssignedMechanic ? (
+                  <Card style={styles.card}>
+                    <View style={styles.cardHead}>
+                      <Text style={[type.h2, styles.flex]}>Schedule extension</Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: extensionPanelOpen }}
+                        onPress={toggleExtensionPanel}
+                        style={styles.linkButton}
+                      >
+                        <Text style={styles.link}>{extensionPanelOpen ? "Hide" : "Ask for more time"}</Text>
+                      </Pressable>
+                    </View>
+                    {extensionPanelOpen ? (
+                      <View style={styles.extension}>
+                        {extensionHistoryLoading ? (
+                          <ActivityIndicator accessibilityLabel="Loading the extension history" color={ui.navy} />
+                        ) : null}
+                        {extensionHistoryError ? (
+                          !extensionHistory ? (
+                            <ErrorLine message={extensionHistoryError} onRetry={() => void loadExtensionHistory(selectedOrder.id)} />
+                          ) : (
+                            <Text accessibilityRole="alert" style={styles.errorText}>
+                              {extensionHistoryError}
+                            </Text>
+                          )
+                        ) : null}
+                        {extensionSuccessMessage ? <Text style={styles.okText}>{extensionSuccessMessage}</Text> : null}
+                        {extensionHistory ? (
+                          <>
+                            <View style={styles.infoRow}>
+                              <Text style={styles.infoLabel}>Current due date</Text>
+                              <Text style={[styles.infoValue, styles.mono]}>{extensionHistory.currentTargetDueDate ?? "Not recorded"}</Text>
+                            </View>
+                            {canRequestExtension && !extensionHistory.currentTargetDueDate ? (
+                              <Text style={styles.rowHint}>
+                                This schedule has no due date yet. Ask Operations to set one before asking for more time.
+                              </Text>
+                            ) : null}
+                            {canRequestExtension &&
+                            extensionHistory.currentTargetDueDate &&
+                            !hasPendingExtension &&
+                            !extensionLimitReached ? (
+                              <View style={styles.extension}>
+                                <Text style={styles.label}>New due date</Text>
+                                <TextInput
+                                  accessibilityLabel="New due date"
+                                  style={styles.input}
+                                  value={extensionRequestedDueDate}
+                                  onChangeText={(value) => {
+                                    setExtensionRequestedDueDate(value);
+                                    setExtensionHistoryError(null);
+                                    setExtensionSuccessMessage(null);
+                                  }}
+                                  placeholder="YYYY-MM-DD"
+                                  placeholderTextColor={ui.faint}
+                                  autoCapitalize="none"
+                                  keyboardType="numbers-and-punctuation"
+                                  maxLength={10}
+                                />
+                                {extensionRequestedDueDate.trim() && !isValidDateOnly(extensionRequestedDueDate.trim()) ? (
+                                  <Text style={styles.errorText}>Enter a real date as YYYY-MM-DD.</Text>
+                                ) : extensionRequestedDueDate.trim() && !extensionDateValid ? (
+                                  <Text style={styles.errorText}>Pick a date after {extensionHistory.currentTargetDueDate}.</Text>
+                                ) : null}
+                                <Text style={styles.label}>Why it needs more time</Text>
+                                <TextInput
+                                  accessibilityLabel="Why it needs more time"
+                                  style={[styles.input, styles.multiline]}
+                                  value={extensionReason}
+                                  onChangeText={(value) => {
+                                    setExtensionReason(value);
+                                    setExtensionHistoryError(null);
+                                    setExtensionSuccessMessage(null);
+                                  }}
+                                  placeholder="For example, waiting for a part"
+                                  placeholderTextColor={ui.faint}
+                                  multiline
+                                  maxLength={2000}
+                                />
+                                <Text style={styles.rowHint}>
+                                  {2 - extensionHistory.requests.length} of 2 requests left. The due date changes only when the Admin approves.
+                                </Text>
+                                <Button
+                                  label={extensionSubmitting ? "Sending…" : "Send request"}
+                                  disabled={!canSubmitExtension}
+                                  onPress={() => void submitExtensionRequest()}
+                                />
+                              </View>
+                            ) : null}
+                            {canRequestExtension && hasPendingExtension ? (
+                              <Text style={styles.rowHint}>A request is waiting for the Admin.</Text>
+                            ) : null}
+                            {canRequestExtension && extensionLimitReached ? (
+                              <Text style={styles.rowHint}>This schedule has used both of its requests.</Text>
+                            ) : null}
+                            {!canRequestExtension ? (
+                              <Text style={styles.rowHint}>
+                                You can ask while the work is in progress, or when it became overdue while in progress.
+                              </Text>
+                            ) : null}
+                            <Text style={[styles.label, styles.labelGap]}>Requests</Text>
+                            {extensionHistory.requests.length === 0 ? (
+                              <Text style={styles.muted}>None yet.</Text>
+                            ) : extensionHistory.requests.map((request, index) => (
+                              <View key={request.id} style={[styles.historyItem, index > 0 && styles.line]}>
+                                <View style={styles.infoRow}>
+                                  <Text style={styles.rowTitle}>{sentence(request.reviewStatus)}</Text>
+                                  <Text style={styles.mono}>{request.requestedDueDate}</Text>
+                                </View>
+                                <Text style={styles.rowHint}>
+                                  Asked {formatManilaTimestamp(request.requestedAt)} by {request.actorName}
+                                </Text>
+                                <Text style={styles.rowBody}>{request.reason}</Text>
+                                {request.reviewedAt ? (
+                                  <Text style={styles.rowHint}>
+                                    Reviewed {formatManilaTimestamp(request.reviewedAt)}
+                                    {request.reviewedByName ? ` by ${request.reviewedByName}` : ""}
+                                  </Text>
+                                ) : null}
+                                {request.reviewReason ? <Text style={styles.rowBody}>“{request.reviewReason}”</Text> : null}
+                              </View>
+                            ))}
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={extensionHistoryLoading || extensionSubmitting}
+                              onPress={() => void loadExtensionHistory(selectedOrder.id)}
+                              style={styles.linkButton}
+                            >
+                              <Text style={styles.link}>Refresh</Text>
+                            </Pressable>
+                          </>
+                        ) : null}
+                      </View>
+                    ) : null}
+                  </Card>
+                ) : null}
+
+                <Card style={styles.card}>
+                  <Text style={type.h2}>Parts and photos</Text>
+                  {recordedParts.length === 0 ? (
+                    <Text style={[styles.muted, styles.topGap]}>No parts recorded yet.</Text>
+                  ) : (
+                    recordedParts.map(({ item, entry }, index) => (
+                      <View key={item.id} style={[styles.partBlock, index > 0 && styles.line]}>
+                        <Text style={styles.rowTitle}>{item.label}</Text>
+                        <Text style={styles.rowBody}>
+                          {entry.partsUsed || "No part name"} · {entry.quantity || "–"} ×{" "}
+                          {formatPeso(Number.parseFloat(entry.materialCost || "0") || 0)}
+                        </Text>
+                        <Text style={styles.money}>{formatPeso(calculatePartLineTotal(entry.quantity, entry.materialCost))}</Text>
+                        {Array.isArray(entry.attachments) && entry.attachments.length > 0
+                          ? entry.attachments.map((file) => (
+                              <View key={file.id} style={styles.fileRow}>
+                                {file.storageName ? (
+                                  <Pressable onPress={() => void viewAttachment(selectedOrder.id, file)} style={styles.flex} accessibilityRole="button">
+                                    <Text style={styles.link} numberOfLines={1}>View {file.name}</Text>
+                                  </Pressable>
+                                ) : (
+                                  <Text style={[styles.rowHint, styles.flex]}>Upload “{file.name}” again to view it.</Text>
+                                )}
+                                {isMechanicRole && selectedOrder.assignedMechanicId === user.id && file.storageName ? (
+                                  <Pressable onPress={() => void removeAttachment(selectedOrder.id, item.id, file.id)} style={styles.linkButton} accessibilityRole="button">
+                                    <Text style={styles.danger}>Delete</Text>
+                                  </Pressable>
+                                ) : null}
+                              </View>
+                            ))
+                          : null}
+                      </View>
+                    ))
+                  )}
+                </Card>
+              </View>
+            ) : null}
+
+            {activeStep === "execution" ? (
+              <View
+                style={styles.section}
+                onLayout={(event) => {
+                  executionDetailCardTopRef.current = event.nativeEvent.layout.y;
+                  if (keyboardVisibleRef.current && focusedExecutionCardLayoutRef.current) {
+                    requestAnimationFrame(() => centerFocusedExecutionCard());
+                  }
+                }}
+              >
+                <Card style={styles.listCard}>
+                  {isChiefMechanicRole ? (
+                    <Text style={[styles.rowHint, styles.listNote]}>
+                      The mechanic’s progress. Checked and Changed count as done.
+                    </Text>
+                  ) : null}
+                  {selectedOrder.executionItems.length === 0 ? (
+                    <Text style={[styles.muted, styles.listNote]}>No checklist items for this template yet.</Text>
+                  ) : (
+                    selectedOrder.executionItems.map((item, index) => (
+                      <View
+                        key={item.id}
+                        style={[styles.itemBlock, (index > 0 || isChiefMechanicRole) && styles.line]}
+                        onLayout={(event) => {
+                          const { y, height } = event.nativeEvent.layout;
+                          executionCardLayoutsRef.current.set(item.id, { y, height });
+                        }}
+                      >
+                        <Text style={styles.rowTitle}>{item.label}</Text>
+                        {item.instruction ? <Text style={styles.rowBody}>{item.instruction}</Text> : null}
+                        {item.expectedResult ? <Text style={styles.rowBody}>Expected: {item.expectedResult}</Text> : null}
+                        {item.requiresNote || item.requiresPhoto ? (
+                          <Text style={styles.rowHint}>
+                            Needs a {[item.requiresNote ? "note" : null, item.requiresPhoto ? "photo" : null].filter(Boolean).join(" and a ")}
+                          </Text>
+                        ) : null}
+                        <View style={styles.choices}>
+                          {[
+                            { key: "checked" as const, label: "Checked" },
+                            { key: "changed" as const, label: "Changed" },
+                            { key: "notChecked" as const, label: "Not checked" },
+                          ].map((option) => (
+                            <Choice
+                              key={option.key}
+                              label={option.label}
+                              on={item.status === option.key}
+                              disabled={executionReadOnly}
+                              onPress={() => {
+                                haptic.tick();
+                                updateExecutionStatus(selectedOrder.id, item.id, option.key);
+                              }}
+                            />
+                          ))}
+                        </View>
+                        {executionReadOnly && item.status === "pending" ? <Text style={styles.rowHint}>Not marked yet</Text> : null}
+                        {!executionReadOnly || item.note ? (
+                          <TextInput
+                            style={[styles.input, executionReadOnly && styles.inputReadOnly]}
+                            editable={!executionReadOnly}
+                            placeholder={item.requiresNote ? "Note (needed)" : "Note"}
+                            placeholderTextColor={ui.faint}
+                            value={item.note}
+                            onFocus={() => focusExecutionCard(executionCardLayoutsRef.current.get(item.id) ?? null)}
+                            onChangeText={(text) => updateExecutionNote(selectedOrder.id, item.id, text)}
+                          />
+                        ) : null}
+                      </View>
+                    ))
+                  )}
+                </Card>
+                <View
+                  style={styles.card}
+                  onLayout={(event) => {
+                    const { y, height } = event.nativeEvent.layout;
+                    maintenanceRemarksLayoutRef.current = { y, height };
+                  }}
+                >
+                  <Text style={styles.label}>Work remarks</Text>
+                  <TextInput
+                    style={[styles.input, styles.multiline, executionReadOnly && styles.inputReadOnly]}
+                    editable={!executionReadOnly}
+                    placeholder="What was done, and anything the chief should know"
+                    placeholderTextColor={ui.faint}
+                    multiline
+                    value={selectedOrder.maintenanceRemarks}
+                    onFocus={() => focusExecutionCard(maintenanceRemarksLayoutRef.current)}
+                    onChangeText={(text) => updateMaintenanceRemarks(selectedOrder.id, text)}
+                  />
+                </View>
+              </View>
+            ) : null}
+
+            {activeStep === "parts" ? (
+              <View style={styles.section}>
+                <Card style={styles.card}>
+                  <Text style={styles.label}>Labor cost (₱)</Text>
+                  <TextInput
+                    style={[styles.input, !canEditDetails && styles.inputReadOnly]}
+                    editable={canEditDetails}
+                    keyboardType="decimal-pad"
+                    placeholder="0.00"
+                    placeholderTextColor={ui.faint}
+                    value={selectedOrder.laborCost == null ? "" : String(selectedOrder.laborCost)}
+                    onChangeText={(text) => updateLaborCost(selectedOrder.id, text)}
+                  />
+                  <Text style={styles.rowHint}>The total adds the parts below and the labor when you send it.</Text>
+                </Card>
+
+                {selectedOrder.executionItems.filter((item) => item.status === "changed" || item.requiresPhoto).map((item) => {
+                  const partEntry = selectedOrder.partDetails[item.id] ?? createDefaultPartDetailEntry();
+                  const partsQuery = partEntry.partsUsed.trim().toLowerCase();
+                  const suggestions = partsQuery
+                    ? partNameSuggestions.filter((name) => name.toLowerCase().includes(partsQuery)).slice(0, 5)
+                    : [];
+                  return (
+                    <Card key={item.id} style={styles.card}>
+                      <Text style={type.h2}>{item.label}</Text>
+                      {item.requiresPhoto ? <Text style={styles.rowHint}>Needs a photo</Text> : null}
+                      {item.status === "changed" ? (
+                        <>
+                          <Text style={[styles.label, styles.labelGap]}>Part used</Text>
+                          <TextInput
+                            accessibilityLabel={`Part used for ${item.label}`}
+                            style={[styles.input, executionReadOnly && styles.inputReadOnly]}
+                            editable={!executionReadOnly}
+                            value={partEntry.partsUsed}
+                            onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "partsUsed", text)}
+                            placeholder="Part name"
+                            placeholderTextColor={ui.faint}
+                            onFocus={() => setActivePartSuggestionItemId(item.id)}
+                          />
+                          {activePartSuggestionItemId === item.id && !executionReadOnly && partsQuery ? (
+                            <View style={styles.suggestions}>
+                              {suggestions.length ? (
+                                suggestions.map((name) => (
+                                  <Pressable
+                                    key={name}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Use part name ${name}`}
+                                    onPress={() => {
+                                      updatePartDetailField(selectedOrder.id, item.id, "partsUsed", name);
+                                      setActivePartSuggestionItemId(null);
+                                    }}
+                                    style={styles.suggestion}
+                                  >
+                                    <Text style={styles.rowBody}>{name}</Text>
+                                  </Pressable>
+                                ))
+                              ) : (
+                                <Text style={[styles.rowHint, styles.suggestionEmpty]}>No earlier part has this name. A new name is fine.</Text>
+                              )}
+                            </View>
+                          ) : null}
+                          <View style={styles.fieldRow}>
+                            <View style={styles.flex}>
+                              <Text style={styles.label}>Quantity</Text>
+                              <TextInput
+                                style={[styles.input, executionReadOnly && styles.inputReadOnly]}
+                                editable={!executionReadOnly}
+                                value={partEntry.quantity}
+                                keyboardType="numeric"
+                                onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "quantity", text)}
+                                onFocus={() => setActivePartSuggestionItemId(null)}
+                                placeholder="0"
+                                placeholderTextColor={ui.faint}
+                              />
+                            </View>
+                            <View style={styles.flex}>
+                              <Text style={styles.label}>Unit price (₱)</Text>
+                              <TextInput
+                                style={[styles.input, executionReadOnly && styles.inputReadOnly]}
+                                editable={!executionReadOnly}
+                                value={partEntry.materialCost}
+                                keyboardType="decimal-pad"
+                                onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "materialCost", text)}
+                                onFocus={() => setActivePartSuggestionItemId(null)}
+                                placeholder="0.00"
+                                placeholderTextColor={ui.faint}
+                              />
+                            </View>
+                          </View>
+                          <Text style={styles.rowHint}>
+                            Line total <Text style={styles.mono}>{formatPeso(calculatePartLineTotal(partEntry.quantity, partEntry.materialCost))}</Text>
+                          </Text>
+                        </>
+                      ) : null}
+                      <View style={[styles.cardHead, styles.labelGap]}>
+                        <Text style={[styles.label, styles.flex]}>Photos {partEntry.attachments.length}/5</Text>
+                        {!executionReadOnly ? (
+                          <Pressable
+                            onPress={() => openAttachSheet(selectedOrder.id, item.id)}
+                            style={styles.addPhoto}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Add a photo for ${item.label}`}
+                          >
+                            <Camera size={18} color={ui.navy} />
+                            <Text style={styles.link}>Add</Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                      {partEntry.attachments.length === 0 ? (
+                        <Text style={styles.muted}>No photos yet.</Text>
+                      ) : (
+                        partEntry.attachments.map((attachment) => (
+                          <View key={attachment.id} style={styles.fileRow}>
+                            {attachment.storageName ? (
+                              <Pressable onPress={() => void viewAttachment(selectedOrder.id, attachment)} style={styles.flex} accessibilityRole="button">
+                                <Text style={styles.link} numberOfLines={1}>
+                                  {attachment.name} <Text style={styles.rowHint}>{attachment.sizeMb} MB</Text>
+                                </Text>
+                              </Pressable>
+                            ) : (
+                              <Text style={[styles.rowHint, styles.flex]}>Upload “{attachment.name}” again to view it.</Text>
+                            )}
+                            {isMechanicRole && selectedOrder.assignedMechanicId === user.id && attachment.storageName && !mechanicOrderLocked ? (
+                              <Pressable onPress={() => void removeAttachment(selectedOrder.id, item.id, attachment.id)} style={styles.linkButton} accessibilityRole="button">
+                                <Text style={styles.danger}>Delete</Text>
+                              </Pressable>
+                            ) : null}
+                          </View>
+                        ))
+                      )}
+                    </Card>
+                  );
+                })}
+
+                {getChangedExecutionItems(selectedOrder.executionItems).length > 0 ? renderCosts() : null}
+
+                {selectedOrder.executionItems.every((item) => item.status !== "changed" && !item.requiresPhoto) ? (
+                  <Text style={[styles.muted, styles.listNote]}>No changed items and no photos needed for this work order.</Text>
+                ) : null}
+              </View>
+            ) : null}
+
+            {activeStep === "inspection" && isChiefMechanicRole ? (
+              <View style={styles.section}>
+                <Text style={[styles.rowHint, styles.listNote]}>Check the work {selectedOrder.mechanic} sent.</Text>
+                {canChiefReviewSelectedOrder ? renderCosts() : null}
+                <Card style={styles.listCard}>
+                  {selectedOrder.inspectionItems.map((item, index) => (
+                    <View key={item.id} style={[styles.itemBlock, index > 0 && styles.line]}>
+                      <Text style={styles.rowTitle}>{item.label}</Text>
+                      <View style={styles.choices}>
+                        {[
+                          { key: "pass" as const, label: "Pass" },
+                          { key: "fail" as const, label: "Fail" },
+                        ].map((option) => (
+                          <Choice
+                            key={option.key}
+                            label={option.label}
+                            on={item.status === option.key}
+                            tone={option.key === "fail" ? "fail" : "on"}
+                            onPress={() => {
+                              haptic.tick();
+                              updateInspectionStatus(selectedOrder.id, item.id, option.key);
+                            }}
+                          />
+                        ))}
+                      </View>
+                      <TextInput
+                        style={styles.input}
+                        placeholder="Remark"
+                        placeholderTextColor={ui.faint}
+                        value={item.note}
+                        onChangeText={(text) => updateInspectionNote(selectedOrder.id, item.id, text)}
+                      />
+                    </View>
+                  ))}
+                </Card>
+                <Card style={styles.card}>
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoLabel}>Result</Text>
+                    <Text style={styles.infoValue}>{inspectionResultLabel(inspectionRemark)}</Text>
+                  </View>
+                  <Text style={[styles.label, styles.labelGap]}>Inspection remarks</Text>
+                  <TextInput
+                    style={[styles.input, styles.multiline]}
+                    placeholder="Needed when you return it"
+                    placeholderTextColor={ui.faint}
+                    multiline
+                    value={selectedOrder.inspectorRemarks}
+                    onChangeText={(text) => updateInspectorRemarks(selectedOrder.id, text)}
+                  />
+                  {selectedOrder.rejectionRemarks.trim() ? (
+                    <>
+                      <Text style={[styles.label, styles.labelGap]}>Last time it was returned</Text>
+                      <Text style={styles.rowBody}>“{selectedOrder.rejectionRemarks}”</Text>
+                    </>
+                  ) : null}
+                </Card>
+              </View>
+            ) : null}
+          </ScrollView>
+
+          {showAction ? (
+            <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
+              {isMechanicRole && canManuallyStart && !startDateReached ? (
+                <Text style={styles.barNote}>
+                  {selectedOrder.startDate
+                    ? `Can start on ${formatReadableDate(selectedOrder.startDate)}`
+                    : "Can start once Operations sets a start date"}
+                </Text>
+              ) : null}
+              <Button label={actionLabel} tone="navy" disabled={actionDisabled} onPress={runAction} />
+            </View>
+          ) : null}
+        </KeyboardAvoidingView>
+
+        <Sheet ref={menuSheet}>
+          <Pressable
+            onPress={() => {
+              menuSheet.current?.close();
+              void exportPDF();
+            }}
+            disabled={isExportingPDF}
+            style={styles.menuRow}
+            accessibilityRole="button"
+            accessibilityLabel="Export the details and checklist to PDF"
+          >
+            <FileDown size={20} color={ui.inkSoft} />
+            <Text style={type.body}>{isExportingPDF ? "Preparing the PDF…" : "Export to PDF"}</Text>
+          </Pressable>
+        </Sheet>
+
+        <Sheet ref={startSheet} title="Start work?">
+          <Text style={type.body}>{selectedOrder.plate} moves to In progress and you can mark the checklist.</Text>
+          <View style={styles.sheetButtons}>
+            <Button label="Not yet" tone="soft" style={styles.flex} onPress={() => startSheet.current?.close()} />
+            <Button
+              label="Start work"
+              tone="gold"
+              style={styles.flex}
+              onPress={() => {
+                startSheet.current?.close();
+                void performWorkflowAction("START");
+              }}
+            />
+          </View>
+        </Sheet>
+
+        <Sheet
+          ref={checklistSheet}
+          title={checklistNoItems ? "No checklist yet" : "Finish the checklist first"}
+          onClosed={() => setChecklistRequiredError(null)}
+        >
+          <Text style={type.body}>{checklistRequiredError?.split("\n")[0]}</Text>
+          {checklistRequiredError
+            ?.split("\n")
+            .slice(1)
+            .filter((line) => line.startsWith("- "))
+            .map((line, index) => (
+              <Text key={`${index}-${line}`} style={styles.rowBody}>
+                • {line.slice(2)}
+              </Text>
+            ))}
+          {checklistNoItems ? <Text style={styles.rowHint}>Ask Operations to assign or refresh the checklist.</Text> : null}
+          <Button label="Got it" onPress={() => checklistSheet.current?.close()} />
+        </Sheet>
+
+        <Sheet ref={attachSheet} title="Add a photo">
+          {([
+            { source: "camera" as const, label: "Take a photo", icon: Camera },
+            { source: "gallery" as const, label: "Choose from gallery", icon: ImageIcon },
+            { source: "files" as const, label: "Choose a file", icon: FileDown },
+          ]).map((option) => (
+            <Pressable
+              key={option.source}
+              onPress={() => {
+                attachSheet.current?.close();
+                const target = attachTarget.current;
+                if (target) void addAttachmentToItem(target.orderId, target.itemId, option.source);
+              }}
+              style={styles.menuRow}
+              accessibilityRole="button"
+            >
+              <option.icon size={20} color={ui.inkSoft} />
+              <Text style={type.body}>{option.label}</Text>
+            </Pressable>
+          ))}
+        </Sheet>
+
+        <Modal
+          visible={previewAttachmentUri !== null}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setPreviewAttachmentUri(null)}
+        >
+          <Pressable
+            style={styles.previewBackdrop}
+            onPress={() => setPreviewAttachmentUri(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Close the photo"
+          >
+            {previewAttachmentUri ? (
+              <View style={styles.previewFrame} onStartShouldSetResponder={() => true}>
+                <Image
+                  source={{ uri: previewAttachmentUri }}
+                  style={styles.previewImage}
+                  resizeMode="contain"
+                  onError={() => {
+                    setPreviewAttachmentUri(null);
+                    showToast("Couldn't show the photo", { description: "Upload it again." });
+                  }}
+                />
+              </View>
+            ) : null}
+          </Pressable>
+        </Modal>
+      </View>
+    );
+  }
+
+  // Loading, or the work order left this person's list (the toast and Back already ran)
+  return (
+    <View style={[styles.page, { paddingTop: insets.top }]}>
+      <View style={styles.topbar}>
+        <Pressable onPress={closeOrder} style={styles.back} accessibilityRole="button" accessibilityLabel={`Back to ${route.params.from ?? "Maintenance"}`}>
+          <ChevronLeft size={24} color={ui.navy} />
+          <Text style={styles.backText}>{route.params.from ?? "Maintenance"}</Text>
+        </Pressable>
+      </View>
+      <View style={styles.headerWrap}>
+        <SkeletonRows count={3} />
+      </View>
+    </View>
+  );
+}
+
+const PRIORITY_TEXT: Record<WorkOrder["priority"], string> = { HIGH: "High", MEDIUM: "Medium", LOW: "Low" };
+const priorityText = (priority: WorkOrder["priority"]) => PRIORITY_TEXT[priority] ?? priority;
+const sentence = (value: string) => value.charAt(0) + value.slice(1).toLowerCase();
+
+/** A choice chip: navy when picked (red for a failed inspection item). */
+function Choice({ label, on, onPress, disabled = false, tone = "on" }: { label: string; on: boolean; onPress: () => void; disabled?: boolean; tone?: "on" | "fail" }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="radio"
+      accessibilityState={{ selected: on, disabled }}
+      style={({ pressed }) => [
+        styles.choice,
+        on && { backgroundColor: tone === "fail" ? ui.lateFg : ui.navy, borderColor: tone === "fail" ? ui.lateFg : ui.navy },
+        disabled && !on && styles.choiceDisabled,
+        pressed && !disabled && { opacity: 0.8 },
+      ]}
+    >
+      <Text style={[styles.choiceText, on && styles.choiceTextOn]} maxFontSizeMultiplier={1.3}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: ui.page },
+  flex: { flex: 1 },
+  topbar: { flexDirection: "row", alignItems: "center", minHeight: 56, paddingHorizontal: 8, backgroundColor: ui.page },
+  back: { flexDirection: "row", alignItems: "center", minHeight: TOUCH, paddingRight: 12 },
+  backText: { color: ui.navy, fontWeight: "600", fontSize: 16 },
+  scrollContent: { paddingBottom: 24 },
+  headerWrap: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 14, gap: 10 },
+  header: { padding: 14 },
+  headerTop: { flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" },
+  headerTitle: { fontSize: 16, fontWeight: "600", color: ui.ink, marginTop: 6 },
+  headerLine: { fontSize: 14, color: ui.body, marginTop: 2 },
+  mono: { fontFamily: "monospace", fontWeight: "500", color: ui.inkSoft },
+  offPath: { marginTop: 12, alignSelf: "flex-start", fontSize: 13, fontWeight: "700", color: ui.body, backgroundColor: ui.soft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, overflow: "hidden" },
+  remark: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: ui.backRow, borderWidth: 1, borderColor: ui.backRing },
+  remarkTitle: { fontSize: 13, fontWeight: "700", color: ui.soonFg },
+  remarkText: { fontSize: 15, color: ui.ink, marginTop: 2 },
+  section: { paddingHorizontal: 16, paddingTop: 14, gap: 12 },
+  card: { backgroundColor: ui.card, borderRadius: radius.card, padding: 16 },
+  listCard: { paddingVertical: 4 },
+  cardHead: { flexDirection: "row", alignItems: "center", gap: 8 },
+  cardButton: { marginTop: 12 },
+  topGap: { marginTop: 8 },
+  muted: { fontSize: 14, color: ui.muted, marginTop: 4 },
+  label: { fontSize: 13, fontWeight: "600", color: ui.mutedStrong, marginBottom: 6 },
+  labelGap: { marginTop: 14 },
+  rowTitle: { fontSize: 15, fontWeight: "600", color: ui.ink },
+  rowBody: { fontSize: 14, color: ui.body, marginTop: 2, lineHeight: 20 },
+  rowHint: { fontSize: 13, color: ui.muted, marginTop: 4 },
+  line: { borderTopWidth: 1, borderTopColor: ui.hairline },
+  listNote: { paddingHorizontal: 16, paddingVertical: 12 },
+  infoRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, paddingVertical: 12, paddingHorizontal: 16 },
+  infoLabel: { fontSize: 14, color: ui.muted, flexShrink: 0, maxWidth: "45%" },
+  infoValue: { fontSize: 14, color: ui.ink, fontWeight: "500", flex: 1, textAlign: "right" },
+  itemBlock: { paddingHorizontal: 16, paddingVertical: 14, gap: 4 },
+  choices: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
+  choice: { minHeight: TOUCH, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, borderColor: ui.trackerIdle, backgroundColor: ui.card, alignItems: "center", justifyContent: "center" },
+  choiceDisabled: { opacity: 0.5 },
+  choiceText: { fontSize: 14, fontWeight: "600", color: ui.inkSoft },
+  choiceTextOn: { color: "#ffffff" },
+  input: { minHeight: TOUCH, borderRadius: radius.field, borderWidth: 1, borderColor: ui.tabLine, backgroundColor: ui.card, paddingHorizontal: 14, fontSize: 16, color: ui.ink, marginTop: 8 },
+  inputReadOnly: { backgroundColor: ui.page, color: ui.body },
+  multiline: { minHeight: 96, paddingTop: 12, textAlignVertical: "top" },
+  fieldRow: { flexDirection: "row", gap: 10, marginTop: 14 },
+  suggestions: { marginTop: 6, borderRadius: radius.field, borderWidth: 1, borderColor: ui.tabLine, overflow: "hidden" },
+  suggestion: { minHeight: TOUCH, justifyContent: "center", paddingHorizontal: 14, borderTopWidth: 1, borderTopColor: ui.hairline },
+  suggestionEmpty: { padding: 12, marginTop: 0 },
+  addPhoto: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: TOUCH, paddingHorizontal: 8 },
+  fileRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: TOUCH },
+  partBlock: { paddingVertical: 12, gap: 2 },
+  costRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 10 },
+  money: { fontFamily: "monospace", fontSize: 14, fontWeight: "500", color: ui.ink },
+  moneyTotal: { fontWeight: "700", fontSize: 16 },
+  link: { color: ui.navy, fontWeight: "700", fontSize: 14 },
+  linkButton: { minHeight: TOUCH, justifyContent: "center", paddingHorizontal: 6 },
+  danger: { color: ui.lateFg, fontWeight: "700", fontSize: 14 },
+  errorText: { fontSize: 14, color: ui.lateFg, fontWeight: "600", marginTop: 4 },
+  okText: { fontSize: 14, color: ui.ok, fontWeight: "600", marginTop: 4 },
+  extension: { gap: 4, marginTop: 8 },
+  historyItem: { paddingVertical: 10 },
+  aiStep: { flexDirection: "row", gap: 12, paddingVertical: 12 },
+  aiNumber: { width: 24, fontFamily: "monospace", fontWeight: "700", color: ui.navy, fontSize: 15 },
+  aiSection: { marginTop: 14 },
+  bar: { paddingHorizontal: 16, paddingTop: 10, backgroundColor: ui.card, borderTopWidth: 1, borderTopColor: ui.chip, gap: 8 },
+  barNote: { fontSize: 14, color: ui.body },
+  menuRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52 },
+  sheetButtons: { flexDirection: "row", gap: 10 },
+  previewBackdrop: { flex: 1, backgroundColor: "rgba(15, 20, 69, 0.92)", alignItems: "center", justifyContent: "center", padding: 16 },
+  previewFrame: { width: "100%", height: "80%" },
+  previewImage: { width: "100%", height: "100%" },
+});
