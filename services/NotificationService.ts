@@ -17,6 +17,7 @@ export interface MaintenanceNotification {
     | "GENERAL";
   message: string;
   title: string;
+  severity?: string;
   createdAt: string;
   readAt: string | null;
   source: "maintenance" | "general";
@@ -54,6 +55,26 @@ api.interceptors.request.use(async (config) => {
   return config;
 });
 
+function notificationKind(item: {
+  source: "general" | "maintenance";
+  category: MaintenanceNotification["category"];
+  title: string;
+  severity?: string;
+}): MaintenanceNotification["kind"] {
+  if (item.severity?.toLowerCase() === "critical") return "CRITICAL_ESCALATION";
+  if (item.source === "maintenance") {
+    if (item.title === "New maintenance assignment") return "CREATED";
+    if (item.title === "Maintenance overdue") return "OVERDUE";
+    if (item.title === "Odometer reminder") return "ODOMETER_BUFFER";
+    return "DUE";
+  }
+  if (item.category === "FUEL") return "FUEL_ANOMALY";
+  if (item.title === "Critical maintenance escalation") return "CRITICAL_ESCALATION";
+  if (item.category === "MAINTENANCE") return "ESCALATION";
+  if (item.category === "REPORT") return "REPORT";
+  return "GENERAL";
+}
+
 export async function getNotifications(cursor?: string): Promise<NotificationInboxPage> {
   const response = await api.get<{
     items: {
@@ -62,6 +83,7 @@ export async function getNotifications(cursor?: string): Promise<NotificationInb
       category: MaintenanceNotification["category"];
       title: string;
       message: string;
+      severity?: string;
       isRead: boolean;
       createdAt: string;
       actionTarget: MaintenanceNotification["actionTarget"];
@@ -75,27 +97,9 @@ export async function getNotifications(cursor?: string): Promise<NotificationInb
   return {
     ...response.data,
     items: response.data.items.map((item) => {
-      const kind: MaintenanceNotification["kind"] =
-        item.source === "maintenance"
-          ? item.title === "New maintenance assignment"
-            ? "CREATED"
-            : item.title === "Maintenance overdue"
-              ? "OVERDUE"
-              : item.title === "Odometer reminder"
-                ? "ODOMETER_BUFFER"
-                : "DUE"
-          : item.category === "FUEL"
-            ? "FUEL_ANOMALY"
-            : item.title === "Critical maintenance escalation"
-              ? "CRITICAL_ESCALATION"
-              : item.category === "MAINTENANCE"
-                ? "ESCALATION"
-                : item.category === "REPORT"
-                  ? "REPORT"
-                  : "GENERAL";
       return {
         ...item,
-        kind,
+        kind: notificationKind(item),
         scheduleId:
           item.actionTarget?.type === "MAINTENANCE_SCHEDULE"
             ? item.actionTarget.id ?? undefined
