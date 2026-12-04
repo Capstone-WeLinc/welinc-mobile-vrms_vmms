@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCheck, CheckCircle2, ChevronDown, Inbox as InboxIcon, Play, WifiOff } from "lucide-react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CheckCheck, CheckCircle2, ChevronDown, ChevronRight, Inbox as InboxIcon, Play, WifiOff } from "lucide-react-native";
 import { toast } from "sonner-native";
 import { LoadError } from "../components/LoadError";
 import { SystemTag } from "../components/SystemTag";
 import { maintenanceLook, repairLook, type EventLook } from "./inboxLook";
 import { EmptyState, Plate, SkeletonRows } from "../vrms/ui/primitives";
 import { radius, ui } from "../vrms/ui/tokens";
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
-import { acknowledgeFuelAnomaly, getFuelAnomalyApprovals, type FuelAnomalyApproval, type MaintenanceNotification } from "../services/NotificationService";
-import { getPendingCriticalFuelApprovals, shouldShowFuelAnomalyApprovalPanel } from "../services/fuelAnomalyApprovalVisibility";
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import type { MaintenanceNotification } from "../services/NotificationService";
+import type { FuelApprovals } from "../services/useFuelApprovals";
 import {
   buildInboxRows,
   newRowKeys,
@@ -33,14 +33,15 @@ const labels = {
   GENERAL: "Notification",
 };
 
-export function NotificationsScreen({ notifications, loading, error, onRefresh, onOpen, onLoadingChange, accessRole, unreadCount = 0, hasMore = false, loadingMore = false, onLoadMore, onMarkAllRead, showVmms = true, offline = false, plates = {}, vrms }: {
+export function NotificationsScreen({ notifications, loading, error, onRefresh, onOpen, onLoadingChange, fuel, unreadCount = 0, hasMore = false, loadingMore = false, onLoadMore, onMarkAllRead, showVmms = true, offline = false, plates = {}, vrms }: {
   notifications: MaintenanceNotification[];
   loading: boolean;
   error: string | null;
   onRefresh: () => void | Promise<void>;
   onOpen: (notification: MaintenanceNotification) => void;
   onLoadingChange?: (loading: boolean) => void;
-  accessRole: "chiefMechanic" | "mechanic";
+  /** VMMS's critical fuel anomalies, for a chief mechanic: one row opens their own screen. */
+  fuel?: { source: FuelApprovals; onOpen: () => void };
   unreadCount?: number;
   hasMore?: boolean;
   loadingMore?: boolean;
@@ -60,14 +61,6 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
   };
 }) {
   const [pullRefreshing, setPullRefreshing] = useState(false);
-  const [fuelAnomalies, setFuelAnomalies] = useState<FuelAnomalyApproval[]>([]);
-  const [fuelLoading, setFuelLoading] = useState(false);
-  const [fuelError, setFuelError] = useState<string | null>(null);
-  const fuelRequestId = useRef(0);
-  const [remarks, setRemarks] = useState<Record<string, string>>({});
-  const [acknowledging, setAcknowledging] = useState<Record<string, boolean>>({});
-  const showFuel = showVmms && shouldShowFuelAnomalyApprovalPanel(accessRole);
-  const pendingFuelApprovals = getPendingCriticalFuelApprovals(accessRole, fuelAnomalies);
   const merged = buildInboxRows(
     { system: "VMMS", items: notifications, hasMore },
     { system: "VRMS", items: vrms?.inbox.groups ?? [], hasMore: vrms?.inbox.hasMore ?? false },
@@ -111,55 +104,13 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
     }
   };
 
-  const refreshFuelAnomalies = useCallback(async () => {
-    const requestId = ++fuelRequestId.current;
-    if (!showFuel) {
-      setFuelLoading(false);
-      return;
-    }
-    setFuelLoading(true);
-    try {
-      const anomalies = await getFuelAnomalyApprovals();
-      if (requestId !== fuelRequestId.current) return;
-      setFuelAnomalies(anomalies);
-      setFuelError(null);
-    } catch (requestError) {
-      if (requestId !== fuelRequestId.current) return;
-      setFuelError(requestError instanceof Error ? requestError.message : "Unable to load fuel approvals.");
-    } finally {
-      if (requestId === fuelRequestId.current) setFuelLoading(false);
-    }
-  }, [showFuel]);
-
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void refreshFuelAnomalies(); }, [refreshFuelAnomalies]);
-
-  const acknowledge = async (anomalyId: string) => {
-    setAcknowledging((current) => ({ ...current, [anomalyId]: true }));
-    setFuelError(null);
-    try {
-      await acknowledgeFuelAnomaly(anomalyId, remarks[anomalyId]?.trim() || undefined);
-      setRemarks((current) => ({ ...current, [anomalyId]: "" }));
-      await refreshFuelAnomalies();
-      await onRefresh();
-    } catch (requestError) {
-      setFuelError(requestError instanceof Error ? requestError.message : "Unable to acknowledge this fuel anomaly.");
-    } finally {
-      setAcknowledging((current) => {
-        const next = { ...current };
-        delete next[anomalyId];
-        return next;
-      });
-    }
-  };
-
   const handlePullRefresh = async () => {
     if (pullRefreshing) return;
     setPullRefreshing(true);
     onLoadingChange?.(true);
     try {
       await Promise.all([onRefresh(), vrms?.inbox.refresh()]);
-      await refreshFuelAnomalies();
+      await fuel?.source.refresh();
       setStickyNew(new Set());
     } finally {
       setPullRefreshing(false);
@@ -301,26 +252,22 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
     <ScrollView testID="notifications-scroll-view" scrollEventThrottle={100} onScroll={onScroll} onLayout={(event: LayoutChangeEvent) => { viewport.current = event.nativeEvent.layout.height; }} onContentSizeChange={(_width, height) => nearEnd(0, height)} contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={pullRefreshing} onRefresh={() => { void handlePullRefresh().catch(() => undefined); }} colors={["#1a1f6e", "#d4a93f"]} tintColor="#1a1f6e" progressBackgroundColor="#ffffff" />}>
       {/* Unread items on pages not loaded yet: Mark all sits here when New is empty */}
       {unreadCount > 0 && sections[0]?.kind !== "new" ? <View style={styles.sectionHead}>{markAll}</View> : null}
-      {showFuel ? (
-        <View style={styles.approvalSection}>
-          <Text style={styles.sectionTitle}>Critical Fuel Anomalies</Text>
-          <Text style={styles.sectionDescription}>Review and acknowledge open fuel anomalies that have reached the 7-day critical stage.</Text>
-          {fuelLoading ? <ActivityIndicator accessible accessibilityLabel="Loading fuel approvals" accessibilityRole="progressbar" color="#1a1f6e" /> : null}
-          {fuelError ? <Text accessibilityRole="alert" style={styles.error}>{fuelError}</Text> : null}
-          {!fuelLoading && !fuelError && pendingFuelApprovals.length === 0 ? <Text style={styles.emptyApproval}>No critical fuel approvals pending.</Text> : null}
-          {pendingFuelApprovals.map((item) => (
-            <View key={item.id} style={styles.approvalCard}>
-              <Text style={styles.approvalTitle}>{item.vehicle.plateNumber} - Critical fuel anomaly</Text>
-              <Text style={styles.approvalDetail}>{item.efficiency.toFixed(1)} km/L vs. {item.rollingAverage.toFixed(1)} km/L rolling average</Text>
-              <Text style={styles.approvalDetail}>{item.note?.trim() || "Operations has not added a resolution note."}</Text>
-              <TextInput value={remarks[item.id] ?? ""} onChangeText={(value) => setRemarks((current) => ({ ...current, [item.id]: value }))} placeholder="Optional acknowledgment remark" style={styles.remarkInput} multiline />
-              <TouchableOpacity accessibilityRole="button" onPress={() => void acknowledge(item.id)} disabled={Boolean(acknowledging[item.id])} style={[styles.ackButton, acknowledging[item.id] && styles.disabledButton]}>
-                <Text style={styles.ackButtonText}>{acknowledging[item.id] ? "Saving..." : "Acknowledge anomaly"}</Text>
-              </TouchableOpacity>
-            </View>
-          ))}
-        </View>
+      {fuel?.source.pending.length ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Fuel approvals. ${fuelText(fuel.source.pending.length)}`}
+          onPress={fuel.onOpen}
+          style={({ pressed }) => [styles.list, styles.fuelRow, pressed && styles.pressed]}
+        >
+          <EventIcon look={maintenanceLook("FUEL_ANOMALY")} unread={false} />
+          <View style={styles.flex}>
+            <Text style={styles.fuelTitle}>Fuel approvals</Text>
+            <Text style={styles.line}>{fuelText(fuel.source.pending.length)}</Text>
+          </View>
+          <ChevronRight size={20} color={ui.muted} />
+        </Pressable>
       ) : null}
+      {fuel?.source.error && !offline ? <LoadError text="Fuel approvals didn't load" onRetry={() => void fuel.source.refresh()} /> : null}
       {/* One system failing keeps the other's rows; offline, the pill in the title says enough */}
       {error && !offline ? <LoadError text="Maintenance updates didn't load" onRetry={() => void onRefresh()} /> : null}
       {vrms?.inbox.error && !offline ? <LoadError text="Repairs updates didn't load" onRetry={() => void vrms.inbox.refresh()} /> : null}
@@ -361,6 +308,8 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
     </ScrollView>
   );
 }
+
+const fuelText = (count: number) => (count === 1 ? "1 critical anomaly to acknowledge" : `${count} critical anomalies to acknowledge`);
 
 /** The event's tinted icon; unread rows carry a navy badge on its corner (U2, AC-31). */
 function EventIcon({ look, unread }: { look: EventLook; unread: boolean }) {
@@ -420,16 +369,6 @@ const styles = StyleSheet.create({
   earlierWhen: { fontSize: 13, color: ui.mutedStrong, marginTop: 2 },
   older: { height: 48, alignItems: "center", justifyContent: "center", marginTop: 8 },
   criticalLabel: { color: "#991b1b" },
-  error: { color: "#a32121" },
-  approvalSection: { marginHorizontal: 16, marginTop: 8, gap: 10, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: "#e2b552", backgroundColor: "#fffaf0" },
-  sectionTitle: { color: "#1a1f6e", fontSize: 17, fontWeight: "700" },
-  sectionDescription: { color: "#555", lineHeight: 20 },
-  emptyApproval: { color: "#555", fontSize: 13 },
-  approvalCard: { gap: 8, padding: 14, borderRadius: 10, borderWidth: 1, borderColor: "#e1c477", backgroundColor: "#fff" },
-  approvalTitle: { color: "#8c1d18", fontWeight: "700" },
-  approvalDetail: { color: "#333", lineHeight: 20 },
-  remarkInput: { minHeight: 44, borderWidth: 1, borderColor: "#ccc", borderRadius: 8, padding: 10, textAlignVertical: "top" },
-  ackButton: { alignItems: "center", paddingVertical: 11, borderRadius: 8, backgroundColor: "#1a1f6e" },
-  ackButtonText: { color: "#fff", fontWeight: "700" },
-  disabledButton: { opacity: 0.6 },
+  fuelRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16, marginTop: 8 },
+  fuelTitle: { fontSize: 15, fontWeight: "700", color: ui.ink },
 });

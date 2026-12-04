@@ -35,7 +35,9 @@ import { LoginScreen } from "./screens/LoginScreen";
 import { ForgotPasswordScreen } from "./screens/ForgotPasswordScreen";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { ChangePasswordScreen, PersonalDetailsScreen } from "./screens/ProfileForms";
+import { FuelApprovalsScreen } from "./screens/FuelApprovalsScreen";
 import { NotificationsScreen } from "./screens/NotificationsScreen";
+import { useFuelApprovals } from "./services/useFuelApprovals";
 import { useNotifications } from "./services/useNotifications";
 import { useWorkOrderPlates } from "./services/useWorkOrderPlates";
 import { WorkOrderScreen } from "./screens/WorkOrderScreen";
@@ -177,6 +179,8 @@ export default function App() {
   const holdsVrms = Boolean(audienceState?.audiences.includes("VRMS"));
   // AC-3: VMMS's inbox (a VMMS call) only loads for a VMMS person
   const inbox = useNotifications(holdsVmms ? user?.id : undefined);
+  const vmmsChief = holdsVmms && user?.roles.some((item) => item.system === "VMMS" && item.role === "CHIEF_MECHANIC");
+  const fuelApprovals = useFuelApprovals(vmmsChief ? user?.id : undefined);
   // VRMS spec 0035, AC-15: VRMS's inbox beside it, for a VRMS person
   // Child 0002, tasks 8 and 9: the VRMS inbox grouped by ticket, and Repairs notification settings
   const vrmsGrouped = useVrmsInboxGrouped(user?.id, holdsVrms);
@@ -419,6 +423,7 @@ export default function App() {
     if (reload) reloadTab(screen);
     if (screen === "notifications") {
       if (holdsVmms) void inbox.refresh();
+      void fuelApprovals.refresh();
       if (holdsVrms) void vrmsGrouped.refresh();
     }
     if (screen === "profile") void refreshProfile();
@@ -792,7 +797,11 @@ export default function App() {
               if (holdsVmms) await inbox.refresh();
             }}
             onLoadingChange={loadingFor(key)}
-            accessRole={accessRole}
+            fuel={
+              vmmsChief
+                ? { source: fuelApprovals, onOpen: () => navigationRef.isReady() && navigationRef.navigate("notifications", { screen: "FuelApprovals" }) }
+                : undefined
+            }
             onOpen={openNotification}
             unreadCount={inbox.unreadCount + vrmsGrouped.unreadGroups}
             hasMore={inbox.hasMore}
@@ -843,7 +852,7 @@ export default function App() {
       // AC-10 and AC-13: full screen flows (the ticket, Send, Edit steps, …) hide both bars
       const focused = state.routes[state.index].state;
       const leaf = focused?.routes[focused.index ?? 0]?.name;
-      const fullScreen = (FULL_SCREEN_ROUTES as string[]).includes(leaf ?? "") || ["WorkOrder", "PersonalDetails", "ChangePassword"].includes(leaf ?? "");
+      const fullScreen = (FULL_SCREEN_ROUTES as string[]).includes(leaf ?? "") || ["WorkOrder", "FuelApprovals", "PersonalDetails", "ChangePassword"].includes(leaf ?? "");
       return (
         <ShellTabBar
           tabs={visibleScreens(audienceState.audiences)}
@@ -878,6 +887,7 @@ export default function App() {
           value={{
             screen: renderScreen,
             repairNotifications: (goBack) => <RepairNotificationsScreen source={vrmsPreferences} onBack={goBack} />,
+            fuelApprovals: (goBack) => <FuelApprovalsScreen source={fuelApprovals} onBack={goBack} onRefresh={inbox.refresh} />,
             personalDetails: () => <PersonalDetailsScreen user={user} authService={authService} onSaved={setUser} />,
             changePassword: () => <ChangePasswordScreen authService={authService} />,
           }}

@@ -23,6 +23,8 @@ export type ShellRender = {
   screen: (key: Exclude<ScreenKey, "repairs">) => ReactNode;
   /** Profile > Repair notifications (AC-33). */
   repairNotifications: (goBack: () => void) => ReactNode;
+  /** Inbox > Fuel approvals, for VMMS's chief mechanic. */
+  fuelApprovals: (goBack: () => void) => ReactNode;
   /** Profile > Personal details and Password and security (AC-33). */
   personalDetails: () => ReactNode;
   changePassword: () => ReactNode;
@@ -72,6 +74,9 @@ function ProfileHome() {
 function RepairNotificationsRoute({ navigation }: NativeStackScreenProps<ProfileStackParams, "RepairNotifications">) {
   return <>{useShellRender().repairNotifications(() => navigation.goBack())}</>;
 }
+function FuelApprovalsRoute({ navigation }: NativeStackScreenProps<InboxStackParams, "FuelApprovals">) {
+  return <>{useShellRender().fuelApprovals(() => navigation.goBack())}</>;
+}
 function PersonalDetailsRoute() {
   return <>{useShellRender().personalDetails()}</>;
 }
@@ -117,6 +122,7 @@ function InboxTab() {
   return (
     <InboxStack.Navigator screenOptions={stackOptions}>
       <InboxStack.Screen name="InboxHome" component={InboxHome} />
+      <InboxStack.Screen name="FuelApprovals" component={FuelApprovalsRoute} />
       <InboxStack.Screen name="WorkOrder" component={WorkOrderDetailScreen} />
       {flowScreens.map(([name, component]) => (
         <InboxStack.Screen
