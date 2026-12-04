@@ -1780,7 +1780,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                           ? entry.attachments.map((file) => (
                               <View key={file.id} style={styles.fileRow}>
                                 {file.storageName ? (
-                                  <Pressable onPress={() => void viewAttachment(selectedOrder.id, file, canRemovePhotos ? () => void removeAttachment(selectedOrder.id, item.id, file) : undefined)} style={styles.flex} accessibilityRole="button">
+                                  <Pressable onPress={() => void viewAttachment(selectedOrder.id, file, canRemovePhotos ? () => void removeAttachment(selectedOrder.id, item.id, file) : undefined)} style={styles.fileLink} accessibilityRole="button">
                                     <Text style={styles.link} numberOfLines={1}>View {file.name}</Text>
                                   </Pressable>
                                 ) : (
@@ -2002,7 +2002,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                         partEntry.attachments.map((attachment) => (
                           <View key={attachment.id} style={styles.fileRow}>
                             {attachment.storageName ? (
-                              <Pressable onPress={() => void viewAttachment(selectedOrder.id, attachment, canRemovePhotos ? () => void removeAttachment(selectedOrder.id, item.id, attachment) : undefined)} style={styles.flex} accessibilityRole="button">
+                              <Pressable onPress={() => void viewAttachment(selectedOrder.id, attachment, canRemovePhotos ? () => void removeAttachment(selectedOrder.id, item.id, attachment) : undefined)} style={styles.fileLink} accessibilityRole="button">
                                 <Text style={styles.link} numberOfLines={1}>
                                   {attachment.name} <Text style={styles.rowHint}>{attachment.sizeMb} MB</Text>
                                 </Text>
@@ -2282,6 +2282,7 @@ const styles = StyleSheet.create({
   costRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 10 },
   money: { fontFamily: "monospace", fontSize: 14, fontWeight: "500", color: ui.ink },
   moneyTotal: { fontWeight: "700", fontSize: 16 },
+  fileLink: { flex: 1, minHeight: TOUCH, justifyContent: "center" },
   link: { color: ui.navy, fontWeight: "700", fontSize: 14 },
   linkButton: { minHeight: TOUCH, justifyContent: "center", paddingHorizontal: 6 },
   errorText: { fontSize: 14, color: ui.lateFg, fontWeight: "600", marginTop: 4 },

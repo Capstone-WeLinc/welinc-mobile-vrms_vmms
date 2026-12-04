@@ -341,7 +341,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
   content: { flexGrow: 1, paddingBottom: 32 },
   tools: { flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 20, paddingRight: 16, paddingVertical: 8 },
-  tool: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 40, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: ui.chip },
+  tool: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: ui.chip },
   toolOn: { backgroundColor: ui.navyTint },
   toolText: { fontSize: 14, fontWeight: "600", color: ui.navy },
   mechanic: { maxWidth: 160, backgroundColor: ui.navyTint },

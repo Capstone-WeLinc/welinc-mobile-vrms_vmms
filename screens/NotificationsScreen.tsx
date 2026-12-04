@@ -403,7 +403,7 @@ const styles = StyleSheet.create({
   pointRight: { transform: [{ rotate: "-90deg" }] },
   sectionLabel: { fontSize: 15, fontWeight: "600", color: ui.ink },
   sectionCount: { fontSize: 13, color: ui.mutedStrong },
-  markAll: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36, paddingHorizontal: 8 },
+  markAll: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 8 },
   markAllText: { fontSize: 14, fontWeight: "600", color: ui.navy },
   dimmed: { opacity: 0.4 },
   list: { marginHorizontal: 16, backgroundColor: ui.card, borderRadius: radius.card, overflow: "hidden" },
