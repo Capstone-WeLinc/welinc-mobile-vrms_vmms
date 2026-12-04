@@ -5,7 +5,7 @@ import { CODE_LENGTH, CodeField } from "../components/CodeField";
 import { FormField } from "../components/FormField";
 import { SignInButton, SignInFrame, TextLink } from "../components/SignInFrame";
 import { AuthService, type AuthenticatedUser, type EmailVerificationChallenge } from "../services/AuthService";
-import { showToast } from "../vrms/ui/feedback";
+import { notify } from "../components/notify";
 
 interface LoginScreenProps {
   authService: AuthService;
@@ -66,7 +66,7 @@ export function LoginScreen({ authService, onAuthenticated, onForgotPassword }: 
     setError(null);
     try {
       await authService.resendEmailCode(challenge.challengeId);
-      showToast("We sent a new code");
+      notify({ kind: "ok", title: "We sent a new code" });
     } catch (resendError) {
       setError(resendError instanceof Error ? resendError.message : "Unable to resend the code.");
     } finally {

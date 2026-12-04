@@ -14,7 +14,6 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
-import { toast } from "sonner-native";
 import { NavigationContainer, StackActions, createNavigationContainerRef } from "@react-navigation/native";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 
@@ -86,6 +85,7 @@ import { ShellToaster } from "./navigation/ShellToaster";
 import { useNetOffline } from "./services/useNetOffline";
 import { buildInboxRows, type VrmsInboxGroup } from "./services/inboxRows";
 import { RepairNotificationsScreen } from "./screens/RepairNotificationsScreen";
+import { notify, dismissNotify } from "./components/notify";
 
 // VRMS spec 0035, AC-21: pushes that arrive while the app is open still show
 configurePushPresentation();
@@ -245,7 +245,7 @@ export default function App() {
       if (!forced) await clearOutbox().catch(() => undefined);
     } finally {
       // S4: nothing from the person who left stays on screen (a toast about their work order)
-      toast.dismiss();
+      dismissNotify();
       setUser(null);
       setAudienceState(null);
       setReloadKeys(NO_RELOADS);
@@ -278,7 +278,7 @@ export default function App() {
       if (!active) return;
       setAudienceState(state);
       if (lost && state.audiences.length === 0) {
-        toast("Signed out", { description: "Your account no longer uses this app." });
+        notify({ kind: "info", title: "Signed out", sub: "Your account no longer uses this app." });
         void logout(true);
       }
     });
@@ -340,7 +340,7 @@ export default function App() {
       }
       setUser(refreshedUser);
     } catch (error) {
-      toast("Couldn't refresh your profile", { description: error instanceof Error ? error.message : undefined });
+      notify({ kind: "err", title: "Couldn't refresh your profile", sub: error instanceof Error ? error.message : undefined });
     } finally {
       setProfileRefreshing(false);
       setProfilePullRefreshing(false);
@@ -434,7 +434,7 @@ export default function App() {
       return;
     }
     const { title, description } = notOpenableMessage(role);
-    toast(title, { description });
+    notify({ kind: "refused", title, sub: description });
   };
 
   const openNotification = (notification: MaintenanceNotification) => {

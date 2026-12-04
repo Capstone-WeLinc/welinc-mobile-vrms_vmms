@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { Bell, BellOff, ChevronLeft, ChevronRight, CloudOff, Ellipsis, Mail, RotateCcw, Smartphone, TriangleAlert } from "lucide-react-native";
-import { toast } from "sonner-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { bellDisabled, bellNote, EMAIL_UNAVAILABLE_TEXT, groupPreferences } from "../vrms/logic/push";
@@ -22,6 +21,7 @@ import { useNetOffline } from "../services/useNetOffline";
 import { Button, IconButton, SkeletonRows } from "../vrms/ui/primitives";
 import { Sheet, type SheetHandle } from "../vrms/ui/Sheet";
 import { radius, ui } from "../vrms/ui/tokens";
+import { notify } from "../components/notify";
 
 // VRMS spec 0035 child 0002, AC-33 and AC-34 (N2b): Repair notifications. The types by the
 // server's groups with three marks each; a tap opens the type's sheet with its push preview,
@@ -44,18 +44,16 @@ export function RepairNotificationsScreen({ source, onBack }: Props) {
   const apply = useCallback(
     (changes: PreferenceReset[], done?: { title: string; undo: PreferenceReset[] }) => {
       if (offline) {
-        toast("Changes need a connection");
+        notify({ kind: "refused", title: "Changes need a connection" });
         return;
       }
       save(changes)
         .then(() => {
-          if (done) toast(done.title, { action: { label: "Undo", onClick: () => void save(done.undo).catch(() => undefined) } });
+          if (done) notify({ kind: "ok", title: done.title, action: { label: "Undo", onPress: () => void save(done.undo).catch(() => undefined) } });
         })
         .catch(() => {
           hapticWarning();
-          toast("Couldn't save. Try again.", {
-            action: { label: "Retry", onClick: () => retry.current(changes, done) },
-          });
+          notify({ kind: "err", title: "Couldn't save. Try again.", action: { label: "Retry", onPress: () => retry.current(changes, done) } });
         });
     },
     [save, offline],

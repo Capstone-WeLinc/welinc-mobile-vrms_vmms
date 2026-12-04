@@ -5,7 +5,7 @@ import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "rea
 
 import type { AuthenticatedUser, MobileAccessRole } from "../services/AuthService";
 import type { SyncService } from "../services/SyncService";
-import { showToast } from "../vrms/ui/feedback";
+
 import {
   Button,
   Divider,
@@ -30,6 +30,7 @@ import { checklistCount, priorityTag, statusText, workOrderCue } from "./workOrd
 import { loadWorkOrdersFromCache, type WorkOrder } from "./workOrderModel";
 import { sortWorkOrdersForQueue } from "./workOrderPriority";
 import { isAwaitingChiefReview } from "./workOrderReview";
+import { notify } from "../components/notify";
 
 interface WorkOrderScreenProps {
   accessRole: MobileAccessRole;
@@ -79,12 +80,10 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
     void syncService
       .sync()
       .then((result) => {
-        if (result.status === "offline") showToast("You're offline", { description: "Showing the work orders saved on this phone." });
+        if (result.status === "offline") notify({ kind: "queued", title: "You're offline", sub: "Showing the work orders saved on this phone." });
       })
       .catch(() =>
-        showToast("Couldn't refresh", {
-          description: "Showing the work orders saved on this phone. Pull down to try again.",
-        }),
+        notify({ kind: "err", title: "Couldn't refresh", sub: "Showing the work orders saved on this phone. Pull down to try again." }),
       )
       .finally(reloadFromCache);
   };

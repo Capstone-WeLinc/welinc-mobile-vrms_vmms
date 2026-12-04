@@ -14,11 +14,12 @@ import {
 } from "../services/globalSearch";
 import type { MaintenanceNotification } from "../services/NotificationService";
 import { useSearchHistory } from "../services/useSearchHistory";
-import { showToast } from "../vrms/ui/feedback";
+
 import { Card, Divider, EmptyState, ErrorLine, IconButton, IconWell, Row, SectionHead, SkeletonRows } from "../vrms/ui/primitives";
 import { TOUCH, radius, ui } from "../vrms/ui/tokens";
 import { loadWorkOrdersFromCache, type WorkOrder } from "./workOrderModel";
 import { WorkOrderRow } from "./WorkOrderScreen";
+import { notify } from "../components/notify";
 
 // VRMS spec 0035 child 0002, AC-3: VMMS's search over its work orders and notifications, drawn
 // like the Repairs search. It covers the tabs, opened from the Dashboard's and Maintenance's title
@@ -88,7 +89,7 @@ export function SearchScreen({ user, accessRole, notifications, notificationsErr
   }, [loaded, notifications, query]);
 
   const openResult = async (open: () => void) => {
-    if (!(await history.recordSearch(term))) showToast("This search wasn't saved to your recent searches");
+    if (!(await history.recordSearch(term))) notify({ kind: "err", title: "This search wasn't saved to your recent searches" });
     onClose();
     open();
   };

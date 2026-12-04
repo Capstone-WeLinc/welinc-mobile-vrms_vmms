@@ -23,7 +23,7 @@ import {
   type InspectionRemark,
 } from "./inspectionRemark";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { haptic, showToast } from "../vrms/ui/feedback";
+import { haptic } from "../vrms/ui/feedback";
 import { Camera, ChevronLeft, FileDown, Image as ImageIcon, MoreHorizontal, Sparkles } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Sheet, type SheetHandle } from "../vrms/ui/Sheet";
@@ -68,7 +68,6 @@ import { getDatabase } from "../database/database";
 import { ChecklistRepository } from "../repositories/ChecklistRepository";
 import { MaintenanceRepository } from "../repositories/MaintenanceRepository";
 
-
 import { useWorkOrderDeps, type WorkOrderRouteParams } from "./workOrderDeps";
 import {
   calculateWorkOrderPartsCost,
@@ -94,6 +93,7 @@ import {
   type PdfExportModalState,
   type WorkOrder,
 } from "./workOrderModel";
+import { notify } from "../components/notify";
 
 type Props = {
   route: { params: WorkOrderRouteParams };
@@ -115,11 +115,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   const [isExportingPDF, setIsExportingPDF] = useState(false);
   // PDF export feedback is a toast now (AC-5's look); the menu row shows the busy state
   const setPdfExportModal = (state: PdfExportModalState) => {
-    if (state.status === "preparing") showToast("Preparing the PDF");
-    else if (state.status === "success") showToast("PDF saved", { description: state.message });
-    else if (state.status === "error") showToast("Couldn't export the PDF", { description: state.message });
-    else if (state.status === "cancelled") showToast("Export cancelled", { description: "No PDF was saved. Try again and choose a folder." });
-    else if (state.status === "print") showToast("Print dialog opened", { description: "Choose Save as PDF to finish." });
+    if (state.status === "preparing") notify({ kind: "info", title: "Preparing the PDF" });
+    else if (state.status === "success") notify({ kind: "ok", title: "PDF saved", sub: state.message });
+    else if (state.status === "error") notify({ kind: "err", title: "Couldn't export the PDF", sub: state.message });
+    else if (state.status === "cancelled") notify({ kind: "info", title: "Export cancelled", sub: "No PDF was saved. Try again and choose a folder." });
+    else if (state.status === "print") notify({ kind: "info", title: "Print dialog opened", sub: "Choose Save as PDF to finish." });
   };
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -208,7 +208,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     };
   }, [centerFocusedExecutionCard]);
 
-
   const closeOrder = () => navigation.goBack();
 
   const refreshWorkOrders = () => {
@@ -218,9 +217,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     if (syncService) {
       void syncService.sync()
         .then(result => {
-          if (result.status === "offline") showToast("You're offline", { description: "Showing the copy saved on this phone." });
+          if (result.status === "offline") notify({ kind: "queued", title: "You're offline", sub: "Showing the copy saved on this phone." });
         })
-        .catch(() => showToast("Couldn't refresh", { description: "Showing the copy saved on this phone. Pull down to try again." }))
+        .catch(() => notify({ kind: "err", title: "Couldn't refresh", sub: "Showing the copy saved on this phone. Pull down to try again." }))
         .finally(reloadFromCache);
     } else {
       reloadFromCache();
@@ -228,7 +227,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   };
 
   const refreshControl = <RefreshControl refreshing={pullRefreshing} onRefresh={refreshWorkOrders} colors={[ui.navy]} tintColor={ui.navy} />;
-
 
   useEffect(() => {
     let mounted = true;
@@ -244,15 +242,13 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
           (order) => order.id === selectedOrderId && canOpenWorkOrder(order, accessRole, user.id),
         );
         if (!target && reloadVersion === 0) {
-          showToast("Work order unavailable", {
-            description: "It may have been removed or reassigned. Refresh your work orders and try again.",
-          });
+          notify({ kind: "refused", title: "Work order unavailable", sub: "It may have been removed or reassigned. Refresh your work orders and try again." });
           navigation.goBack();
         }
       } catch (error) {
         console.error("[WorkOrderDetailScreen] Failed to load the work order", error);
         if (mounted && reloadVersion === 0) {
-          showToast("Couldn't open the work order", { description: "Check your connection and try again." });
+          notify({ kind: "err", title: "Couldn't open the work order", sub: "Check your connection and try again." });
           navigation.goBack();
         }
       } finally {
@@ -490,7 +486,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     if (action === "SAVE") void pending.catch(() => {
       if (syncWarningShown.current) return;
       syncWarningShown.current = true;
-      showToast("Saved on this phone", { description: "It syncs when you're back online." });
+      notify({ kind: "queued", title: "Saved on this phone", sub: "It syncs when you're back online." });
     });
     return pending;
   };
@@ -499,11 +495,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     if (!selectedOrder || actionInFlight.current) return;
     if (action === "START" && !isWorkOrderStartDateReached(selectedOrder.startDate)) {
       haptic.warning();
-      showToast("Not ready to start", {
-        description: selectedOrder.startDate
+      notify({ kind: "refused", title: "Not ready to start", sub: selectedOrder.startDate
           ? `It can be started on ${formatReadableDate(selectedOrder.startDate)}.`
-          : "It has no scheduled start date. Ask Operations to update its schedule.",
-      });
+          : "It has no scheduled start date. Ask Operations to update its schedule." });
       return;
     }
     if (action === "START" || action === "SUBMIT") {
@@ -529,7 +523,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         setActivePartSuggestionItemId(null);
         setActiveStep("parts");
         haptic.warning();
-        showToast("Parts details incomplete", { description: partsError });
+        notify({ kind: "refused", title: "Parts details incomplete", sub: partsError });
         return;
       }
     }
@@ -553,17 +547,13 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         const referral = result.repairReferral;
         if (referral?.status === "FAILED") haptic.warning();
         else haptic.success();
-        showToast(referral?.status === "FAILED" ? "Couldn't reach VRMS" : "Repair referral updated", {
-          description: repairReferralSubmissionMessage(referral),
-        });
+        notify({ kind: (referral?.status === "FAILED" ? "err" : "ok"), title: referral?.status === "FAILED" ? "Couldn't reach VRMS" : "Repair referral updated", sub: repairReferralSubmissionMessage(referral) });
       } else if (action === "START") {
         haptic.success();
-        showToast("Work started");
+        notify({ kind: "ok", title: "Work started" });
       } else {
         haptic.success();
-        showToast(action === "SUBMIT" ? "Sent to the chief for review" : action === "APPROVE" ? "Work order completed" : "Returned to the mechanic", {
-          description: action === "SUBMIT" ? "It waits for the chief mechanic's approval." : undefined,
-        });
+        notify({ kind: "ok", title: action === "SUBMIT" ? "Sent to the chief for review" : action === "APPROVE" ? "Work order completed" : "Returned to the mechanic", sub: action === "SUBMIT" ? "It waits for the chief mechanic's approval." : undefined });
       }
       if (action !== "START" && action !== "REPAIR") {
         closeOrder();
@@ -572,9 +562,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const response = (error as { response?: { data?: { message?: string | string[] } } }).response;
       const message = response?.data?.message;
       haptic.warning();
-      showToast("Status not updated", {
-        description: Array.isArray(message) ? message.join("\n") : message || "Check your connection, refresh the work order and try again.",
-      });
+      notify({ kind: "refused", title: "Status not updated", sub: Array.isArray(message) ? message.join("\n") : message || "Check your connection, refresh the work order and try again." });
     } finally {
       actionInFlight.current = false;
       setSavingAction(false);
@@ -622,7 +610,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     if (!selectedOrderId) return;
     detailScrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [activeStep, selectedOrderId]);
-
 
   const updateExecutionStatus = (
     orderId: string,
@@ -774,7 +761,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const openUri = Platform.OS === "android" ? localFile.contentUri : localFile.uri;
       await Linking.openURL(openUri);
     } catch (error) {
-      showToast("Couldn't open the photo", { description: error instanceof Error ? error.message : undefined });
+      notify({ kind: "err", title: "Couldn't open the photo", sub: error instanceof Error ? error.message : undefined });
     }
   };
 
@@ -806,7 +793,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const db = await getDatabase();
       await new MaintenanceRepository(db).updateWorkOrderProgress(orderId, JSON.stringify(progress));
     } catch (error) {
-      showToast("Couldn't delete the photo", { description: error instanceof Error ? error.message : "Try again." });
+      notify({ kind: "err", title: "Couldn't delete the photo", sub: error instanceof Error ? error.message : "Try again." });
     }
   };
 
@@ -823,7 +810,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     };
 
     if (currentEntry.attachments.length >= 5) {
-      showToast("Photo limit reached", { description: "You can add up to 5 photos per item." });
+      notify({ kind: "refused", title: "Photo limit reached", sub: "You can add up to 5 photos per item." });
       return;
     }
 
@@ -831,7 +818,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const permissionResult =
         await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permissionResult.granted) {
-        showToast("Photos are blocked", { description: "Allow access to your photos in the phone's settings." });
+        notify({ kind: "refused", title: "Photos are blocked", sub: "Allow access to your photos in the phone's settings." });
         return null;
       }
 
@@ -848,7 +835,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const permissionResult =
         await ImagePicker.requestCameraPermissionsAsync();
       if (!permissionResult.granted) {
-        showToast("The camera is blocked", { description: "Allow camera access in the phone's settings." });
+        notify({ kind: "refused", title: "The camera is blocked", sub: "Allow camera access in the phone's settings." });
         return null;
       }
 
@@ -880,7 +867,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         );
         appendAttachmentToItem(orderId, itemId, uploaded);
       } catch (error) {
-        showToast("Couldn't upload the photo", { description: error instanceof Error ? error.message : "Try again when you're online." });
+        notify({ kind: "err", title: "Couldn't upload the photo", sub: error instanceof Error ? error.message : "Try again when you're online." });
       }
     };
 
@@ -889,7 +876,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     ) => {
       const remainingSlots = 5 - currentEntry.attachments.length;
       if (files.length > remainingSlots) {
-        showToast("Photo limit reached", { description: `Pick up to ${remainingSlots} more for this item.` });
+        notify({ kind: "refused", title: "Photo limit reached", sub: `Pick up to ${remainingSlots} more for this item.` });
         return;
       }
 
@@ -908,11 +895,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
             : null;
         const normalizedType = supportedMimeType ?? (mimeType === "" || mimeType === "application/octet-stream" ? supportedExtension : null);
         if (!normalizedType) {
-          showToast("Skipped a file", { description: `${file.name} isn't a JPG or PNG image.` });
+          notify({ kind: "refused", title: "Skipped a file", sub: `${file.name} isn't a JPG or PNG image.` });
           continue;
         }
         if (file.size !== undefined && file.size > 5 * 1024 * 1024) {
-          showToast("Skipped a file", { description: `${file.name} is larger than 5 MB.` });
+          notify({ kind: "refused", title: "Skipped a file", sub: `${file.name} is larger than 5 MB.` });
           continue;
         }
         await uploadFile(file.uri, file.name, normalizedType);
@@ -935,7 +922,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       if (!asset) return;
       const fileSizeMb = (asset.fileSize ?? 0) / (1024 * 1024);
       if (fileSizeMb > 5) {
-        showToast("That photo is too big", { description: "Each photo must be 5 MB or less." });
+        notify({ kind: "refused", title: "That photo is too big", sub: "Each photo must be 5 MB or less." });
         return;
       }
       await uploadPickedFiles([{
@@ -955,7 +942,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       })));
     }
   };
-
 
   const isMechanicRole = accessRole === "mechanic";
   const isChiefMechanicRole = accessRole === "chiefMechanic";
@@ -1224,7 +1210,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     if (remark === "Unverified") return;
     if (remark === "Rejected" && !selectedOrder.inspectorRemarks.trim()) {
       haptic.warning();
-      showToast("Add remarks first", { description: "Say what needs fixing before it goes back to the mechanic." });
+      notify({ kind: "refused", title: "Add remarks first", sub: "Say what needs fixing before it goes back to the mechanic." });
       return;
     }
     void performWorkflowAction(remark === "Verified" ? "APPROVE" : remark === "Rejected" ? "REJECT" : "REPAIR");
@@ -2197,7 +2183,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                   resizeMode="contain"
                   onError={() => {
                     setPreviewAttachmentUri(null);
-                    showToast("Couldn't show the photo", { description: "Upload it again." });
+                    notify({ kind: "err", title: "Couldn't show the photo", sub: "Upload it again." });
                   }}
                 />
               </View>

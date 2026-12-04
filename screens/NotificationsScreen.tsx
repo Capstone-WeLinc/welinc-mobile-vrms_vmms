@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCheck, CheckCircle2, ChevronDown, ChevronRight, Inbox as InboxIcon, Play, WifiOff } from "lucide-react-native";
-import { toast } from "sonner-native";
 import { LoadError } from "../components/LoadError";
 import { SystemTag } from "../components/SystemTag";
 import { maintenanceLook, repairLook, type EventLook } from "./inboxLook";
@@ -19,7 +18,7 @@ import {
   type VrmsInboxGroup,
   type VrmsNowTag,
 } from "../services/inboxRows";
-
+import { notify } from "../components/notify";
 
 const labels = {
   CREATED: "New assignment",
@@ -100,16 +99,16 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
   // AC-32: both systems' read all, then "All marked as read" with Undo for the VRMS items
   const markAllRead = async () => {
     if (offline) {
-      toast("Marking as read needs a connection");
+      notify({ kind: "refused", title: "Marking as read needs a connection" });
       return;
     }
     try {
       const ids = vrms ? await vrms.inbox.markAllRead() : [];
       await onMarkAllRead?.();
       setStickyNew(new Set());
-      toast("All marked as read", ids.length && vrms ? { action: { label: "Undo", onClick: () => void vrms.inbox.undo(ids) } } : undefined);
+      notify({ kind: "ok", title: "All marked as read", ...(ids.length && vrms ? { action: { label: "Undo", onPress: () => void vrms.inbox.undo(ids) } } : undefined) });
     } catch {
-      toast("Couldn't mark all as read. Try again.");
+      notify({ kind: "err", title: "Couldn't mark all as read. Try again." });
     }
   };
 
