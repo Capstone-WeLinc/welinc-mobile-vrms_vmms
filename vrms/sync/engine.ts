@@ -59,10 +59,13 @@ export const liveApi: ReplayApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress: (event) => {
         if (!event.total) return;
-        const progress = Math.min(event.loaded / event.total, 1);
+        // 1 only once the server stored it: the bytes arrive before its answer, and a reload then
+        // read the old list while the queued tile went, so the photo showed nowhere
+        const progress = Math.min(event.loaded / event.total, 0.99);
         for (const listener of progressListeners) listener(filePath, progress);
       },
     });
+    for (const listener of progressListeners) listener(filePath, 1);
   },
   // Child 0002, AC-38
   async saveChecklist(ticketId, { issueId, checklistVersion, steps }) {

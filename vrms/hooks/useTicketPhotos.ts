@@ -127,7 +127,7 @@ export function useTicketPhotos(
     () =>
       onUploadProgress((file, value) => {
         setProgress((current) => ({ ...current, [file]: value }));
-        if (value >= 1) setTimeout(() => void reload(), 300);
+        if (value >= 1) void reload();
       }),
     [reload],
   );

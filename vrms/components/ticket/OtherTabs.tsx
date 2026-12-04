@@ -1,3 +1,4 @@
+import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { ArrowLeftRight, ArrowRight, Camera, Circle, History, ImagePlus, ListChecks, MoreHorizontal, Trash2, X, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Animated as RNAnimated, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
@@ -181,98 +182,101 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
   return (
     <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <GestureHandlerRootView style={styles.viewer}>
-        <View style={StyleSheet.absoluteFill} onLayout={(event) => setFrame({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
-          <FlatList
-            ref={list}
-            data={pages}
-            keyExtractor={(page) => page.key}
-            horizontal
-            pagingEnabled
-            scrollEnabled={!zoomed}
-            showsHorizontalScrollIndicator={false}
-            initialScrollIndex={index}
-            getItemLayout={(_, at) => ({ length: width, offset: width * at, index: at })}
-            onMomentumScrollEnd={onSettled}
-            extraData={`${index}:${width}:${frame.height}`}
-            renderItem={({ item, index: at }) => (
-              <ZoomableImage
-                uri={uriOf(item)}
-                width={width}
-                height={frame.height}
-                label={`${item.group === 'BEFORE' ? 'Before' : 'After'} photo`}
-                active={at === index}
-                onTap={() => setChrome((shown) => !shown)}
-                onZoomChange={setZoomed}
-              />
-            )}
-          />
-        </View>
-
-        <RNAnimated.View pointerEvents={chrome ? 'box-none' : 'none'} style={[styles.viewerTop, { paddingTop: insets.top + 6, opacity: fade }]}>
-          <Pressable onPress={onClose} style={styles.roundButton} accessibilityRole="button" accessibilityLabel="Close the photo">
-            <X size={22} color="#ffffff" strokeWidth={2.2} />
-          </Pressable>
-          <View style={styles.viewerHeading}>
-            <Text style={styles.viewerTitle}>{current.group === 'BEFORE' ? 'Before' : 'After'}</Text>
-            <Text style={styles.viewerCount}>{pageLabel(index, pages.length)}</Text>
+        {/* A Modal is its own window: the app's sheets open behind it, so the viewer hosts its own */}
+        <BottomSheetModalProvider>
+          <View style={StyleSheet.absoluteFill} onLayout={(event) => setFrame({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
+            <FlatList
+              ref={list}
+              data={pages}
+              keyExtractor={(page) => page.key}
+              horizontal
+              pagingEnabled
+              scrollEnabled={!zoomed}
+              showsHorizontalScrollIndicator={false}
+              initialScrollIndex={index}
+              getItemLayout={(_, at) => ({ length: width, offset: width * at, index: at })}
+              onMomentumScrollEnd={onSettled}
+              extraData={`${index}:${width}:${frame.height}`}
+              renderItem={({ item, index: at }) => (
+                <ZoomableImage
+                  uri={uriOf(item)}
+                  width={width}
+                  height={frame.height}
+                  label={`${item.group === 'BEFORE' ? 'Before' : 'After'} photo`}
+                  active={at === index}
+                  onTap={() => setChrome((shown) => !shown)}
+                  onZoomChange={setZoomed}
+                />
+              )}
+            />
           </View>
-          {canMove || canRemove ? (
-            <Pressable onPress={() => more.current?.open()} style={styles.roundButton} accessibilityRole="button" accessibilityLabel="More for this photo">
-              <MoreHorizontal size={22} color="#ffffff" strokeWidth={2.4} />
+
+          <RNAnimated.View pointerEvents={chrome ? 'box-none' : 'none'} style={[styles.viewerTop, { paddingTop: insets.top + 6, opacity: fade }]}>
+            <Pressable onPress={onClose} style={styles.roundButton} accessibilityRole="button" accessibilityLabel="Close the photo">
+              <X size={22} color="#ffffff" strokeWidth={2.2} />
             </Pressable>
-          ) : (
-            <View style={styles.roundSpacer} />
-          )}
-        </RNAnimated.View>
-
-        <RNAnimated.View pointerEvents={chrome ? 'box-none' : 'none'} style={[styles.viewerBottom, { paddingBottom: insets.bottom + 12, opacity: fade }]}>
-          <View style={styles.viewerWho}>
-            {who ? <Text style={styles.viewerName}>{who}</Text> : null}
-            <Text style={styles.viewerWhen}>{when}</Text>
-          </View>
-          <ScrollView ref={strip} horizontal contentContainerStyle={styles.strip} showsHorizontalScrollIndicator={false}>
-            {pages.map((page, at) => (
-              <Pressable key={page.key} onPress={() => goTo(at)} accessibilityRole="imagebutton" accessibilityLabel={`${page.group === 'BEFORE' ? 'Before' : 'After'} photo ${pageLabel(at, pages.length)}`}>
-                <Image source={{ uri: thumbOf(page) }} style={[styles.stripThumb, at === index && styles.stripOn]} />
-                <Text style={styles.stripBadge}>{page.group === 'BEFORE' ? 'B' : 'A'}</Text>
+            <View style={styles.viewerHeading}>
+              <Text style={styles.viewerTitle}>{current.group === 'BEFORE' ? 'Before' : 'After'}</Text>
+              <Text style={styles.viewerCount}>{pageLabel(index, pages.length)}</Text>
+            </View>
+            {canMove || canRemove ? (
+              <Pressable onPress={() => more.current?.open()} style={styles.roundButton} accessibilityRole="button" accessibilityLabel="More for this photo">
+                <MoreHorizontal size={22} color="#ffffff" strokeWidth={2.4} />
               </Pressable>
-            ))}
-          </ScrollView>
-        </RNAnimated.View>
+            ) : (
+              <View style={styles.roundSpacer} />
+            )}
+          </RNAnimated.View>
 
-        <Sheet ref={more}>
-          {canMove ? (
-            <Pressable onPress={() => void move()} style={({ pressed }) => [styles.sheetRow, pressed && { backgroundColor: ui.softPress }]} accessibilityRole="button">
-              <View style={styles.sheetIcon}>
-                <ArrowLeftRight size={20} color={ui.navy} strokeWidth={2} />
-              </View>
-              <Text style={styles.sheetLabel}>Move to {otherWord}</Text>
-            </Pressable>
-          ) : null}
-          {canRemove ? (
-            <Pressable
-              onPress={() => {
-                more.current?.close();
-                confirm.current?.open();
-              }}
-              style={({ pressed }) => [styles.sheetRow, pressed && { backgroundColor: ui.softPress }]}
-              accessibilityRole="button"
-            >
-              <View style={[styles.sheetIcon, { backgroundColor: ui.lateBg }]}>
-                <Trash2 size={20} color={ui.lateFg} strokeWidth={2} />
-              </View>
-              <Text style={[styles.sheetLabel, { color: ui.lateFg }]}>Remove photo</Text>
-            </Pressable>
-          ) : null}
-          <Text style={type.cap}>Only the person who took a photo can move or remove it.</Text>
-        </Sheet>
-        <Sheet ref={confirm} title="Remove this photo?">
-          <Text style={type.row}>The chief won’t see it. You can’t undo this.</Text>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Button label="Keep" tone="line" style={{ width: 112 }} onPress={() => confirm.current?.close()} />
-            <Button label="Remove" tone="danger" style={{ flex: 1 }} onPress={() => void remove()} />
-          </View>
-        </Sheet>
+          <RNAnimated.View pointerEvents={chrome ? 'box-none' : 'none'} style={[styles.viewerBottom, { paddingBottom: insets.bottom + 12, opacity: fade }]}>
+            <View style={styles.viewerWho}>
+              {who ? <Text style={styles.viewerName}>{who}</Text> : null}
+              <Text style={styles.viewerWhen}>{when}</Text>
+            </View>
+            <ScrollView ref={strip} horizontal contentContainerStyle={styles.strip} showsHorizontalScrollIndicator={false}>
+              {pages.map((page, at) => (
+                <Pressable key={page.key} onPress={() => goTo(at)} accessibilityRole="imagebutton" accessibilityLabel={`${page.group === 'BEFORE' ? 'Before' : 'After'} photo ${pageLabel(at, pages.length)}`}>
+                  <Image source={{ uri: thumbOf(page) }} style={[styles.stripThumb, at === index && styles.stripOn]} />
+                  <Text style={styles.stripBadge}>{page.group === 'BEFORE' ? 'B' : 'A'}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </RNAnimated.View>
+
+          <Sheet ref={more}>
+            {canMove ? (
+              <Pressable onPress={() => void move()} style={({ pressed }) => [styles.sheetRow, pressed && { backgroundColor: ui.softPress }]} accessibilityRole="button">
+                <View style={styles.sheetIcon}>
+                  <ArrowLeftRight size={20} color={ui.navy} strokeWidth={2} />
+                </View>
+                <Text style={styles.sheetLabel}>Move to {otherWord}</Text>
+              </Pressable>
+            ) : null}
+            {canRemove ? (
+              <Pressable
+                onPress={() => {
+                  more.current?.close();
+                  confirm.current?.open();
+                }}
+                style={({ pressed }) => [styles.sheetRow, pressed && { backgroundColor: ui.softPress }]}
+                accessibilityRole="button"
+              >
+                <View style={[styles.sheetIcon, { backgroundColor: ui.lateBg }]}>
+                  <Trash2 size={20} color={ui.lateFg} strokeWidth={2} />
+                </View>
+                <Text style={[styles.sheetLabel, { color: ui.lateFg }]}>Remove photo</Text>
+              </Pressable>
+            ) : null}
+            <Text style={type.cap}>Only the person who took a photo can move or remove it.</Text>
+          </Sheet>
+          <Sheet ref={confirm} title="Remove this photo?">
+            <Text style={type.row}>The chief won’t see it. You can’t undo this.</Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Button label="Keep" tone="line" style={{ width: 112 }} onPress={() => confirm.current?.close()} />
+              <Button label="Remove" tone="danger" style={{ flex: 1 }} onPress={() => void remove()} />
+            </View>
+          </Sheet>
+        </BottomSheetModalProvider>
       </GestureHandlerRootView>
     </Modal>
   );
