@@ -169,14 +169,14 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
   const move = async () => {
     more.current?.close();
     const ok = await queuePhotoMove(userId, ticketId, target, other);
-    if (!ok) return showToast('This photo is sending. Try again in a moment.');
+    if (!ok) return showToast('This photo is sending', { kind: 'err', description: 'Try again in a moment' });
     haptic.tick();
     showToast(`Moved to ${otherWord}`);
   };
   const remove = async () => {
     confirm.current?.close();
     const ok = await queuePhotoRemove(userId, ticketId, target);
-    if (!ok) return showToast('This photo is sending. Try again in a moment.');
+    if (!ok) return showToast('This photo is sending', { kind: 'err', description: 'Try again in a moment' });
     showToast('Photo removed');
     setState({ key: null, index });
   };

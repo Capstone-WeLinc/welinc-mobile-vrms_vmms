@@ -7,7 +7,7 @@ import { decidedTransfer, onTransferDecided, transferDecided } from '../events';
 import { approvedText, decisionFailure, pickOptional, replacementChoices, type RosterRow } from '../logic/decisions';
 import { ago, firstName, initials } from '../logic/format';
 import type { TicketDetail, TransferRequestView } from '../types';
-import { haptic, showToast } from '../ui/feedback';
+import { haptic, showDecisionFailure, showToast } from '../ui/feedback';
 import { Button, Card, SkeletonRows } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
 import { TOUCH, type, ui } from '../ui/tokens';
@@ -25,7 +25,7 @@ export async function sendApproval(deciding: Deciding, replacementId: string | n
   const text = approvedText(deciding.plate, deciding.requesterName, replacementName);
   transferDecided({ requestId: deciding.requestId, ticketId: deciding.ticketId, kind: 'approved', text });
   haptic.success();
-  showToast(text);
+  showToast('Transfer approved', { description: text });
 }
 
 /** A refused decision: says why; true when the screen should reload (someone else decided). */
@@ -33,7 +33,7 @@ export function decisionRefused(error: unknown): boolean {
   const parts = failureParts(error);
   const outcome = decisionFailure(parts.status, parts.code, parts.message);
   haptic.warning();
-  showToast(outcome.message);
+  showDecisionFailure(outcome);
   return outcome.kind === 'refresh';
 }
 

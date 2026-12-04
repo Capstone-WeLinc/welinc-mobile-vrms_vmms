@@ -15,7 +15,7 @@ import { canEditSteps } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
 import type { TicketDetail, TicketStep } from '../types';
-import { haptic, showToast } from '../ui/feedback';
+import { haptic, showQueued, showToast } from '../ui/feedback';
 import { useFormExit } from '../ui/FormScreen';
 import { Button, ErrorLine, IconButton, SkeletonRows } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
@@ -114,7 +114,8 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
         return;
       }
       haptic.success();
-      showToast(result.state === 'saved' ? 'Steps saved' : offline ? 'Saved. It sends when you’re back.' : 'Saved on this phone. Waiting to send.');
+      if (result.state === 'saved') showToast('Steps saved');
+      else showQueued();
       done(() => navigation.goBack());
     } catch {
       haptic.warning();

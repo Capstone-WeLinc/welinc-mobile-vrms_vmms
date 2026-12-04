@@ -15,7 +15,7 @@ import type { RepairsScreenProps } from '../navigation';
 import { saveDetail } from '../repositories/ticketCache';
 import { useVrmsSession } from '../session';
 import type { TicketDetail } from '../types';
-import { haptic, showToast } from '../ui/feedback';
+import { haptic, showDecisionFailure, showToast } from '../ui/feedback';
 import { FormChips, FormError, FormLabel, FormNumber, FormScreen, FormText, useFormExit } from '../ui/FormScreen';
 import { ErrorLine, SkeletonRows } from '../ui/primitives';
 import { TOUCH, type, ui } from '../ui/tokens';
@@ -76,7 +76,7 @@ export function ReturnFormScreen({ navigation, route }: RepairsScreenProps<'Retu
       const detail = await sendMove(ticket.id, returnBody(remarks, ticket.updatedAt));
       await saveDetail(userId, detail).catch(() => undefined);
       haptic.success();
-      showToast(`Returned to ${whoWorked(ticket)} with your note`);
+      showToast(`Returned to ${whoWorked(ticket)}`, { description: 'Your note goes with it' });
       done(() => popPastReview(navigation));
     } catch (caught) {
       const parts = failureParts(caught);
@@ -143,7 +143,7 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
       const detail = await sendMove(ticket.id, closeBody(form, shape, ticket.updatedAt));
       await saveDetail(userId, detail).catch(() => undefined);
       haptic.success();
-      showToast(`${ticket.vehiclePlate} closed. The mechanics get a note.`);
+      showToast(`${ticket.vehiclePlate} closed`, { description: 'The mechanics get a note' });
       done(() => popPastReview(navigation));
     } catch (caught) {
       const parts = failureParts(caught);
@@ -236,14 +236,14 @@ export function RejectTransferFormScreen({ navigation, route }: RepairsScreenPro
       const text = declinedText(requesterName ?? null);
       transferDecided({ requestId, ticketId: ticketId ?? '', kind: 'declined', text });
       haptic.success();
-      showToast(text);
+      showToast('Transfer declined', { description: text });
       done(() => navigation.goBack());
     } catch (caught) {
       const parts = failureParts(caught);
       const outcome = decisionFailure(parts.status, parts.code, parts.message);
       haptic.warning();
       if (outcome.kind === 'refresh') {
-        showToast(outcome.message);
+        showDecisionFailure(outcome);
         done(() => navigation.goBack());
         return;
       }
@@ -300,7 +300,7 @@ export function DueDateFormScreen({ navigation, route }: RepairsScreenProps<'Due
       const detail = await moveDueDate(ticket.id, dueBody(at, reason, ticket.updatedAt));
       await saveDetail(userId, detail).catch(() => undefined);
       haptic.success();
-      showToast(`${ticket.vehiclePlate} now due ${dueText(at)}`);
+      showToast('Due date moved', { description: `${ticket.vehiclePlate} now due ${dueText(at)}` });
       done(() => navigation.goBack());
     } catch (caught) {
       const parts = failureParts(caught);

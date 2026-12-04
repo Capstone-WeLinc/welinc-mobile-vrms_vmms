@@ -18,7 +18,7 @@ import { dropTransferRequest, readTransferQueue } from '../repositories/ticketCa
 import { decidedTransfer, onTransferDecided } from '../events';
 import { useVrmsSession } from '../session';
 import type { TicketDetail, TicketView, TransferQueue, TransferQueueItem } from '../types';
-import { showToast } from '../ui/feedback';
+import { showNeedsConnection, showToast } from '../ui/feedback';
 import { Button, Card, Divider, DueTag, EmptyState, ErrorLine, Plate, Row, SectionHead, SkeletonRows } from '../ui/primitives';
 import { type SheetHandle } from '../ui/Sheet';
 import { type, ui } from '../ui/tokens';
@@ -74,7 +74,7 @@ export function ToCheckView({ onCount, navigation }: Props) {
   }, [onCount, rows.length, signoff.total, waiting]);
 
   const startDecision = async (item: TransferQueueItem, kind: 'approve' | 'reject') => {
-    if (offline) return showToast('Decisions need a connection');
+    if (offline) return showNeedsConnection();
     if (kind === 'reject') {
       navigation.navigate('RejectTransferForm', { requestId: item.id, plate: item.vehiclePlate, requesterName: item.requesterName, ticketId: item.repairTicketId });
       return;
@@ -87,7 +87,7 @@ export function ToCheckView({ onCount, navigation }: Props) {
       setDeciding({ ...base, detail: data });
     } catch (error) {
       approveSheet.current?.close();
-      showToast(decisionFailure(failureParts(error).status, null, null).message);
+      showToast(decisionFailure(failureParts(error).status, null, null).message, { kind: 'err' });
     }
   };
 

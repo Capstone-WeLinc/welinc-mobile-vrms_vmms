@@ -15,7 +15,7 @@ import type { RepairsScreenProps } from '../navigation';
 import { readCachedTickets, readMeta, writeMeta } from '../repositories/ticketCache';
 import { useVrmsSession } from '../session';
 import type { TicketDetail } from '../types';
-import { haptic, showToast } from '../ui/feedback';
+import { haptic, showQueued, showToast } from '../ui/feedback';
 import { FormChips, FormError, FormLabel, FormScreen, FormText, useFormExit } from '../ui/FormScreen';
 import { Button, ErrorLine, SkeletonRows } from '../ui/primitives';
 import { TOUCH, type, ui } from '../ui/tokens';
@@ -98,7 +98,8 @@ export function TransferFormScreen({ navigation, route }: RepairsScreenProps<'Tr
       await queueTransferRequest(userId, ticket.id, transferBody({ reasonId, note, suggestedMechanicId: mechanicId }));
       if (mechanicId) await writeMeta('vrms_recent_people', rememberPerson(recentIds, mechanicId)).catch(() => undefined);
       haptic.success();
-      showToast(offline ? 'Saved. It sends when you’re back.' : 'Transfer asked. The chief decides.');
+      if (offline) showQueued();
+      else showToast('Transfer asked', { description: 'The chief decides' });
       done(() => navigation.goBack());
     } finally {
       setBusy(false);
@@ -261,7 +262,8 @@ function SuggestFixForm({ navigation, offline, userId, ticket, issueId, permissi
       const local = (await readMeta<LocalSuggestions>('vrms_suggestions_local').catch(() => null)) ?? {};
       await writeMeta('vrms_suggestions_local', { ...local, [issue.id]: { state: 'sent', at: new Date().toISOString() } }).catch(() => undefined);
       haptic.success();
-      showToast(offline ? 'Saved. It sends when you’re back.' : 'Suggestion sent. An admin reviews it.');
+      if (offline) showQueued();
+      else showToast('Suggestion sent', { description: 'An admin reviews it' });
       done(() => navigation.goBack());
     } finally {
       setBusy(false);

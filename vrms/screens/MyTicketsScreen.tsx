@@ -22,7 +22,7 @@ import { firstTab, type TabKey } from '../logic/permissions';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
 import type { TicketDetail, TicketView } from '../types';
-import { haptic, showToast } from '../ui/feedback';
+import { haptic, showQueued, showToast } from '../ui/feedback';
 import {
   Button,
   Card,
@@ -277,7 +277,8 @@ function Waiting({
     confirm.current?.close();
     await queueTransferWithdraw(userId, withdrawing.ticket.id, withdrawing.request.id);
     haptic.success();
-    showToast(offline ? 'Withdraw waiting to send' : 'Request withdrawn');
+    if (offline) showQueued('Withdraw saved on this phone');
+    else showToast('Request withdrawn');
   };
 
   return (

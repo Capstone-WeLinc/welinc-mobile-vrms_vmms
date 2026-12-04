@@ -51,7 +51,7 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
   // AC-2: a ticket that answers 404 says so and goes back
   useEffect(() => {
     if (state.error && /not found|404|can't open/i.test(state.error)) {
-      showToast("You can't open this ticket anymore");
+      showToast("You can't open this ticket anymore", { kind: 'refused' });
       navigation.goBack();
     }
   }, [navigation, state.error]);

@@ -6,7 +6,7 @@ import { teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText } from 
 import { decisionFailure, type RosterRow } from '../../logic/decisions';
 import { saveDetail } from '../../repositories/ticketCache';
 import type { TicketDetail } from '../../types';
-import { haptic, showToast } from '../../ui/feedback';
+import { haptic, showDecisionFailure, showNeedsConnection, showToast } from '../../ui/feedback';
 import { Button, SkeletonRows } from '../../ui/primitives';
 import { Sheet, type SheetHandle } from '../../ui/Sheet';
 import { type } from '../../ui/tokens';
@@ -49,7 +49,7 @@ export function ReassignSheet({
 
   const send = async () => {
     if (!label || picked.size === 0) return;
-    if (offline) return showToast('Decisions need a connection');
+    if (offline) return showNeedsConnection();
     setBusy(true);
     try {
       const detail = await reassignTicket(ticket.id, teamBody(current, picked, ticket.updatedAt));
@@ -62,7 +62,7 @@ export function ReassignSheet({
       const parts = failureParts(error);
       const outcome = decisionFailure(parts.status, parts.code, parts.message);
       haptic.warning();
-      showToast(outcome.message);
+      showDecisionFailure(outcome);
       if (outcome.kind === 'refresh') {
         sheetRef.current?.close();
         onDone();

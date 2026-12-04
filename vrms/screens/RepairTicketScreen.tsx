@@ -14,7 +14,7 @@ import { useTicket } from '../hooks/useTicket';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { markLastWorked } from '../hooks/useWorkingOn';
 import { lateBarActions } from '../logic/chiefActions';
-import { phoneMoves } from '../logic/moves';
+import { moveDoneText, phoneMoves } from '../logic/moves';
 import { dueChip, priorityTag, stepProgress } from '../logic/myTickets';
 import { photoGroupFor } from '../logic/photos';
 import { blockedText, canEditSteps, menuItems, showsAi, stepsMode, trackerFor, TRACKER_STEPS, type MenuItem, type SuggestionMark } from '../logic/ticketRules';
@@ -24,7 +24,7 @@ import { useVrmsSession } from '../session';
 import { effectiveBlock } from '../sync/overlay';
 import type { OutboxRow } from '../sync/replayRules';
 import type { TicketDetail, TicketIssue } from '../types';
-import { haptic, showToast } from '../ui/feedback';
+import { haptic, showNeedsConnection, showQueued, showToast } from '../ui/feedback';
 import { Button, Card, DueChip, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
 import { ticketOpened } from '../events';
@@ -80,7 +80,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   // AC-2: a ticket that answers 404 says so and goes back
   useEffect(() => {
     if (state.error && /not found|404|can't open/i.test(state.error)) {
-      showToast("You can't open this ticket anymore");
+      showToast("You can't open this ticket anymore", { kind: 'refused' });
       navigation.goBack();
     }
   }, [navigation, state.error]);
@@ -121,7 +121,11 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
     const result = await state.move({ status: to, lastUpdatedAt: ticket.updatedAt });
     if (result.ok) {
       haptic.success();
-      showToast(result.waiting ? 'Saved. It sends when you’re back.' : to === 'IN_PROGRESS' ? 'Work started. Steps are open.' : 'Done');
+      if (result.waiting) showQueued();
+      else {
+        const done = moveDoneText(ticket.status, to);
+        showToast(done.title, { description: done.sub });
+      }
     } else {
       haptic.warning();
       setBarError(result.message);
@@ -129,7 +133,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   };
 
   const chiefAction = (item: 'reassign' | 'moveDue') => {
-    if (offline) return showToast('Decisions need a connection');
+    if (offline) return showNeedsConnection();
     if (item === 'reassign') reassignSheet.current?.open();
     else navigation.navigate('DueDateForm', { ticketId });
   };

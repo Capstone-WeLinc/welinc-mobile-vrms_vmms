@@ -19,7 +19,7 @@ import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
 import { effectiveBlock } from '../sync/overlay';
 import type { TicketDetail, TicketIssue } from '../types';
-import { haptic, showToast } from '../ui/feedback';
+import { haptic, showQueued, showToast } from '../ui/feedback';
 import { Button, Card, ErrorLine, SkeletonRows } from '../ui/primitives';
 import { closeTopSheet, type SheetHandle } from '../ui/Sheet';
 import { TOUCH, type, ui } from '../ui/tokens';
@@ -69,7 +69,7 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
     () =>
       navigation.addListener('beforeRemove', () => {
         if (sent.current || !typed.current) return;
-        showToast('Draft kept on this phone', { action: { label: 'Discard', onPress: () => void clear() } });
+        showToast('Draft kept on this phone', { kind: 'info', action: { label: 'Discard', onPress: () => void clear() } });
       }),
     [clear, navigation],
   );
@@ -119,7 +119,8 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
     // A queued send can still be refused later: the draft stays until the server has it
     if (!result.waiting) await clear();
     haptic.success();
-    showToast(result.waiting ? 'Saved. It sends when you’re back.' : 'Sent for verification. The chief gets a push.');
+    if (result.waiting) showQueued();
+    else showToast('Sent to the chief', { description: 'The chief gets a push' });
     navigation.goBack();
   };
 

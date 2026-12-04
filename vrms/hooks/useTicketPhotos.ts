@@ -68,6 +68,7 @@ function explainPermission(source: PhotoSource): void {
   const what = source === 'camera' ? 'the camera' : 'your photos';
   // Child 0002, AC-5: a toast, never a system alert
   showToast(`Allow ${what}`, {
+    kind: 'info',
     description: `Photos of the truck are proof of the repair. Allow ${what} for this app in your phone's settings.`,
     action: { label: 'Open settings', onPress: () => void Linking.openSettings() },
   });
@@ -134,6 +135,8 @@ export function useTicketPhotos(
     [reload],
   );
 
+  // The failure toast's Retry runs the newest add
+  const retry = useRef<((source: PhotoSource) => Promise<void>) | null>(null);
   const add = useCallback(
     async (source: PhotoSource) => {
       try {
@@ -159,12 +162,21 @@ export function useTicketPhotos(
         outboxChanged();
         if (online) await syncNow(userId).catch(() => undefined);
       } catch (error) {
+        if (__DEV__) console.warn('[repairs] photo add failed', error);
         haptic.warning();
-        showToast("Couldn't add the photo", { description: error instanceof Error ? error.message : 'Try again.' });
+        // A plain reason, never the raw error: saving the picture on this phone failed
+        showToast("Couldn't add the photo", {
+          kind: 'err',
+          description: 'It wasn’t saved on this phone. Try it again.',
+          action: { label: 'Retry', onPress: () => void retry.current?.(source) },
+        });
       }
     },
     [online, ticketId, userId, workStartedAt],
   );
+  useEffect(() => {
+    retry.current = add;
+  }, [add]);
 
   // A queued move or remove that left the queue was sent (or refused): it stays applied until the
   // server's list is read again, so the photo never flickers back to where it was
