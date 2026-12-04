@@ -1,3 +1,4 @@
+import { issueText } from './issueText';
 import type { IssueMark, TicketIssue } from '../types';
 
 // VRMS spec 0035 child 0002, board D2 V2b: the chief checks each issue (Looks good or Not fixed)
@@ -40,7 +41,7 @@ export function reviewBar(count: ReviewCount): { returnMain: boolean; canClose: 
 
 /** The start of the return note: the issues marked Not fixed, one per line. */
 export function returnNoteFrom(issues: Pick<TicketIssue, 'id' | 'description'>[], marks: Marks): string {
-  const bad = issues.filter((issue) => marks[issue.id] === 'NOT_FIXED').map((issue) => `Not fixed: ${issue.description.trim()}`);
+  const bad = issues.filter((issue) => marks[issue.id] === 'NOT_FIXED').map((issue) => `Not fixed: ${issueText(issue.description).trim()}`);
   return bad.length ? `${bad.join('\n')}\n` : '';
 }
 

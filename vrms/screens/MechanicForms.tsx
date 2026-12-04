@@ -2,6 +2,7 @@ import { ThumbsDown, ThumbsUp, X } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { issueText } from '../logic/issueText';
 import { queueSuggestion, queueTransferRequest } from '../actions';
 import { isOfflineError, vrmsErrorMessage } from '../api/client';
 import { fetchTransferOptions, readTransferOptions, type TransferOptions } from '../api/endpoints';
@@ -253,7 +254,7 @@ function SuggestFixForm({ navigation, offline, userId, ticket, issueId, permissi
     <FormScreen
       title={reason.kind === 'CHANGE' ? 'Suggest a change' : 'Suggest a known fix'}
       plate={ticket.vehiclePlate}
-      hint={`Issue · ${issue.description}`}
+      hint={`Issue · ${issueText(issue.description)}`}
       action={{ label: 'Send', onPress: () => void send(), disabled: busy || length < SUGGESTION_MIN }}
       onCancel={cancel}
       guard={guard}

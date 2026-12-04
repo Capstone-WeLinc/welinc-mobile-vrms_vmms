@@ -3,6 +3,7 @@ import { ArrowLeftRight, ChevronRight, ClipboardCheck, ImageIcon } from 'lucide-
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
+import { issueText } from '../logic/issueText';
 import { vrmsApi } from '../api/client';
 import { failureParts } from '../api/decisions';
 import { DecideSheet, decisionRefused, sendApproval, type Deciding } from '../components/TransferDecision';
@@ -225,7 +226,7 @@ function VerifyRow({ ticket, readAt, onPress }: { ticket: TicketView; readAt: nu
     hours > 0 ? `${hoursText(hours)} work` : '',
   ].filter(Boolean);
   return (
-    <Row label={`Check ${ticket.vehiclePlate}, ${ticket.issueDescription}`} onPress={onPress} style={{ alignItems: 'flex-start' }}>
+    <Row label={`Check ${ticket.vehiclePlate}, ${issueText(ticket.issueDescription)}`} onPress={onPress} style={{ alignItems: 'flex-start' }}>
       <View>
         {ticket.afterPhotoThumbUrl ? (
           <SignedThumb uri={ticket.afterPhotoThumbUrl} readAt={readAt} />
@@ -243,7 +244,7 @@ function VerifyRow({ ticket, readAt, onPress }: { ticket: TicketView; readAt: nu
           <DueTag pill={duePill(ticket)} />
         </View>
         <Text style={styles.line} numberOfLines={1}>
-          {ticket.issueDescription}
+          {issueText(ticket.issueDescription)}
         </Text>
         <Text style={[type.cap, { marginTop: 2 }]} numberOfLines={1}>
           {facts.join(' · ')}

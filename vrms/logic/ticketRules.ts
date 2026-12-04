@@ -1,3 +1,4 @@
+import { issueText } from './issueText';
 import { chiefActions } from './chiefActions';
 import type { OutboxRow, SuggestionPayload } from '../sync/replayRules';
 import type { TicketDetail, TicketIssue, TicketView, VrmsPermissions } from '../types';
@@ -134,7 +135,7 @@ export function suggestionDraft(
     if (reason.added.length) lines.push('Steps I added:', ...reason.added.map((text) => `- ${text}`));
     if (reason.reworded.length) lines.push('Steps I reworded:', ...reason.reworded.map((text) => `- ${text}`));
   } else {
-    lines.push(`Issue: ${issue.description}`, 'Steps that fixed it:');
+    lines.push(`Issue: ${issueText(issue.description)}`, 'Steps that fixed it:');
     lines.push(...[...issue.steps].sort((a, b) => a.position - b.position).map((step) => `- ${step.text}`));
   }
   if (chiefRemark) lines.push(`The chief's remark: ${chiefRemark}`);

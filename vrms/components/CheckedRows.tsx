@@ -1,6 +1,7 @@
 import { ChevronRight } from 'lucide-react-native';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { issueText } from '../logic/issueText';
 import { checkedLine, type CheckedRow } from '../logic/team';
 import { Card, Divider, Plate, Row } from '../ui/primitives';
 import { type, ui } from '../ui/tokens';
@@ -16,7 +17,7 @@ export function CheckedRows({ rows, open }: { rows: CheckedRow[]; open: (ticket:
             <View style={{ flex: 1, minWidth: 0 }}>
               <Plate plate={row.vehiclePlate} />
               <Text style={styles.line} numberOfLines={1}>
-                {row.issueDescription || row.vehicleModel}
+                {issueText(row.issueDescription ?? '') || row.vehicleModel}
               </Text>
               <Text style={[type.cap, { marginTop: 2 }]} numberOfLines={1}>
                 {checkedLine(row)}

@@ -3,6 +3,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { issueCategory, issueText } from '../../logic/issueText';
 import { vrmsErrorMessage } from '../../api/client';
 import { fetchKnowledgeEntry } from '../../api/endpoints';
 import { askDiagnosis, fetchLatestDiagnosis, type AiFeedback, type CaseSummary, type Diagnosis } from '../../api/ticketReads';
@@ -68,15 +69,27 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
   const fixSheet = useRef<SheetHandle>(null);
   const safety = issue.knowledgeEntry?.safetyNotes;
   const suggestion = suggestionOf(issue.id);
+  const category = issueCategory(issue);
   return (
     <Card style={styles.issue}>
       <View style={styles.issueHead}>
-        <Text style={styles.issueTitle}>{issue.description}</Text>
+        <Text style={styles.issueTitle}>{issueText(issue.description)}</Text>
         <Text style={[styles.count, progress.total > 0 && progress.ticked === progress.total && { color: ui.ok }]}>
           {progress.ticked}/{progress.total}
         </Text>
-        {canEdit ? <IconButton icon={ListChecks} label={`Edit steps for ${issue.description}`} onPress={() => onEditSteps(issue.id)} /> : null}
+        {canEdit ? <IconButton icon={ListChecks} label={`Edit steps for ${issueText(issue.description)}`} onPress={() => onEditSteps(issue.id)} /> : null}
       </View>
+      {category || issue.knowledgeEntry ? (
+        <View style={styles.under}>
+          <Text style={[type.cap, { flex: 1 }]}>{category}</Text>
+          {issue.knowledgeEntry ? (
+            <Pressable onPress={() => fixSheet.current?.open()} hitSlop={12} style={({ pressed }) => [styles.fixChip, pressed && { opacity: 0.7 }]} accessibilityRole="button" accessibilityLabel={`Known fix: ${issue.knowledgeEntry.name ?? 'open it'}`}>
+              <BookOpen size={14} color={ui.navy} strokeWidth={2.2} />
+              <Text style={styles.fixChipText}>Known fix</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       {safety ? (
         <View style={styles.safety} accessibilityRole="alert">
           <AlertTriangle size={16} color={ui.soonFg} strokeWidth={2.2} />
@@ -123,18 +136,6 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
         <View style={styles.fixed}>
           <FixedBox label={`${issue.resolutionNote ? 'What fixed it' : 'Followed the known fix'}${issue.hoursSpent ? ` · ${hoursText(issue.hoursSpent)}` : ''}`} text={issue.resolutionNote} />
         </View>
-      ) : null}
-      {issue.knowledgeEntry ? (
-        <Pressable style={styles.fixRow} onPress={() => fixSheet.current?.open()} accessibilityRole="button">
-          <BookOpen size={17} color={ui.navy} strokeWidth={2} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.fixLabel}>Known fix</Text>
-            <Text style={styles.fixText} numberOfLines={1}>
-              {issue.knowledgeEntry.name ?? 'Open the known fix'}
-            </Text>
-          </View>
-          <ChevronRight size={18} color={ui.faint} />
-        </Pressable>
       ) : null}
       {suggestion ? (
         <View style={{ marginHorizontal: 16, marginTop: 8 }}>
@@ -222,7 +223,7 @@ const KnowledgeSheet = ({
     <Sheet ref={ref} snap="80%" onClosed={() => setFolded(true)}>
       <LoadOnOpen load={load} />
       <View>
-        <Text style={styles.kfCap}>Known fix{issue.categoryName ? ` · ${issue.categoryName}` : ''}</Text>
+        <Text style={styles.kfCap}>Known fix</Text>
         <Text style={styles.kfName} accessibilityRole="header">
           {entry?.name ?? issue.knowledgeEntry?.name ?? 'Known fix'}
         </Text>
@@ -563,9 +564,9 @@ const styles = StyleSheet.create({
   next: { fontSize: 11, fontWeight: '700', letterSpacing: 0.4, color: ui.navy, backgroundColor: ui.navyTint, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   tag: { fontSize: 11, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   fixed: { marginHorizontal: 12, marginTop: 6 },
-  fixRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginTop: 6, paddingHorizontal: 12, paddingVertical: 8, minHeight: TOUCH, borderRadius: 12, backgroundColor: ui.softPress },
-  fixLabel: { fontSize: 12, fontWeight: '600', color: ui.body },
-  fixText: { fontSize: 14, fontWeight: '600', color: ui.ink },
+  under: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingBottom: 8 },
+  fixChip: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 28, paddingHorizontal: 10, borderRadius: 999, backgroundColor: ui.navyTint },
+  fixChipText: { fontSize: 12, fontWeight: '600', color: ui.navy },
   link: { color: ui.navy, fontWeight: '700', fontSize: 14 },
   aiRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: ui.card, minHeight: 64 },
   aiIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: ui.navyTint, alignItems: 'center', justifyContent: 'center' },

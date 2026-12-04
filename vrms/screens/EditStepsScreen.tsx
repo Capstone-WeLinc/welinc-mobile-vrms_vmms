@@ -6,6 +6,7 @@ import { KeyboardAvoidingView, KeyboardStickyView } from 'react-native-keyboard-
 import ReorderableList, { reorderItems, useIsActive, useReorderableDrag } from 'react-native-reorderable-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { issueText } from '../logic/issueText';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { saveChecklist } from '../actions';
 import { useTicket } from '../hooks/useTicket';
@@ -158,7 +159,7 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
           contentContainerStyle={styles.stack}
           ListHeaderComponent={
             <View style={{ gap: 6, marginBottom: 10 }}>
-              <Text style={styles.title}>{issue.description}</Text>
+              <Text style={styles.title}>{issueText(issue.description)}</Text>
               <Text style={type.cap}>
                 {ticket.vehiclePlate} · {steps.length} {steps.length === 1 ? 'step' : 'steps'}
               </Text>

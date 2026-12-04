@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { issueCategory, issueText } from '../logic/issueText';
 import { PhotoViewer } from '../components/ticket/OtherTabs';
 import { PhotoTile } from '../components/ticket/pieces';
 import { ticketOpened } from '../events';
@@ -240,11 +241,11 @@ function IssueCheck({
   if (!open && mark) {
     return (
       <Card style={bad ? styles.ringBad : undefined}>
-        <Pressable onPress={onReopen} style={styles.folded} accessibilityRole="button" accessibilityLabel={`${issue.description}, ${bad ? 'not fixed' : 'looks good'}. Open it again`}>
+        <Pressable onPress={onReopen} style={styles.folded} accessibilityRole="button" accessibilityLabel={`${issueText(issue.description)}, ${bad ? 'not fixed' : 'looks good'}. Open it again`}>
           <View style={[styles.markDot, { backgroundColor: bad ? ui.lateBg : ui.okBg }]}>{bad ? <X size={16} color={ui.lateFg} strokeWidth={2.8} /> : <Check size={16} color={ui.ok} strokeWidth={2.8} />}</View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.foldTitle} numberOfLines={1}>
-              {issue.description}
+              {issueText(issue.description)}
             </Text>
             {bad ? <Text style={type.cap}>Goes in the return note</Text> : null}
           </View>
@@ -260,7 +261,10 @@ function IssueCheck({
   return (
     <Card style={[styles.issue, bad ? styles.ringBad : null]}>
       <View style={styles.issueTop}>
-        <Text style={styles.issueTitle}>{issue.description}</Text>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={[styles.issueTitle, { flex: 0 }]}>{issueText(issue.description)}</Text>
+          {issueCategory(issue) ? <Text style={[type.cap, { marginTop: 2 }]}>{issueCategory(issue)}</Text> : null}
+        </View>
         {issue.knowledgeEntry ? <Text style={styles.chip}>Known fix</Text> : null}
       </View>
       {fix ? <Text style={styles.fix}>{fix}</Text> : null}

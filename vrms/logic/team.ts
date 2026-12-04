@@ -1,3 +1,4 @@
+import { issueText } from './issueText';
 import type { TicketView } from '../types';
 import type { RosterRow } from './decisions';
 import { statusLabel } from './moves';
@@ -14,7 +15,7 @@ export type TeamTicket = Pick<
 /** What the phone keeps of an open ticket for Team. */
 export function teamTicket(ticket: TicketView): TeamTicket {
   const { id, vehiclePlate, issueDescription, status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending } = ticket;
-  return { id, vehiclePlate, issueDescription, status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending };
+  return { id, vehiclePlate, issueDescription: issueText(issueDescription), status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending };
 }
 
 export type TeamTone = 'late' | 'soon' | 'ok' | 'plain';

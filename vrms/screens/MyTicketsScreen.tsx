@@ -5,6 +5,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { issueLines, issueText } from '../logic/issueText';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { queueTransferWithdraw } from '../actions';
 import { useRepairsHome } from '../hooks/useRepairsHome';
@@ -301,10 +302,11 @@ function TicketSection({ title, tickets, open }: { title: string; tickets: Ticke
 
 function TicketRow({ ticket, onPress }: { ticket: TicketView; onPress: () => void }) {
   const progress = stepProgress(ticket);
+  const issue = issueLines(ticket);
   const next = ticket.status === 'IN_PROGRESS' ? progress.next : null;
   const tag = ticket.status === 'ON_HOLD' ? 'On hold' : ticket.status === 'FOR_VERIFICATION' ? 'Sent to check' : null;
   return (
-    <Row label={`${ticket.vehiclePlate}, ${ticket.issueDescription}`} onPress={onPress}>
+    <Row label={`${ticket.vehiclePlate}, ${issueText(ticket.issueDescription)}`} onPress={onPress}>
       <StepRing ticked={progress.ticked} total={progress.total} />
       <View style={styles.rowMiddle}>
         <View style={styles.rowTop}>
@@ -314,8 +316,9 @@ function TicketRow({ ticket, onPress }: { ticket: TicketView; onPress: () => voi
           {ticket.pendingCount ? <Text style={styles.pending}>Waiting to send</Text> : null}
         </View>
         <Text style={styles.issue} numberOfLines={next ? 1 : 2}>
-          {ticket.issueDescription}
+          {issue.title}
         </Text>
+        {issue.caption ? <Text style={styles.category}>{issue.caption}</Text> : null}
         {next ? (
           <Text style={styles.nextStep} numberOfLines={1}>
             Next: {next}
@@ -330,8 +333,9 @@ function TicketRow({ ticket, onPress }: { ticket: TicketView; onPress: () => voi
 function SentBackRow({ ticket, detail, onPress }: { ticket: TicketView; detail: TicketDetail | undefined; onPress: () => void }) {
   const rejection = detail?.lastRejection;
   const times = sentBackTimes(ticket);
+  const issue = issueLines(ticket);
   return (
-    <Row label={`Sent back: ${ticket.vehiclePlate}, ${ticket.issueDescription}`} onPress={onPress} style={{ backgroundColor: ui.backRow }}>
+    <Row label={`Sent back: ${ticket.vehiclePlate}, ${issueText(ticket.issueDescription)}`} onPress={onPress} style={{ backgroundColor: ui.backRow }}>
       <IconWell icon={RotateCcw} bg={ui.backIcon} color={ui.soonFg} />
       <View style={styles.rowMiddle}>
         <View style={styles.rowTop}>
@@ -339,8 +343,9 @@ function SentBackRow({ ticket, detail, onPress }: { ticket: TicketView; detail: 
           <PriorityTag label={priorityTag(ticket.priority)} />
         </View>
         <Text style={styles.issue} numberOfLines={2}>
-          {ticket.issueDescription}
+          {issue.title}
         </Text>
+        {issue.caption ? <Text style={styles.category}>{issue.caption}</Text> : null}
         {rejection ? (
           <Text style={styles.remark} numberOfLines={2}>
             {rejection.byName}: “{rejection.remarks}”
@@ -393,7 +398,7 @@ function Waiting({
             <Plate plate={card.ticket.vehiclePlate} />
             <Text style={[type.cap, { marginLeft: 'auto' }]}>{card.kind === 'verification' ? 'With the chief' : 'Transfer asked'}</Text>
           </View>
-          <Text style={styles.waitTitle}>{card.ticket.issueDescription}</Text>
+          <Text style={styles.waitTitle}>{issueText(card.ticket.issueDescription)}</Text>
           {card.kind === 'verification' ? (
             <Tracker
               steps={['Sent', 'Chief verifies', 'Closed']}
@@ -470,7 +475,7 @@ function DoneRow({ ticket, onPress, weekday = false }: { ticket: TicketView; onP
       <View style={styles.rowMiddle}>
         <Plate plate={ticket.vehiclePlate} />
         <Text style={[styles.issue, { color: ui.inkSoft }]} numberOfLines={1}>
-          {ticket.issueDescription}
+          {issueText(ticket.issueDescription)}
         </Text>
         <View style={styles.verified}>
           <CheckCircle2 size={14} color={ui.ok} strokeWidth={2.4} />
@@ -495,6 +500,7 @@ const styles = StyleSheet.create({
   rowMiddle: { flex: 1, minWidth: 0 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   issue: { fontSize: 14, color: ui.body, marginTop: 2 },
+  category: { fontSize: 13, color: ui.muted, marginTop: 2 },
   nextStep: { fontSize: 13, fontWeight: '600', color: ui.navy, marginTop: 2 },
   remark: { fontSize: 14, color: ui.soonFg, marginTop: 4 },
   times: { fontSize: 12, color: ui.soonFg, marginTop: 2, fontWeight: '600' },

@@ -5,6 +5,7 @@ import { BackHandler, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput
 import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { issueText } from '../logic/issueText';
 import { AddPhotoSheet } from '../components/ticket/OtherTabs';
 import { FixedBox, PhotoTile } from '../components/ticket/pieces';
 import { useSendDraft } from '../hooks/useSendDraft';
@@ -242,7 +243,7 @@ function IssuePage({ plate, issue, form, error, onChange }: { plate: string; iss
     <KeyboardAwareScrollView contentContainerStyle={styles.issue} keyboardShouldPersistTaps="handled" bottomOffset={96}>
       <Text style={styles.eyebrow}>What fixed it · {plate}</Text>
       <Text style={styles.title} accessibilityRole="header">
-        {issue.description}
+        {issueText(issue.description)}
       </Text>
       {progress.total > 0 ? (
         <Text style={type.cap}>{progress.ticked === progress.total ? `All ${progress.total} steps done` : `${progress.ticked} of ${progress.total} steps ticked`}</Text>
@@ -278,7 +279,7 @@ function IssuePage({ plate, issue, form, error, onChange }: { plate: string; iss
         placeholderTextColor={ui.faint}
         multiline
         style={[styles.input, error ? styles.inputBad : null]}
-        accessibilityLabel={`What fixed ${issue.description}`}
+        accessibilityLabel={`What fixed ${issueText(issue.description)}`}
       />
       <View style={styles.under}>
         {error ? (

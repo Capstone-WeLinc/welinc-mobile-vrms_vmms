@@ -2,6 +2,7 @@ import { ArrowLeftRight, Check, ChevronRight, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { issueText } from '../logic/issueText';
 import { approveTransfer, failureParts, fetchRoster } from '../api/decisions';
 import { decidedTransfer, onTransferDecided, transferDecided } from '../events';
 import { approvedText, decisionFailure, pickOptional, replacementChoices, type RosterRow } from '../logic/decisions';
@@ -119,7 +120,7 @@ export function DecideSheet({
           </View>
           <View style={styles.jobLine}>
             <Text style={[type.body, { flex: 1, color: ui.body }]} numberOfLines={1}>
-              {detail?.issueDescription ?? ' '}
+              {issueText(detail?.issueDescription ?? ' ')}
             </Text>
             {onOpenTicket ? (
               <Pressable onPress={() => onOpenTicket(deciding)} hitSlop={8} style={styles.openLink} accessibilityRole="link" accessibilityLabel={`Open ticket ${deciding.plate}`}>

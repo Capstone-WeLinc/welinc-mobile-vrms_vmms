@@ -6,6 +6,7 @@ import { Animated as RNAnimated, FlatList, Image, Modal, Pressable, ScrollView, 
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { issueText } from '../../logic/issueText';
 import { ConfirmSheet } from '../../../components/ConfirmSheet';
 import { queuePhotoMove, queuePhotoRemove } from '../../actions';
 import { fetchTimeline, fetchTruckHistory, type TimelineEvent, type TruckHistoryTicket } from '../../api/ticketReads';
@@ -407,7 +408,7 @@ export function HistoryTab({ ticket, userId, offline, initial }: { ticket: Ticke
                 </View>
                 {row.issues.map((issue, index) => (
                   <Text key={index} style={styles.pastIssue}>
-                    {issue.description}
+                    {issueText(issue.description)}
                   </Text>
                 ))}
                 {fixes.length > 0 ? <Text style={type.row}>{fixes.join('. ')}</Text> : null}

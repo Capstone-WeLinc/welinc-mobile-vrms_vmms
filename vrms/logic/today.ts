@@ -1,3 +1,4 @@
+import { issueText } from './issueText';
 import type { VrmsTodayChief, VrmsTodayItem } from '../../services/todayList';
 import type { TicketDetail, TicketView } from '../types';
 import { duePill } from './myTickets';
@@ -27,7 +28,7 @@ export function todayItems(mine: TicketView[], sentBack: ReadonlySet<string>, no
     const state: VrmsTodayItem['state'] | null =
       pill?.tone === 'late' ? 'late' : due && !Number.isNaN(due.getTime()) && sameLocalDay(due, now) ? 'dueToday' : ticket.status === 'ASSIGNED' ? null : 'inProgress';
     if (!state) continue;
-    items.push({ ticketId: ticket.id, plate: ticket.vehiclePlate, issue: ticket.issueDescription, state, sentBack: sentBack.has(ticket.id), dueAt: ticket.dueAt ?? null });
+    items.push({ ticketId: ticket.id, plate: ticket.vehiclePlate, issue: issueText(ticket.issueDescription), state, sentBack: sentBack.has(ticket.id), dueAt: ticket.dueAt ?? null });
   }
   return items;
 }

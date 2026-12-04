@@ -1,3 +1,4 @@
+import { issueText } from './issueText';
 import type { TicketDetail, TicketView } from '../types';
 
 // VRMS spec 0035 child 0002, K6: the pure rules behind My tickets (AC-7 to AC-10, AC-12), kept
@@ -262,5 +263,5 @@ export function mergeServerDone(result: SearchResult, serverHits: TicketView[]):
  * server carries neither (its rows have no issues), so its line is the repair number.
  */
 export function searchLine(ticket: Pick<TicketView, 'issueDescription' | 'issues' | 'repairNumber'>): string {
-  return ticket.issueDescription || ticket.issues?.find((issue) => issue.description)?.description || ticket.repairNumber || '';
+  return issueText(ticket.issueDescription || ticket.issues?.find((issue) => issue.description)?.description || '') || ticket.repairNumber || '';
 }
