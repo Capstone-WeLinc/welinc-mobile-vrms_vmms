@@ -121,23 +121,24 @@ test("a mechanic sees To do, Waiting, Done", () => {
   expect(repairTabs(null)).toEqual(["toDo", "waiting", "done"]);
 });
 
-test("a chief adds To check first, with transfers only with ticket.assign", () => {
-  expect(repairTabs(perms(CHIEF))).toEqual(["toCheck", "toDo", "waiting", "done"]);
+test("a chief gets To check, My work and Team, with transfers only with ticket.assign", () => {
+  expect(repairTabs(perms([...CHIEF, "mechanics.view"]))).toEqual(["toCheck", "myWork", "team"]);
+  expect(repairTabs(perms(CHIEF))).toEqual(["toCheck", "myWork"]);
   expect(showsTransferQueue(perms(CHIEF))).toBe(true);
   expect(showsTransferQueue(perms(["ticket.verify", "ticket.view_all"]))).toBe(false);
   expect(showsToCheck(perms(["ticket.verify"]))).toBe(false);
 });
 
-test("someone outside the roster sees only To check", () => {
+test("someone outside the roster has no jobs of their own", () => {
+  expect(repairTabs(perms([...CHIEF, "mechanics.view"], false))).toEqual(["toCheck", "team"]);
   expect(repairTabs(perms(CHIEF, false))).toEqual(["toCheck"]);
   expect(repairTabs(perms(["ticket.work"], false))).toEqual([]);
 });
 
-test("the strip opens on To check only when something waits", () => {
-  const tabs = repairTabs(perms(CHIEF));
-  expect(firstTab(tabs, 2)).toBe("toCheck");
-  expect(firstTab(tabs, 0)).toBe("toDo");
-  expect(firstTab(["toCheck"], 0)).toBe("toCheck");
+test("the strip opens on its first tab", () => {
+  expect(firstTab(repairTabs(perms(CHIEF)))).toBe("toCheck");
+  expect(firstTab(repairTabs(perms(["ticket.work"])))).toBe("toDo");
+  expect(firstTab([])).toBeNull();
 });
 
 test("a changed permissions version refreshes the tab", () => {

@@ -3,6 +3,7 @@ import {
   bellDisabled,
   bellNote,
   groupPreferences,
+  pendingTicketFor,
   isExpoPushToken,
   olderPushesForTicket,
   pushPermissionOf,
@@ -104,5 +105,17 @@ describe('Profile, Notifications (AC-17)', () => {
   it('keeps Push when another switch moves', () => {
     const next = applyChange(view([pref({ push: { value: false, default: true } })]), { type: 'ticket.assigned', email: false });
     expect(next.types[0]).toMatchObject({ email: false, push: { value: false, default: true } });
+  });
+});
+
+describe("build 5, B3: a push tapped while signed out", () => {
+  it("opens only for the person it was sent to", () => {
+    expect(pendingTicketFor({ ticketId: "t1", ownerId: "juan" }, "juan")).toBe("t1");
+    expect(pendingTicketFor({ ticketId: "t1", ownerId: "juan" }, "ramon")).toBeNull();
+  });
+  it("drops a tap whose owner is unknown, and does nothing with no tap or no one signed in", () => {
+    expect(pendingTicketFor({ ticketId: "t1", ownerId: null }, "juan")).toBeNull();
+    expect(pendingTicketFor(null, "juan")).toBeNull();
+    expect(pendingTicketFor({ ticketId: "t1", ownerId: "juan" }, null)).toBeNull();
   });
 });

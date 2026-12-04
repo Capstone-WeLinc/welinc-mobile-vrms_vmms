@@ -36,3 +36,8 @@ export async function moveDueDate(ticketId: string, body: { dueAt: string; reaso
   const { data } = await vrmsApi.put<TicketDetail>(`/vrms/repairs/${ticketId}/due-date`, body);
   return data;
 }
+
+/** Child 0002, AC-42: the chief's check of one issue; null clears it. Online only, never queued. */
+export async function saveIssueReview(ticketId: string, issueId: string, body: { mark: 'GOOD' | 'NOT_FIXED' | null; lastUpdatedAt: string }): Promise<void> {
+  await vrmsApi.put(`/vrms/repairs/${ticketId}/issues/${issueId}/review`, body);
+}

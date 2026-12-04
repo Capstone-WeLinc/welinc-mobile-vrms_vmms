@@ -12,6 +12,7 @@ import {
 } from '../sync/replayRules';
 import { withStep } from '../logic/resolutions';
 import { patchCachedTicket, saveDetail, vrmsDb } from './ticketCache';
+import { vrmsTransaction } from './transaction';
 
 // VRMS spec 0035 child 0001: the `sync_outbox` table and its photo files. A row is written
 // before the screen shows the change and deleted only once the server took it, or the person
@@ -96,7 +97,7 @@ export async function enqueue(input: QueueInput, now: Date = new Date()): Promis
     updated_at: at,
   };
   try {
-    await database.withTransactionAsync(async () => {
+    await vrmsTransaction(database, async () => {
       await database.runAsync(
         `INSERT INTO sync_outbox
           (id, system, owner_user_id, kind, target_id, payload, base_status, file_path, state,
@@ -160,7 +161,7 @@ export const outboxStore: OutboxStore = {
   },
   async remove(row) {
     const database = await vrmsDb();
-    await database.withTransactionAsync(async () => {
+    await vrmsTransaction(database, async () => {
       await database.runAsync('DELETE FROM sync_outbox WHERE id = ?', row.id);
       await recount(database, row.owner_user_id, row.target_id);
     });
@@ -179,7 +180,7 @@ export const outboxStore: OutboxStore = {
   },
   async notApplied(id, reason) {
     const database = await vrmsDb();
-    await database.withTransactionAsync(async () => {
+    await vrmsTransaction(database, async () => {
       await database.runAsync(
         "UPDATE sync_outbox SET state = 'not_applied', last_error = ?, updated_at = ? WHERE id = ?",
         reason,
@@ -276,7 +277,7 @@ export async function dismiss(row: OutboxRow): Promise<void> {
 /** AC-10: Retry a Not applied photo: it waits again, with the same file. */
 export async function retryNotApplied(id: string): Promise<void> {
   const database = await vrmsDb();
-  await database.withTransactionAsync(async () => {
+  await vrmsTransaction(database, async () => {
     await database.runAsync(
       "UPDATE sync_outbox SET state = 'waiting', attempts = 0, next_try_at = ?, last_error = NULL WHERE id = ?",
       new Date().toISOString(),

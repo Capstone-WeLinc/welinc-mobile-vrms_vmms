@@ -7,6 +7,7 @@ import {
   duePill,
   hoursText,
   mergeServerDone,
+  searchLine,
   priorityTag,
   searchCache,
   sentBackTimes,
@@ -59,6 +60,17 @@ describe("To do sections (AC-7)", () => {
     expect(sections.sentBack.map((x) => x.id)).toEqual(["e"]);
     expect(sections.inProgress.map((x) => x.id)).toEqual(["c", "b", "d"]);
     expect(sections.toStart.map((x) => x.id)).toEqual(["i", "a"]);
+  });
+
+  it("puts a Critical truck first, then the rest by due date (build 5, F-1)", () => {
+    const at = (days: number) => new Date(Date.UTC(2026, 11, 3 + days)).toISOString();
+    const mine = [
+      t("low", { dueAt: at(0), priority: "LOW" }),
+      t("crit", { dueAt: at(1), priority: "CRITICAL" }),
+      t("high", { dueAt: at(-1), priority: "HIGH" }),
+      t("crit2", { priority: "CRITICAL" }),
+    ];
+    expect(toDoSections(mine, new Set()).toStart.map((x) => x.id)).toEqual(["crit", "crit2", "high", "low"]);
   });
 
   it("says Sent back N times only above 1, and hides it until the server sends the count", () => {
@@ -185,6 +197,17 @@ describe("search (AC-12)", () => {
   it("adds the server's older closed tickets under Done without repeats", () => {
     const merged = mergeServerDone(searchCache(entries, "0042"), [t("3", { status: "CLOSED" }), t("9", { status: "CLOSED" })]);
     expect(merged.done.map((x) => x.id)).toEqual(["3", "9"]);
+  });
+
+  it("keeps cancelled history hits out of Done", () => {
+    const merged = mergeServerDone(searchCache(entries, "0042"), [t("9", { status: "CANCELLED" })]);
+    expect(merged.done.map((x) => x.id)).toEqual(["3"]);
+  });
+
+  it("gives a history hit without issues the repair number as its line (build 5, R2 crash)", () => {
+    const hit = { repairNumber: "REP-20261130-Y4H7" } as unknown as TicketView;
+    expect(searchLine(hit)).toBe("REP-20261130-Y4H7");
+    expect(searchLine({ issueDescription: "", issues: [{ description: "Brakes squeal" }], repairNumber: "R-1" } as unknown as TicketView)).toBe("Brakes squeal");
   });
 });
 

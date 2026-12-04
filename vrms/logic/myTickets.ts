@@ -1,3 +1,4 @@
+import { issueText } from './issueText';
 import type { TicketDetail, TicketView } from '../types';
 
 // VRMS spec 0035 child 0002, K6: the pure rules behind My tickets (AC-7 to AC-10, AC-12), kept
@@ -5,7 +6,10 @@ import type { TicketDetail, TicketView } from '../types';
 
 const DAY_MS = 86_400_000;
 
-const byDue = (a: TicketView, b: TicketView) => {
+export const byDue = (a: Pick<TicketView, 'priority' | 'dueAt'>, b: Pick<TicketView, 'priority' | 'dueAt'>) => {
+  // Build 5, F-1: a Critical truck (off the road) comes first, whatever its due date
+  const critical = Number(b.priority === 'CRITICAL') - Number(a.priority === 'CRITICAL');
+  if (critical !== 0) return critical;
   if (a.dueAt === b.dueAt) return 0;
   if (!a.dueAt) return 1;
   if (!b.dueAt) return -1;
@@ -16,7 +20,7 @@ export type ToDoSections = { sentBack: TicketView[]; inProgress: TicketView[]; t
 
 /**
  * AC-7: Sent back to you (the `view=sentBack` ids), In progress (In progress and On hold), To
- * start (Assigned), each by the earliest due date. Outsourced and Pending approval never reach a
+ * start (Assigned), each Critical first, then by the earliest due date. Outsourced and Pending approval never reach a
  * mechanic, and For verification sits in Waiting, so they are left out.
  */
 export function toDoSections(mine: TicketView[], sentBackIds: ReadonlySet<string>): ToDoSections {
@@ -245,8 +249,19 @@ export function searchCache(entries: { ticket: TicketView; lists: readonly strin
   return result;
 }
 
-/** AC-12: the server's history hits join Done without repeating a cached one. */
+/**
+ * AC-12: the server's closed history hits join Done without repeating a cached one. History also
+ * holds cancelled tickets, which were never verified, so they stay out of Done.
+ */
 export function mergeServerDone(result: SearchResult, serverHits: TicketView[]): SearchResult {
   const ids = new Set([...result.toDo, ...result.waiting, ...result.done].map((ticket) => ticket.id));
-  return { ...result, done: [...result.done, ...serverHits.filter((hit) => !ids.has(hit.id))] };
+  return { ...result, done: [...result.done, ...serverHits.filter((hit) => hit.status === 'CLOSED' && !ids.has(hit.id))] };
+}
+
+/**
+ * A search row's text line: the issue, else the first issue's text. A history hit from the
+ * server carries neither (its rows have no issues), so its line is the repair number.
+ */
+export function searchLine(ticket: Pick<TicketView, 'issueDescription' | 'issues' | 'repairNumber'>): string {
+  return issueText(ticket.issueDescription || ticket.issues?.find((issue) => issue.description)?.description || '') || ticket.repairNumber || '';
 }

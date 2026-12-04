@@ -22,6 +22,7 @@ import type {
   TransferQueue,
   TransferQueueItem,
 } from '../types';
+import { vrmsTransaction } from './transaction';
 
 export type { TicketList } from '../logic/cacheRules';
 
@@ -47,7 +48,10 @@ export type VrmsMetaKey =
   | 'vrms_recent_people'
   | 'vrms_transfer_options'
   | 'vrms_ai_ratings'
-  | `vrms_send_draft_${string}`;
+  | 'vrms_team'
+  | 'vrms_checked_by_you'
+  | `vrms_send_draft_${string}`
+  | `vrms_review_marks_${string}`;
 const META_OWNER = 'vrms_meta_owner';
 const SCHEMA_KEY = 'vrms_schema_version';
 
@@ -62,6 +66,8 @@ async function addColumnIfMissing(database: SQLiteDatabase, table: string, colum
 
 export async function ensureVrmsTables(db?: SQLiteDatabase): Promise<SQLiteDatabase> {
   const database = db ?? (await getDatabase());
+  // Per connection: a write while Maintenance's sync holds the lock waits up to 5 s, not fails
+  await database.execAsync('PRAGMA busy_timeout = 5000');
   await database.execAsync(`
     CREATE TABLE IF NOT EXISTS vrms_tickets (
       id TEXT PRIMARY KEY NOT NULL,
@@ -156,7 +162,7 @@ async function readRow(database: SQLiteDatabase, id: string): Promise<CachedTick
 /** Rows and VRMS keys another person left on this phone go at sign in (child 0001 AC-11). */
 export async function pruneOtherOwners(ownerUserId: string): Promise<void> {
   const database = await vrmsDb();
-  await database.withTransactionAsync(async () => {
+  await vrmsTransaction(database, async () => {
     await database.runAsync('DELETE FROM vrms_tickets WHERE owner_user_id <> ?', ownerUserId);
     await database.runAsync('DELETE FROM vrms_transfer_requests WHERE owner_user_id <> ?', ownerUserId);
     await database.runAsync('DELETE FROM vrms_knowledge_entries WHERE owner_user_id <> ?', ownerUserId);
@@ -215,7 +221,7 @@ export async function saveListPage(
   fetchedAt: string = new Date().toISOString(),
 ): Promise<void> {
   const database = await vrmsDb();
-  await database.withTransactionAsync(async () => {
+  await vrmsTransaction(database, async () => {
     if (page === 1) {
       await database.runAsync(
         `UPDATE vrms_tickets SET ${LIST_FLAG[list]} = 0 WHERE owner_user_id = ?`,
@@ -400,7 +406,7 @@ export async function saveTransferQueue(
   fetchedAt: string = new Date().toISOString(),
 ): Promise<void> {
   const database = await vrmsDb();
-  await database.withTransactionAsync(async () => {
+  await vrmsTransaction(database, async () => {
     await database.runAsync('DELETE FROM vrms_transfer_requests WHERE owner_user_id = ?', ownerUserId);
     for (const item of queue.items) {
       await database.runAsync(
@@ -415,6 +421,23 @@ export async function saveTransferQueue(
       'INSERT OR REPLACE INTO sync_metadata (key, value) VALUES (?, ?)',
       'vrms_transfers_meta',
       JSON.stringify({ waitingCount: queue.waitingCount, fetchedAt }),
+    );
+  });
+}
+
+/** AC-29: a request decided on this phone leaves the offline copy at once. */
+export async function dropTransferRequest(ownerUserId: string, requestId: string): Promise<void> {
+  const database = await vrmsDb();
+  await vrmsTransaction(database, async () => {
+    const gone = await database.runAsync('DELETE FROM vrms_transfer_requests WHERE id = ? AND owner_user_id = ?', requestId, ownerUserId);
+    if (!gone.changes) return;
+    const meta = await database.getFirstAsync<{ value: string }>('SELECT value FROM sync_metadata WHERE key = ?', 'vrms_transfers_meta');
+    if (!meta) return;
+    const parsed = JSON.parse(meta.value) as { waitingCount: number; fetchedAt: string };
+    await database.runAsync(
+      'INSERT OR REPLACE INTO sync_metadata (key, value) VALUES (?, ?)',
+      'vrms_transfers_meta',
+      JSON.stringify({ ...parsed, waitingCount: Math.max(0, parsed.waitingCount - 1) }),
     );
   });
 }
@@ -454,7 +477,7 @@ export async function writeMeta(key: VrmsMetaKey, value: unknown): Promise<void>
 /** Sign out: every VRMS row and key goes, beside VMMS's clearDatabase(). The outbox has its own clear. */
 export async function clearVrmsData(): Promise<void> {
   const database = await vrmsDb();
-  await database.withTransactionAsync(async () => {
+  await vrmsTransaction(database, async () => {
     await database.runAsync('DELETE FROM vrms_tickets');
     await database.runAsync('DELETE FROM vrms_transfer_requests');
     await database.runAsync('DELETE FROM vrms_knowledge_entries');

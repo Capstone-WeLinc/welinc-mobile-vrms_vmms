@@ -18,12 +18,15 @@ import {
   startSendForm,
   sendIssueError,
   stepError,
+  sameSendForm,
   stepHours,
   hoursQuick,
   typicalHoursOf,
   tickedLost,
   transferBody,
+  nameMatches,
   personLoad,
+  searchByName,
   rankPeople,
   rememberPerson,
   transferNoteError,
@@ -84,9 +87,9 @@ describe("the … menu (AC-13)", () => {
   const ticket = (over: Partial<TicketDetail> = {}) => ({ status: "IN_PROGRESS", can: can(), canRequestTransfer: true, ...over }) as TicketDetail;
 
   it("holds transfer, edit steps, suggest and history when each applies", () => {
-    expect(menuItems(ticket(), 1, perms(["knowledge.suggest"]))).toEqual(["transfer", "editSteps", "suggest", "history"]);
-    expect(menuItems(ticket({ canRequestTransfer: false, status: "FOR_VERIFICATION" }), 1, perms([]))).toEqual(["history"]);
-    expect(menuItems(ticket(), 0, perms(["knowledge.suggest"]))).toEqual(["transfer", "editSteps", "history"]);
+    expect(menuItems(ticket(), 1, perms(["knowledge.suggest"]))).toEqual(["transfer", "editSteps", "suggest"]);
+    expect(menuItems(ticket({ canRequestTransfer: false, status: "FOR_VERIFICATION" }), 1, perms([]))).toEqual([]);
+    expect(menuItems(ticket(), 0, perms(["knowledge.suggest"]))).toEqual(["transfer", "editSteps"]);
   });
 
   it("shows the AI only with ai.use and never on the review (AC-17)", () => {
@@ -323,16 +326,39 @@ describe("Suggest someone picker (AC-21)", () => {
     expect(rows.map((one) => one.id)).toEqual(["c", "a", "b"]);
   });
 
-  it("searches everyone by name or email", () => {
+  it("searches everyone by name only, never by contact details (R9)", () => {
     expect(rankPeople(people, "cruz", [], new Set()).rows.map((one) => one.id)).toEqual(["b"]);
-    expect(rankPeople(people, "DINA@", [], new Set()).rows.map((one) => one.id)).toEqual(["d"]);
+    expect(rankPeople(people, "santos dina", [], new Set()).rows.map((one) => one.id)).toEqual(["d"]);
+    expect(rankPeople(people, "dina@", [], new Set()).rows).toEqual([]);
     expect(rankPeople(people, "zzz", [], new Set())).toEqual({ searching: true, rows: [] });
   });
 
   it("remembers the newest five suggestions without repeats, and says how loaded someone is", () => {
     expect(rememberPerson(["a", "b", "c", "d", "e"], "c")).toEqual(["c", "a", "b", "d", "e"]);
     expect(rememberPerson(["a", "b", "c", "d", "e"], "f")).toEqual(["f", "a", "b", "c", "d"]);
-    expect(people.map(personLoad)).toEqual(["On a job", "Free now", "1 open job", "Free now"]);
+    expect(people.map(personLoad)).toEqual(["On a job", "Free now", "Free now", "Free now"]);
+  });
+
+  it("works with the mechanic's view of the list, where the server hides open counts", () => {
+    const hidden = people.map((one) => ({ ...one, email: null, authUserId: null, openCount: null }));
+    expect(hidden.map(personLoad)).toEqual(["On a job", "Free now", "Free now", "Free now"]);
+    // Busy still sorts last; a null count is a tie, so names decide (never read as 0 open jobs)
+    expect(rankPeople(hidden, "", [], new Set()).rows.map((one) => one.id)).toEqual(["b", "c", "d", "a"]);
+    expect(personLoad({ busy: undefined as unknown as boolean, isAvailable: false })).toBe("On a job");
+  });
+});
+
+describe("mechanic search (R9)", () => {
+  const rows = [{ name: "José Ramos" }, { name: "Ben Cruz" }, { name: "Ana Reyes" }];
+  it("matches names without accents or case, every word in any order", () => {
+    expect(nameMatches("José Ramos", "jose")).toBe(true);
+    expect(nameMatches("José Ramos", "ramos J")).toBe(true);
+    expect(nameMatches("José Ramos", "rami")).toBe(false);
+  });
+  it("keeps picked rows on screen whatever is typed, in the given order", () => {
+    expect(searchByName(rows, "")).toEqual(rows);
+    expect(searchByName(rows, "cruz").map((one) => one.name)).toEqual(["Ben Cruz"]);
+    expect(searchByName(rows, "cruz", (row) => row.name === "Ana Reyes").map((one) => one.name)).toEqual(["Ben Cruz", "Ana Reyes"]);
   });
 });
 
@@ -388,5 +414,17 @@ describe('hoursQuick (Send for verification, Hours on this issue)', () => {
     expect(typicalHoursOf({ knowledgeEntry: { id: 'k', typicalHours: 2, estimatedHours: 3 } })).toBe(2);
     expect(typicalHoursOf({ knowledgeEntry: { id: 'k', typicalHours: null, estimatedHours: 3 } })).toBe(3);
     expect(typicalHoursOf({ knowledgeEntry: null })).toBeNull();
+  });
+});
+
+describe('Send for verification draft (R15)', () => {
+  it('an hour added then removed is back at the start values, so no draft is kept', () => {
+    const start = { followedKnownFix: false, whatFixedIt: 'Replaced the fuse', hours: null };
+    const added = { ...start, hours: stepHours(start.hours, 1) };
+    const removed = { ...added, hours: stepHours(added.hours, -1) };
+    expect(sameSendForm(added, start)).toBe(false);
+    expect(sameSendForm(removed, start)).toBe(true);
+    expect(sameSendForm({ ...start, whatFixedIt: ' Replaced the fuse ' }, start)).toBe(true);
+    expect(sameSendForm({ ...start, followedKnownFix: true }, start)).toBe(false);
   });
 });

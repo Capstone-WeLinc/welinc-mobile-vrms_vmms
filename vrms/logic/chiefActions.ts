@@ -120,6 +120,25 @@ export function stepTime(pick: DuePick, direction: 1 | -1): DuePick {
   return { ...pick, minutes: Math.min(Math.max(pick.minutes + direction * TIME_STEP, 0), 24 * 60 - TIME_STEP) };
 }
 
+/** A month as weeks of day numbers, Sunday first; null pads the first and last week (R10 calendar). */
+export function calendarWeeks(year: number, month: number): (number | null)[][] {
+  const first = new Date(year, month, 1).getDay();
+  const days = new Date(year, month + 1, 0).getDate();
+  const cells: (number | null)[] = [...Array<null>(first).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
+  while (cells.length % 7) cells.push(null);
+  return Array.from({ length: cells.length / 7 }, (_, week) => cells.slice(week * 7, week * 7 + 7));
+}
+
+/** Whole days from today to a calendar day (negative before today). */
+export function dayOffset(year: number, month: number, day: number, now: Date = new Date()): number {
+  return Math.round((Date.UTC(year, month, day) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86_400_000);
+}
+
+/** A day the calendar lets the chief pick: today up to the server's 90 days. */
+export function dayPickable(offset: number): boolean {
+  return offset >= 0 && offset <= MAX_DUE_DAYS;
+}
+
 /** The day stepper's text: "Today", "Tomorrow", else "Mon 8 Dec". */
 export function dayText(offset: number, now: Date = new Date()): string {
   if (offset === 0) return 'Today';

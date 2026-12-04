@@ -24,7 +24,7 @@ const EVENT_NAMES: Record<string, string> = {
   'ticket.priority_changed': 'Priority changed',
   'ticket.due_changed': 'Due date changed',
   'ticket.due_soon': 'Due soon',
-  'ticket.overdue': 'Late',
+  'ticket.overdue': 'Overdue',
   'referral.received': 'New referral',
   'expedite.received': 'Rush request',
   'retirement.requested': 'Retirement asked',

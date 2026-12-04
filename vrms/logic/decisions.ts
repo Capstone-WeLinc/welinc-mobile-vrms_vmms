@@ -1,4 +1,4 @@
-import type { TicketDetail } from '../types';
+import type { TicketDetail, TransferQueue } from '../types';
 import { firstName } from './format';
 
 // VRMS spec 0035 child 0002, the chief's decisions (AC-27 to AC-30). Online only: they never go
@@ -6,12 +6,25 @@ import { firstName } from './format';
 
 export type RosterRow = {
   mechanicId: string;
+  /** The welinc-auth user id, so a chief's own row can be left out of Team. */
+  authUserId?: string | null;
   name: string;
   isActive: boolean;
   assignable: boolean;
   total: number;
   occupied: boolean;
 };
+
+/**
+ * AC-29: the queue without the requests this phone already saw decided. A server answer that left
+ * before the decision would otherwise bring the card back, and a second tap meets "already decided".
+ */
+export function withoutDecided<Q extends TransferQueue>(queue: Q, isDecided: (requestId: string) => boolean): Q {
+  const items = queue.items.filter((item) => !isDecided(item.id));
+  const removed = queue.items.length - items.length;
+  if (removed === 0) return queue;
+  return { ...queue, items, waitingCount: Math.max(0, queue.waitingCount - removed) };
+}
 
 /** AC-29: active, assignable people, the requester left out, the suggested one first. */
 export function replacementChoices(roster: RosterRow[], detail: Pick<TicketDetail, 'transferRequest'>): RosterRow[] {

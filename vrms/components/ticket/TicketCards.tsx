@@ -8,7 +8,7 @@ import { ago } from '../../logic/format';
 import { refusedTitle, staleStepEdits, waitingStepEdits } from '../../logic/refused';
 import type { OutboxRow } from '../../sync/replayRules';
 import type { TicketDetail } from '../../types';
-import { haptic, showToast } from '../../ui/feedback';
+import { haptic, showQueued, showToast } from '../../ui/feedback';
 import { Button, Card } from '../../ui/primitives';
 import { type SheetHandle } from '../../ui/Sheet';
 import { TOUCH, type, ui } from '../../ui/tokens';
@@ -139,13 +139,15 @@ export function TransferCard({ ticket, userId, waiting, offline }: { ticket: Tic
     confirm.current?.close();
     if (queued) {
       const cancelled = await cancelQueuedRow(queued.id);
-      showToast(cancelled ? 'Request cancelled' : 'It’s sending now. Try again in a moment.');
+      if (cancelled) showToast('Request cancelled');
+      else showToast('It’s sending now', { kind: 'err', description: 'Try again in a moment' });
       return;
     }
     if (!mine) return;
     await queueTransferWithdraw(userId, ticket.id, mine.id);
     haptic.success();
-    showToast(offline ? 'Saved. It sends when you’re back.' : `Request withdrawn. You keep ${ticket.vehiclePlate}.`);
+    if (offline) showQueued('Withdraw saved on this phone');
+    else showToast('Request withdrawn', { description: `You keep ${ticket.vehiclePlate}` });
   };
 
   return (

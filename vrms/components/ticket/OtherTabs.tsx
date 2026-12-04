@@ -6,6 +6,7 @@ import { Animated as RNAnimated, FlatList, Image, Modal, Pressable, ScrollView, 
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { issueText } from '../../logic/issueText';
 import { ConfirmSheet } from '../../../components/ConfirmSheet';
 import { queuePhotoMove, queuePhotoRemove } from '../../actions';
 import { fetchTimeline, fetchTruckHistory, type TimelineEvent, type TruckHistoryTicket } from '../../api/ticketReads';
@@ -169,14 +170,14 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
   const move = async () => {
     more.current?.close();
     const ok = await queuePhotoMove(userId, ticketId, target, other);
-    if (!ok) return showToast('This photo is sending. Try again in a moment.');
+    if (!ok) return showToast('This photo is sending', { kind: 'err', description: 'Try again in a moment' });
     haptic.tick();
     showToast(`Moved to ${otherWord}`);
   };
   const remove = async () => {
     confirm.current?.close();
     const ok = await queuePhotoRemove(userId, ticketId, target);
-    if (!ok) return showToast('This photo is sending. Try again in a moment.');
+    if (!ok) return showToast('This photo is sending', { kind: 'err', description: 'Try again in a moment' });
     showToast('Photo removed');
     setState({ key: null, index });
   };
@@ -269,7 +270,6 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
                 <Text style={[styles.sheetLabel, { color: ui.lateFg }]}>Remove photo</Text>
               </Pressable>
             ) : null}
-            <Text style={type.cap}>Only the person who took a photo can move or remove it.</Text>
           </Sheet>
           <ConfirmSheet
             ref={confirm}
@@ -408,7 +408,7 @@ export function HistoryTab({ ticket, userId, offline, initial }: { ticket: Ticke
                 </View>
                 {row.issues.map((issue, index) => (
                   <Text key={index} style={styles.pastIssue}>
-                    {issue.description}
+                    {issueText(issue.description)}
                   </Text>
                 ))}
                 {fixes.length > 0 ? <Text style={type.row}>{fixes.join('. ')}</Text> : null}

@@ -58,6 +58,14 @@
           "style": "dark",
           "enforceContrast": false
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Take photos of the truck as proof of each repair.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
+        }
       ]
     ],
     "extra": {
