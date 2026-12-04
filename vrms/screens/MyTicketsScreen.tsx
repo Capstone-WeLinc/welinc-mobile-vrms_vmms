@@ -45,6 +45,7 @@ import {
 import { type SheetHandle } from '../ui/Sheet';
 import { type, ui } from '../ui/tokens';
 import { ToCheckView } from './ToCheckView';
+import { FreshnessCaption } from '../components/FreshnessCaption';
 
 // VRMS spec 0035 child 0002, K6 (AC-7 to AC-11): the Repairs tab's home. Big title, search,
 // the tab strip from the permission keys, To do in three sections, Waiting cards, Done by week.
@@ -123,6 +124,9 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
             </Text>
             <ChevronRight size={18} color={ui.lateFg} />
           </Pressable>
+        ) : null}
+        {tab === 'toDo' || tab === 'waiting' || tab === 'done' ? (
+          <FreshnessCaption fetchedAt={list.fetchedAt} failed={Boolean(list.error) && list.tickets.length > 0} offline={showOffline} onRetry={() => void list.refresh()} />
         ) : null}
         {tab === 'toCheck' ? <ToCheckView onCount={setToCheckCount} navigation={navigation} /> : null}
         {tab === 'toDo' ? <ToDo home={home} open={open} onDone={() => setPicked('done')} /> : null}

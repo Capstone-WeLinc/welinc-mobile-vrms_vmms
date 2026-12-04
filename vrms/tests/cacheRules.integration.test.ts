@@ -1,5 +1,5 @@
 // VRMS spec 0035, AC-5 and AC-6: the pure rules behind the `vrms_tickets` cache.
-import { mergeDetail, mergeListItem, sortKeyFor, updatedLabel, type CachedTicketRow } from "../logic/cacheRules";
+import { freshnessLine, mergeDetail, mergeListItem, sortKeyFor, updatedLabel, type CachedTicketRow } from "../logic/cacheRules";
 
 const item = (updatedAt: string) => ({ id: "t1", updatedAt, repairNumber: "R-1" }) as never;
 
@@ -61,4 +61,15 @@ test("the Updated label", () => {
   expect(updatedLabel("2026-12-01T10:00:00.000Z", now)).toBe("Updated 2 h ago");
   expect(updatedLabel("2026-11-28T12:00:00.000Z", now)).toBe("Updated 3 d ago");
   expect(updatedLabel("2026-12-01T12:00:10.000Z", now)).toBe("Updated just now");
+});
+
+test("build 5, U-2: the list's age line shows only when it matters", () => {
+  const now = new Date("2026-12-01T12:00:00.000Z");
+  const line = (fetchedAt: string | null, failed = false, offline = false) => freshnessLine({ fetchedAt, failed, offline }, now);
+  expect(line("2026-12-01T11:59:00.000Z")).toBeNull();
+  expect(line("2026-12-01T11:48:00.000Z")).toBe("Updated 12 min ago");
+  expect(line("2026-12-01T11:59:00.000Z", true)).toBe("Updated 1 min ago · Couldn't refresh");
+  expect(line(null, true)).toBe("Couldn't refresh");
+  expect(line("2026-12-01T11:48:00.000Z", true, true)).toBe("Updated 12 min ago");
+  expect(line(null)).toBeNull();
 });

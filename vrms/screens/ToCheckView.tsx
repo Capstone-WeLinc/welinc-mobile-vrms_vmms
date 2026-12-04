@@ -8,6 +8,7 @@ import { failureParts } from '../api/decisions';
 import { ApproveSheet, AskerBlock, decisionRefused, sendApproval, type Deciding } from '../components/TransferDecision';
 import { fetchTransferQueue } from '../api/endpoints';
 import { useTicketList } from '../hooks/useTicketList';
+import { FreshnessCaption } from '../components/FreshnessCaption';
 import { decisionFailure, withoutDecided } from '../logic/decisions';
 import { ago, firstName } from '../logic/format';
 import { duePill, hoursText } from '../logic/myTickets';
@@ -98,6 +99,7 @@ export function ToCheckView({ onCount, navigation }: Props) {
 
   return (
     <>
+      <FreshnessCaption fetchedAt={signoff.fetchedAt} failed={Boolean(signoff.error)} offline={offline || signoff.offline} onRetry={() => void signoff.refresh()} />
       {rows.length > 0 ? (
         <>
           <SectionHead title="Verify" count={signoff.total ?? rows.length} note="Oldest first" />

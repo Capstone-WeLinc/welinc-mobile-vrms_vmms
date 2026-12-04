@@ -124,6 +124,24 @@ export function updatedLabel(fetchedAt: string | null, now: Date = new Date()): 
   return `Updated ${Math.floor(hours / 24)} d ago`;
 }
 
+/** A copy younger than this needs no age line. */
+const FRESH_MS = 2 * 60_000;
+
+/**
+ * AC-6 (build 5, U-2): the line under a Repairs list saying how old its copy is. Nothing while the
+ * copy is fresh and the last refresh worked; the age once it is older than 2 min (offline too,
+ * where the Offline pill already says why); "Couldn't refresh" after a failed refresh online.
+ */
+export function freshnessLine(
+  state: { fetchedAt: string | null; failed: boolean; offline: boolean },
+  now: Date = new Date(),
+): string | null {
+  const age = updatedLabel(state.fetchedAt, now);
+  if (state.failed && !state.offline) return age ? `${age} · Couldn't refresh` : "Couldn't refresh";
+  if (!state.fetchedAt) return null;
+  return now.getTime() - new Date(state.fetchedAt).getTime() > FRESH_MS ? age : null;
+}
+
 /** AC-14, offline: History's search on the cached copy, by plate or repair number. */
 export function matchesSearch(ticket: Pick<TicketView, 'vehiclePlate' | 'repairNumber'>, term: string): boolean {
   const needle = term.trim().toLowerCase().replace(/\s+/g, '');
