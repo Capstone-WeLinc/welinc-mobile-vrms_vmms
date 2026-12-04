@@ -699,14 +699,15 @@ export default function App() {
       <KeyboardProvider>
       <SafeAreaProvider>
         <BottomSheetModalProvider>
-          {/* Signed in, every screen takes its own insets (the tab bar runs under the phone's
-              navigation bar, repairs' screens pad themselves), so the root pads only before that */}
-          <SafeAreaView style={styles.safeArea} edges={user && startupStatus !== "loading" && startupStatus !== "error" ? [] : undefined}>
+          {/* Once ready, every screen takes its own insets (the sign in frame, the tab bar running under
+              the phone's navigation bar, repairs' screens), so the root pads only before that */}
+          <SafeAreaView style={styles.safeArea} edges={startupStatus === "ready" ? [] : undefined}>
             {renderContent()}
           </SafeAreaView>
           <ShellToaster />
         </BottomSheetModalProvider>
-        <StatusBar style="auto" />
+        {/* Light on the sign in screens' navy */}
+        <StatusBar style={startupStatus === "ready" && !user ? "light" : "auto"} />
       </SafeAreaProvider>
       </KeyboardProvider>
     </GestureHandlerRootView>

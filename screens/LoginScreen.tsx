@@ -3,10 +3,9 @@ import { StyleSheet, View } from "react-native";
 
 import { CODE_LENGTH, CodeField } from "../components/CodeField";
 import { FormField } from "../components/FormField";
-import { SignInFrame, TextLink } from "../components/SignInFrame";
+import { SignInButton, SignInFrame, TextLink } from "../components/SignInFrame";
 import { AuthService, type AuthenticatedUser, type EmailVerificationChallenge } from "../services/AuthService";
 import { showToast } from "../vrms/ui/feedback";
-import { Button } from "../vrms/ui/primitives";
 
 interface LoginScreenProps {
   authService: AuthService;
@@ -92,7 +91,7 @@ export function LoginScreen({ authService, onAuthenticated, onForgotPassword }: 
         }}
       >
         <CodeField label="Verification code" value={verificationCode} onChange={setVerificationCode} onSubmit={() => void verifyEmail()} disabled={loading} />
-        <Button label={loading ? "Checking…" : "Verify and sign in"} disabled={loading} onPress={() => void verifyEmail()} />
+        <SignInButton label={loading ? "Checking…" : "Verify and sign in"} disabled={loading} onPress={() => void verifyEmail()} />
         <TextLink label="Resend code" disabled={loading} onPress={() => void resendCode()} />
       </SignInFrame>
     );
@@ -100,7 +99,7 @@ export function LoginScreen({ authService, onAuthenticated, onForgotPassword }: 
 
   return (
     <SignInFrame title="Sign in" subtitle="Your WeLinc account" error={error}>
-      <FormField
+      <FormField variant="signin"
         label="Email or username"
         value={email}
         onChange={setEmail}
@@ -111,7 +110,7 @@ export function LoginScreen({ authService, onAuthenticated, onForgotPassword }: 
         placeholder="you@welinc.com"
       />
       <View>
-        <FormField
+        <FormField variant="signin"
           label="Password"
           value={password}
           onChange={setPassword}
@@ -126,7 +125,7 @@ export function LoginScreen({ authService, onAuthenticated, onForgotPassword }: 
           <TextLink label="Forgot password?" onPress={onForgotPassword} disabled={loading} />
         </View>
       </View>
-      <Button label={loading ? "Signing in…" : "Sign in"} disabled={loading} onPress={() => void login()} />
+      <SignInButton label={loading ? "Signing in…" : "Sign in"} disabled={loading} onPress={() => void login()} />
     </SignInFrame>
   );
 }

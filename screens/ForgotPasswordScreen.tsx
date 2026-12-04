@@ -4,9 +4,9 @@ import { StyleSheet, Text, View, type TextInput } from "react-native";
 
 import { CODE_LENGTH, CodeField } from "../components/CodeField";
 import { FormField } from "../components/FormField";
-import { SignInFrame, TextLink } from "../components/SignInFrame";
+import { SignInButton, SignInFrame, TextLink } from "../components/SignInFrame";
 import { AuthService } from "../services/AuthService";
-import { Button } from "../vrms/ui/primitives";
+
 import { ui } from "../vrms/ui/tokens";
 
 interface ForgotPasswordScreenProps {
@@ -187,7 +187,7 @@ export function ForgotPasswordScreen({ authService, onBack }: ForgotPasswordScre
   if (step === "request") {
     return (
       <SignInFrame title="Reset your password" subtitle="We'll email you a 6 digit code." error={error} back={back}>
-        <FormField
+        <FormField variant="signin"
           label="Email"
           value={email}
           onChange={setEmail}
@@ -199,7 +199,7 @@ export function ForgotPasswordScreen({ authService, onBack }: ForgotPasswordScre
           returnKeyType="send"
           onSubmitEditing={() => void requestResetCode()}
         />
-        <Button label={loading ? "Sending…" : "Send code"} disabled={loading} onPress={() => void requestResetCode()} />
+        <SignInButton label={loading ? "Sending…" : "Send code"} disabled={loading} onPress={() => void requestResetCode()} />
       </SignInFrame>
     );
   }
@@ -214,7 +214,7 @@ export function ForgotPasswordScreen({ authService, onBack }: ForgotPasswordScre
         back={back}
       >
         <CodeField label="6-digit reset code" value={otp} onChange={setOtp} onSubmit={() => void verifyCode()} disabled={loading} inputRef={codeInputRef} />
-        <Button label={loading ? "Checking…" : "Verify"} disabled={loading || otp.length !== CODE_LENGTH} onPress={() => void verifyCode()} />
+        <SignInButton label={loading ? "Checking…" : "Verify"} disabled={loading || otp.length !== CODE_LENGTH} onPress={() => void verifyCode()} />
         <View>
           <TextLink
             label={resendWait > 0 ? `Resend code in ${resendWait} s` : resending ? "Sending…" : "Resend code"}
@@ -230,7 +230,7 @@ export function ForgotPasswordScreen({ authService, onBack }: ForgotPasswordScre
   if (step === "newPassword") {
     return (
       <SignInFrame title="Set a new password" subtitle={<>For <Text style={styles.strong}>{cleanEmail}</Text>.</>} error={error} back={back}>
-        <FormField label="New password" value={newPassword} onChange={setNewPassword} secret editable={!loading} autoCapitalize="none" autoComplete="new-password" />
+        <FormField variant="signin" label="New password" value={newPassword} onChange={setNewPassword} secret editable={!loading} autoCapitalize="none" autoComplete="new-password" />
         {newPassword ? (
           <View style={styles.rules}>
             {passwordRequirementStatuses.map(({ id, label, met }) => (
@@ -244,7 +244,7 @@ export function ForgotPasswordScreen({ authService, onBack }: ForgotPasswordScre
             ) : null}
           </View>
         ) : null}
-        <FormField
+        <FormField variant="signin"
           label="Confirm password"
           value={confirmPassword}
           onChange={setConfirmPassword}
@@ -255,14 +255,14 @@ export function ForgotPasswordScreen({ authService, onBack }: ForgotPasswordScre
           returnKeyType="done"
           onSubmitEditing={() => void resetPassword()}
         />
-        <Button label={loading ? "Saving…" : "Change password"} disabled={loading} onPress={() => void resetPassword()} />
+        <SignInButton label={loading ? "Saving…" : "Change password"} disabled={loading} onPress={() => void resetPassword()} />
       </SignInFrame>
     );
   }
 
   return (
     <SignInFrame title="Password changed" subtitle="Sign in with your new password.">
-      <Button label="Sign in" onPress={onBack} />
+      <SignInButton label="Sign in" onPress={onBack} />
     </SignInFrame>
   );
 }

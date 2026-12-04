@@ -14,16 +14,20 @@ type Props = {
   /** A password: hidden, with a button to show it. */
   secret?: boolean;
   inputRef?: Ref<TextInput>;
+  /** The sign in screens' larger field: 52 high, radius 14, navy border while typing. */
+  variant?: "form" | "signin";
 } & Omit<TextInputProps, "value" | "onChange" | "onChangeText" | "style" | "secureTextEntry">;
 
 /** One labelled text field in the Repairs form look, with its hint or error under it. */
-export function FormField({ label, value, onChange, error, hint, prefix, secret = false, inputRef, ...input }: Props) {
+export function FormField({ label, value, onChange, error, hint, prefix, secret = false, inputRef, variant = "form", ...input }: Props) {
   const [shown, setShown] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const signin = variant === "signin";
   const under = error || hint;
   return (
     <View>
       <Text style={styles.label}>{label}</Text>
-      <View style={[styles.field, error ? styles.fieldError : null]}>
+      <View style={[styles.field, signin && styles.fieldSignin, signin && focused && styles.fieldFocused, error ? styles.fieldError : null]}>
         {prefix ? <Text style={styles.prefix}>{prefix}</Text> : null}
         <TextInput
           ref={inputRef}
@@ -34,6 +38,14 @@ export function FormField({ label, value, onChange, error, hint, prefix, secret 
           secureTextEntry={secret && !shown}
           style={styles.input}
           {...input}
+          onFocus={(event) => {
+            setFocused(true);
+            input.onFocus?.(event);
+          }}
+          onBlur={(event) => {
+            setFocused(false);
+            input.onBlur?.(event);
+          }}
         />
         {secret ? (
           <Pressable
@@ -58,6 +70,8 @@ export function FormField({ label, value, onChange, error, hint, prefix, secret 
 const styles = StyleSheet.create({
   label: { fontSize: 14, fontWeight: "600", color: ui.inkSoft, marginBottom: 6 },
   field: { flexDirection: "row", alignItems: "center", minHeight: TOUCH + 4, borderRadius: radius.field, borderWidth: 1, borderColor: ui.tabLine, backgroundColor: ui.card },
+  fieldSignin: { minHeight: 52, borderRadius: 14, borderWidth: 1.5, borderColor: "#cbd5e1" },
+  fieldFocused: { borderColor: ui.navy },
   fieldError: { borderColor: ui.lateFg },
   prefix: { paddingLeft: 14, fontSize: 16, color: ui.muted },
   input: { flex: 1, minWidth: 0, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: ui.ink },

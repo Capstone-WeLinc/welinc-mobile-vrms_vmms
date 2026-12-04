@@ -1,4 +1,6 @@
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
+
+jest.mock("react-native-safe-area-context", () => jest.requireActual("react-native-safe-area-context/jest/mock").default);
 import { ForgotPasswordScreen } from "../screens/ForgotPasswordScreen";
 import { LoginScreen } from "../screens/LoginScreen";
 import { AuthService } from "../services/AuthService";
