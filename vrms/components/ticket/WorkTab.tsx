@@ -80,7 +80,8 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
       {safety ? (
         <View style={styles.safety} accessibilityRole="alert">
           <AlertTriangle size={16} color={ui.soonFg} strokeWidth={2.2} />
-          <Text style={styles.safetyText} numberOfLines={2}>
+          {/* Shown in full: a cut off safety warning is worse than none */}
+          <Text style={styles.safetyText}>
             <Text style={{ fontWeight: '700' }}>Safety · </Text>
             {safety}
           </Text>
