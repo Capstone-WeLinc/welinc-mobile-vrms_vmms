@@ -16,6 +16,7 @@ import type { MobileRepairReferral } from "./AuthService";
 import { ChecklistRepository } from "../repositories/ChecklistRepository";
 import { MaintenanceRepository } from "../repositories/MaintenanceRepository";
 import { VehicleRepository } from "../repositories/VehicleRepository";
+import { withWriteTransaction } from "../database/writeTransaction";
 
 type AccessTokenProvider = () => Promise<string | null> | string | null;
 
@@ -251,7 +252,7 @@ export class SyncService {
         synchronizedAt,
       );
 
-      await db.withExclusiveTransactionAsync(async (transaction) => {
+      await withWriteTransaction(async (transaction) => {
         await new VehicleRepository(transaction).reconcileSnapshot(vehicles);
         await new MaintenanceRepository(transaction).reconcileSnapshot(schedules);
         await new ChecklistRepository(transaction).reconcileSnapshot(
