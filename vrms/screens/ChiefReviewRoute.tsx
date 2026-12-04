@@ -32,6 +32,12 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
   const ticket = state.ticket as TicketDetail | null;
   const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline);
   const [shown, setShown] = useState<string | null>(null);
+  // A pull shows the spinner until both the ticket and its photos are back
+  const [pulling, setPulling] = useState(false);
+  const pull = () => {
+    setPulling(true);
+    void Promise.allSettled([state.reload(), photos.reload()]).finally(() => setPulling(false));
+  };
 
   useEffect(() => ticketOpened(ticketId), [ticketId]);
 
@@ -81,7 +87,7 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
       {top}
-      <ScrollView contentContainerStyle={styles.stack} refreshControl={<RefreshControl refreshing={false} onRefresh={() => void Promise.all([state.reload(), photos.reload()])} colors={[ui.navy]} />}>
+      <ScrollView contentContainerStyle={styles.stack} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} colors={[ui.navy]} />}>
         <View style={styles.head}>
           <View style={styles.headTop}>
             <Plate plate={ticket.vehiclePlate} size={26} />
