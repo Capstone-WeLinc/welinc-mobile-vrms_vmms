@@ -6,6 +6,9 @@ import type { TicketDetail, TicketView } from '../types';
 const DAY_MS = 86_400_000;
 
 const byDue = (a: TicketView, b: TicketView) => {
+  // Build 5, F-1: a Critical truck (off the road) comes first, whatever its due date
+  const critical = Number(b.priority === 'CRITICAL') - Number(a.priority === 'CRITICAL');
+  if (critical !== 0) return critical;
   if (a.dueAt === b.dueAt) return 0;
   if (!a.dueAt) return 1;
   if (!b.dueAt) return -1;
@@ -16,7 +19,7 @@ export type ToDoSections = { sentBack: TicketView[]; inProgress: TicketView[]; t
 
 /**
  * AC-7: Sent back to you (the `view=sentBack` ids), In progress (In progress and On hold), To
- * start (Assigned), each by the earliest due date. Outsourced and Pending approval never reach a
+ * start (Assigned), each Critical first, then by the earliest due date. Outsourced and Pending approval never reach a
  * mechanic, and For verification sits in Waiting, so they are left out.
  */
 export function toDoSections(mine: TicketView[], sentBackIds: ReadonlySet<string>): ToDoSections {

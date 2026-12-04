@@ -62,6 +62,17 @@ describe("To do sections (AC-7)", () => {
     expect(sections.toStart.map((x) => x.id)).toEqual(["i", "a"]);
   });
 
+  it("puts a Critical truck first, then the rest by due date (build 5, F-1)", () => {
+    const at = (days: number) => new Date(Date.UTC(2026, 11, 3 + days)).toISOString();
+    const mine = [
+      t("low", { dueAt: at(0), priority: "LOW" }),
+      t("crit", { dueAt: at(1), priority: "CRITICAL" }),
+      t("high", { dueAt: at(-1), priority: "HIGH" }),
+      t("crit2", { priority: "CRITICAL" }),
+    ];
+    expect(toDoSections(mine, new Set()).toStart.map((x) => x.id)).toEqual(["crit", "crit2", "high", "low"]);
+  });
+
   it("says Sent back N times only above 1, and hides it until the server sends the count", () => {
     expect(sentBackTimes({ sendBackCount: 2 })).toBe("Sent back 2 times");
     expect(sentBackTimes({ sendBackCount: 1 })).toBeNull();
