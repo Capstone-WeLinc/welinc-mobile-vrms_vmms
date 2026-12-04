@@ -1,4 +1,5 @@
-import { closeFieldOf, decisionFailure, pickOptional, replacementChoices, workloadText, type RosterRow } from '../logic/decisions';
+import { approvedText, closeFieldOf, decisionFailure, declinedText, pickOptional, replacementChoices, workloadText, type RosterRow } from '../logic/decisions';
+import { decidedTransfer, onTransferDecided, transferDecided } from '../events';
 import { nextPermissions } from '../logic/permissions';
 import type { TicketDetail } from '../types';
 
@@ -68,5 +69,25 @@ describe('nextPermissions (AC-4)', () => {
     const fetched = keys(4, ['ticket.view', 'ticket.verify']);
     expect(nextPermissions(keys(3, []), fetched)).toBe(fetched);
     expect(nextPermissions(null, fetched)).toBe(fetched);
+  });
+});
+
+describe('transfer outcomes (AC-29, decided on the ticket or To check)', () => {
+  it('says who took it, or who came off it', () => {
+    expect(approvedText('KAB 123', 'Pedro Santos', 'Ana Cruz')).toBe('KAB 123 handed to Ana Cruz');
+    expect(approvedText('KAB 123', 'Pedro Santos', null)).toBe('Pedro is off KAB 123');
+    expect(declinedText('Pedro Santos')).toBe('Kept with Pedro. They see your reason.');
+    expect(declinedText(null)).toBe('Kept with the mechanic. They see your reason.');
+  });
+
+  it('tells every listener and remembers the outcome by request', () => {
+    const heard: string[] = [];
+    const stop = onTransferDecided((outcome) => heard.push(outcome.requestId));
+    transferDecided({ requestId: 'r1', ticketId: 't1', kind: 'declined', text: 'Kept with Pedro.' });
+    stop();
+    transferDecided({ requestId: 'r2', ticketId: 't2', kind: 'approved', text: 'x' });
+    expect(heard).toEqual(['r1']);
+    expect(decidedTransfer('r1')?.kind).toBe('declined');
+    expect(decidedTransfer('nope')).toBeNull();
   });
 });

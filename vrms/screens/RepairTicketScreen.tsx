@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddPhotoSheet, HistoryTab, InfoTab, PhotosTab } from '../components/ticket/OtherTabs';
 import { NotAppliedCard, OfflineStrip, StepsBanner, TransferCard } from '../components/ticket/TicketCards';
 import { WorkTab } from '../components/ticket/WorkTab';
+import { TicketTransferDecision } from '../components/TransferDecision';
 import { useTicket } from '../hooks/useTicket';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { markLastWorked } from '../hooks/useWorkingOn';
@@ -166,6 +167,12 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               </View>
             ) : null}
           </Card>
+          <TicketTransferDecision
+            ticket={ticket}
+            offline={offline}
+            onDecline={(request) => navigation.navigate('RejectTransferForm', { requestId: request.id, plate: ticket.vehiclePlate, requesterName: request.requester.name, ticketId })}
+            onDecided={() => void state.reload()}
+          />
           {offline ? <OfflineStrip waiting={state.waiting.length} /> : null}
           {refused.length > 0 ? (
             <NotAppliedCard ticket={ticket} rows={refused} onRetry={(row) => void state.retry(row)} onDismiss={(row) => {

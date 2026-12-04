@@ -17,7 +17,7 @@ export type RepairsStackParamList = {
   // Full screen forms: every place someone types (AC-5). Pushed over the ticket or the list.
   ReturnForm: { ticketId: string };
   VerifyCloseForm: { ticketId: string };
-  RejectTransferForm: { requestId: string; plate: string; requesterName?: string };
+  RejectTransferForm: { requestId: string; plate: string; requesterName?: string; ticketId?: string };
   TransferForm: { ticketId: string };
   SuggestFixForm: { ticketId: string; issueId: string };
   AiRatingForm: { diagnosisId: string; helpful?: boolean; rating?: number; comment?: string };

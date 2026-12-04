@@ -30,3 +30,26 @@ export function onTicketOpened(listener: OpenedListener): () => void {
 export function ticketOpened(ticketId: string): void {
   for (const listener of openedListeners) listener(ticketId);
 }
+
+// AC-29: a transfer decided on To check, the ticket or the Decline form, so the other places show
+// the outcome (the server stops sending a decided request). Kept for this app session only.
+export type TransferOutcome = { requestId: string; ticketId: string; kind: 'approved' | 'declined'; text: string };
+type DecidedListener = (outcome: TransferOutcome) => void;
+const decidedListeners = new Set<DecidedListener>();
+const decided = new Map<string, TransferOutcome>();
+
+export function onTransferDecided(listener: DecidedListener): () => void {
+  decidedListeners.add(listener);
+  return () => {
+    decidedListeners.delete(listener);
+  };
+}
+
+export function transferDecided(outcome: TransferOutcome): void {
+  decided.set(outcome.requestId, outcome);
+  for (const listener of decidedListeners) listener(outcome);
+}
+
+export function decidedTransfer(requestId: string): TransferOutcome | null {
+  return decided.get(requestId) ?? null;
+}

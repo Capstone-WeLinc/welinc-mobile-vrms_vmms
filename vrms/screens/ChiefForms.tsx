@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { vrmsApi } from '../api/client';
 import { failureParts, rejectTransfer } from '../api/decisions';
 import { useTicket } from '../hooks/useTicket';
-import { closeFieldOf, decisionFailure } from '../logic/decisions';
+import { closeFieldOf, decisionFailure, declinedText } from '../logic/decisions';
+import { transferDecided } from '../events';
 import { firstName } from '../logic/format';
 import { hoursText } from '../logic/myTickets';
 import { closeBody, closeErrors, closeFormDirty, closeShape, distanceLine, remarksError, returnBody, type CloseErrors, type CloseForm } from '../logic/forms';
@@ -213,7 +214,7 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
 
 export function RejectTransferFormScreen({ navigation, route }: RepairsScreenProps<'RejectTransferForm'>) {
   const { offline } = useVrmsSession();
-  const { requestId, plate, requesterName } = route.params;
+  const { requestId, plate, requesterName, ticketId } = route.params;
   const who = requesterName ? firstName(requesterName) : 'the mechanic';
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);
@@ -230,8 +231,10 @@ export function RejectTransferFormScreen({ navigation, route }: RepairsScreenPro
     setFailure(null);
     try {
       await rejectTransfer(requestId, reason);
+      const text = declinedText(requesterName ?? null);
+      transferDecided({ requestId, ticketId: ticketId ?? '', kind: 'declined', text });
       haptic.success();
-      showToast(`Kept with ${who}. They see your reason.`);
+      showToast(text);
       done(() => navigation.goBack());
     } catch (caught) {
       const parts = failureParts(caught);
@@ -253,7 +256,7 @@ export function RejectTransferFormScreen({ navigation, route }: RepairsScreenPro
       title={`Keep it with ${who}`}
       plate={plate}
       hint={`${requesterName ? who : 'The mechanic'} sees your reason on the job.`}
-      action={{ label: 'Reject', tone: 'danger', onPress: () => void send(), disabled: busy }}
+      action={{ label: 'Decline', tone: 'danger', onPress: () => void send(), disabled: busy }}
       onCancel={cancel}
       guard={guard}
     >
