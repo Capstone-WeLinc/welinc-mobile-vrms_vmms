@@ -7,6 +7,7 @@ import {
   duePill,
   hoursText,
   mergeServerDone,
+  searchLine,
   priorityTag,
   searchCache,
   sentBackTimes,
@@ -185,6 +186,17 @@ describe("search (AC-12)", () => {
   it("adds the server's older closed tickets under Done without repeats", () => {
     const merged = mergeServerDone(searchCache(entries, "0042"), [t("3", { status: "CLOSED" }), t("9", { status: "CLOSED" })]);
     expect(merged.done.map((x) => x.id)).toEqual(["3", "9"]);
+  });
+
+  it("keeps cancelled history hits out of Done", () => {
+    const merged = mergeServerDone(searchCache(entries, "0042"), [t("9", { status: "CANCELLED" })]);
+    expect(merged.done.map((x) => x.id)).toEqual(["3"]);
+  });
+
+  it("gives a history hit without issues the repair number as its line (build 5, R2 crash)", () => {
+    const hit = { repairNumber: "REP-20261130-Y4H7" } as unknown as TicketView;
+    expect(searchLine(hit)).toBe("REP-20261130-Y4H7");
+    expect(searchLine({ issueDescription: "", issues: [{ description: "Brakes squeal" }], repairNumber: "R-1" } as unknown as TicketView)).toBe("Brakes squeal");
   });
 });
 

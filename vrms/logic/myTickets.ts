@@ -245,8 +245,19 @@ export function searchCache(entries: { ticket: TicketView; lists: readonly strin
   return result;
 }
 
-/** AC-12: the server's history hits join Done without repeating a cached one. */
+/**
+ * AC-12: the server's closed history hits join Done without repeating a cached one. History also
+ * holds cancelled tickets, which were never verified, so they stay out of Done.
+ */
 export function mergeServerDone(result: SearchResult, serverHits: TicketView[]): SearchResult {
   const ids = new Set([...result.toDo, ...result.waiting, ...result.done].map((ticket) => ticket.id));
-  return { ...result, done: [...result.done, ...serverHits.filter((hit) => !ids.has(hit.id))] };
+  return { ...result, done: [...result.done, ...serverHits.filter((hit) => hit.status === 'CLOSED' && !ids.has(hit.id))] };
+}
+
+/**
+ * A search row's text line: the issue, else the first issue's text. A history hit from the
+ * server carries neither (its rows have no issues), so its line is the repair number.
+ */
+export function searchLine(ticket: Pick<TicketView, 'issueDescription' | 'issues' | 'repairNumber'>): string {
+  return ticket.issueDescription || ticket.issues?.find((issue) => issue.description)?.description || ticket.repairNumber || '';
 }

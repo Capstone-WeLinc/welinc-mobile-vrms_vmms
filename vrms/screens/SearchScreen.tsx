@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { isOfflineError, vrmsApi } from '../api/client';
-import { doneLine, duePill, mergeServerDone, searchCache, type SearchResult, type SearchTab } from '../logic/myTickets';
+import { doneLine, duePill, mergeServerDone, searchCache, searchLine, type SearchResult, type SearchTab } from '../logic/myTickets';
 import { statusLabel } from '../logic/moves';
 import type { RepairsScreenProps } from '../navigation';
 import { readCachedTickets } from '../repositories/ticketCache';
@@ -103,14 +103,14 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
               {result[group.key].map((ticket, index) => (
                 <View key={ticket.id}>
                   {index > 0 ? <Divider inset={16} /> : null}
-                  <Row label={`${ticket.vehiclePlate}, ${ticket.issueDescription}`} onPress={() => open(ticket)}>
+                  <Row label={`${ticket.vehiclePlate}, ${searchLine(ticket)}`} onPress={() => open(ticket)}>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <View style={styles.top}>
                         <Plate plate={ticket.vehiclePlate} />
                         {group.key === 'done' ? null : <Text style={styles.status}>{statusLabel(ticket.status)}</Text>}
                       </View>
                       <Text style={styles.line} numberOfLines={1}>
-                        <Marked text={ticket.issueDescription} term={term} />
+                        <Marked text={searchLine(ticket)} term={term} />
                       </Text>
                       {group.key === 'done' ? <Text style={styles.done}>{doneLine(ticket)}</Text> : null}
                     </View>
