@@ -31,6 +31,7 @@ import { FuelApprovalsScreen } from "./screens/FuelApprovalsScreen";
 import { NotificationsScreen } from "./screens/NotificationsScreen";
 import { useFuelApprovals } from "./services/useFuelApprovals";
 import { clearUserData, prepareForUser } from "./services/userData";
+import { applyDarkNavigationButtons, keepDarkNavigationButtons } from "./services/systemBars";
 import { useNotifications } from "./services/useNotifications";
 import { useWorkOrderPlates } from "./services/useWorkOrderPlates";
 import { WorkOrderScreen } from "./screens/WorkOrderScreen";
@@ -167,6 +168,9 @@ export default function App() {
   // Child 0002, tasks 8 and 9: the VRMS inbox grouped by ticket, and Repairs notification settings
   const vrmsGrouped = useVrmsInboxGrouped(user?.id, holdsVrms);
   const vrmsPreferences = useVrmsPreferences(Boolean(user) && holdsVrms);
+  // Dark system navigation buttons on every light screen (the theme value alone leaves them white)
+  useEffect(() => keepDarkNavigationButtons(), []);
+  useEffect(() => applyDarkNavigationButtons(), [startupStatus, user]);
   const signOutSheet = useRef<SheetHandle>(null);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [isPageRefreshing, setIsPageRefreshing] = useState(false);
