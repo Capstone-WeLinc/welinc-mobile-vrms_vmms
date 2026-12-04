@@ -28,6 +28,7 @@ export const ui = {
   backRing: '#f5dc8a',
   backIcon: '#fbe7a6',
   ok: '#166534',
+  okBg: '#e7f6ec',
   skeleton: '#e8ebf1',
   skeletonHi: '#f3f5f9',
   ringTrack: '#e6e9f1',

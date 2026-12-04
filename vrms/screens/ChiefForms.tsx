@@ -56,11 +56,13 @@ function Loading({ title, error, onRetry, onCancel }: { title: string; error: st
 export function ReturnFormScreen({ navigation, route }: RepairsScreenProps<'ReturnForm'>) {
   const { userId, offline } = useVrmsSession();
   const state = useTicket(userId, route.params.ticketId, !offline);
-  const [remarks, setRemarks] = useState('');
+  // V2b: the issues marked Not fixed start the note; only a change from that start is a draft
+  const start = route.params.remarks ?? '';
+  const [remarks, setRemarks] = useState(start);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const { cancel, done, guard } = useFormExit(remarks.trim().length > 0);
+  const { cancel, done, guard } = useFormExit(remarks.trim() !== start.trim());
   const ticket = state.ticket as TicketDetail | null;
   const error = remarksError(remarks);
 

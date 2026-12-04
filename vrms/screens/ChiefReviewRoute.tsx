@@ -1,27 +1,31 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Undo2 } from 'lucide-react-native';
+import { Check, ChevronLeft, ChevronRight, CircleCheck, ClipboardList, Clock, Undo2, X } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PhotoViewer } from '../components/ticket/OtherTabs';
-import { FixedBox, PhotoTile } from '../components/ticket/pieces';
+import { PhotoTile } from '../components/ticket/pieces';
 import { ticketOpened } from '../events';
+import { useReviewMarks } from '../hooks/useReviewMarks';
 import { useTicket } from '../hooks/useTicket';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
-import { ago } from '../logic/format';
+import { ago, initials } from '../logic/format';
+import { typicalHoursOf } from '../logic/forms';
 import { phoneMoves } from '../logic/moves';
 import { dueChip, hoursText, stepProgress } from '../logic/myTickets';
 import { viewerPages } from '../logic/photoViewer';
+import { hoursAgainstTypical, returnNoteFrom, reviewBar, reviewCount, reviewProgress } from '../logic/review';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
-import type { TicketDetail, TicketIssue } from '../types';
-import { showToast } from '../ui/feedback';
+import type { IssueMark, TicketDetail, TicketIssue } from '../types';
+import { haptic, showNeedsConnection, showToast } from '../ui/feedback';
 import { Button, Card, DueChip, ErrorLine, Plate, SkeletonRows } from '../ui/primitives';
 import { TOUCH, type, ui } from '../ui/tokens';
 
-// VRMS spec 0035 child 0002, the chief's review (Q1, AC-26 to AC-28, AC-30): the After photos, what
-// fixed each issue, then Return or Verify and close. Both open their full screen forms
+// VRMS spec 0035 child 0002, the chief's review (Q1, AC-26 to AC-28, AC-30), board D2 V2b: the
+// photos, then each issue checked as Looks good or Not fixed (AC-42), then Return or Verify and
+// close; Verify turns on once every issue looks good, and Not fixed issues start the return note. Both open their full screen forms
 // (ChiefForms.tsx) and go straight to the server, never queued.
 
 export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Review'>) {
@@ -31,7 +35,12 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
   const state = useTicket(userId, ticketId, !offline);
   const ticket = state.ticket as TicketDetail | null;
   const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline, state.waiting);
+  const { reload } = state;
+  const reloadTicket = useCallback(() => void reload(), [reload]);
   const [shown, setShown] = useState<string | null>(null);
+  /** Marked issues fold to one line; a tap opens one again. */
+  const [reopened, setReopened] = useState<ReadonlySet<string>>(new Set());
+  const { marks, setMark } = useReviewMarks(ticket, !offline, reloadTicket);
   // A pull shows the spinner until both the ticket and its photos are back
   const [pulling, setPulling] = useState(false);
   const pull = () => {
@@ -71,33 +80,37 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
     );
   }
 
-  const hours = ticket.issues.reduce((sum, issue) => sum + (issue.hoursSpent ?? 0), 0);
-  const facts = [
-    `${ticket.issues.length} ${ticket.issues.length === 1 ? 'issue' : 'issues'}`,
-    hours > 0 ? `${hoursText(hours)} of work` : '',
-    ticket.vehicleModel,
-    ticket.garageLocation,
-  ].filter(Boolean);
   const checking = ticket.status === 'FOR_VERIFICATION';
   const moves = checking ? phoneMoves(ticket) : [];
   const canReturn = moves.some((move) => move.to === 'IN_PROGRESS');
-  const canClose = moves.some((move) => move.to === 'CLOSED');
+  const canCloseMove = moves.some((move) => move.to === 'CLOSED');
   const pages = viewerPages(photos.before, photos.after, []);
+  const count = reviewCount(ticket.issues, marks);
+  const progress = reviewProgress(count);
+  const bar = reviewBar(count);
+  const who = ticket.mechanics[0]?.name ?? null;
+  const others = ticket.mechanics.length - 1;
 
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
       {top}
       <ScrollView contentContainerStyle={styles.stack} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} colors={[ui.navy]} />}>
+        {/* V2b header: the plate and due chip, then who sent it and when */}
         <View style={styles.head}>
           <View style={styles.headTop}>
             <Plate plate={ticket.vehiclePlate} size={26} />
             <DueChip chip={dueChip(ticket)} />
           </View>
-          <Text style={styles.who}>
-            {ticket.mechanics.map((one) => one.name).join(', ') || 'No mechanic'}
-            {checking && ticket.statusChangedAt ? ` · sent ${ago(ticket.statusChangedAt)}` : ''}
-          </Text>
-          <Text style={type.cap}>{facts.join(' · ')}</Text>
+          <View style={styles.sender}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>{who ? initials(who) : '?'}</Text>
+            </View>
+            <Text style={styles.senderName} numberOfLines={1}>
+              {who ?? 'No mechanic'}
+              {others > 0 ? ` +${others}` : ''}
+            </Text>
+            {checking && ticket.statusChangedAt ? <Text style={type.cap}>Sent {ago(ticket.statusChangedAt)}</Text> : null}
+          </View>
         </View>
         {checking && ticket.lastRejection ? (
           <View style={styles.again}>
@@ -107,38 +120,65 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
           </View>
         ) : null}
         {!checking ? <Text style={type.row}>This job isn&apos;t waiting for your check anymore.</Text> : null}
-        <Card style={styles.photosCard}>
-          <View style={styles.cardHead}>
-            <Text style={styles.cardTitle}>
-              After photos <Text style={type.cap}>{photos.after.length}</Text>
-            </Text>
-            {photos.before.length > 0 ? (
-              <Pressable onPress={() => setShown(photos.before[0]!.id)} hitSlop={12} accessibilityRole="button">
-                <Text style={styles.link}>Before and after</Text>
-              </Pressable>
-            ) : null}
-          </View>
-          {photos.after.length === 0 ? <Text style={type.row}>{offline ? 'Photos need a connection.' : (photos.loadError ?? 'No After photo on this ticket.')}</Text> : null}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-            {photos.after.map((photo) => (
-              <PhotoTile key={photo.id} uri={photo.thumbnailUrl ?? photo.url} at={photo.createdAt} size={96} label="After photo" onPress={() => setShown(photo.id)} />
-            ))}
-          </ScrollView>
-        </Card>
+        <PhotosCard before={photos.before} after={photos.after} empty={offline ? 'Photos need a connection.' : (photos.loadError ?? 'No photos on this ticket.')} onOpen={setShown} />
+        <View style={styles.issuesHead}>
+          <Text style={styles.issuesTitle}>
+            {ticket.issues.length} {ticket.issues.length === 1 ? 'issue' : 'issues'}
+          </Text>
+          {checking ? <Text style={[styles.progress, { color: progress.tone === 'bad' ? ui.lateFg : progress.tone === 'ok' ? ui.ok : ui.muted }]}>{progress.text}</Text> : null}
+        </View>
         {ticket.issues.map((issue) => (
-          <ReviewIssue key={issue.id} issue={issue} />
+          <IssueCheck
+            key={issue.id}
+            issue={issue}
+            mark={marks[issue.id] ?? null}
+            checking={checking}
+            open={!marks[issue.id] || reopened.has(issue.id)}
+            onMark={(mark) => {
+              haptic.tick();
+              setReopened((now) => {
+                const next = new Set(now);
+                next.delete(issue.id);
+                return next;
+              });
+              setMark(issue.id, mark);
+            }}
+            onReopen={() => setReopened((now) => new Set(now).add(issue.id))}
+          />
         ))}
-        <Pressable onPress={() => navigation.navigate('Ticket', { ticketId })} style={styles.full} accessibilityRole="button">
-          <Text style={styles.link}>Open the full ticket</Text>
-          <ChevronRight size={16} color={ui.navy} />
+        <Pressable onPress={() => navigation.navigate('Ticket', { ticketId })} style={({ pressed }) => [styles.full, pressed && { backgroundColor: ui.softPress }]} accessibilityRole="button" accessibilityLabel="Open the full ticket">
+          <ClipboardList size={20} color={ui.muted} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.fullTitle}>Full ticket</Text>
+            <Text style={type.cap} numberOfLines={1}>
+              {[ticket.vehicleModel, ticket.repairNumber].filter(Boolean).join(' · ')}
+            </Text>
+          </View>
+          <ChevronRight size={18} color={ui.muted} />
         </Pressable>
       </ScrollView>
-      {canReturn || canClose ? (
+      {canReturn || canCloseMove ? (
         <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
-          {offline ? <Text style={type.row}>Decisions need a connection</Text> : null}
           <View style={styles.barRow}>
-            {canReturn ? <Button label="Return" icon={Undo2} tone="line" disabled={offline} style={canClose ? { width: 128 } : { flex: 1 }} onPress={() => navigation.navigate('ReturnForm', { ticketId })} /> : null}
-            {canClose ? <Button label="Verify and close" icon={Check} disabled={offline} style={{ flex: 1 }} onPress={() => navigation.navigate('VerifyCloseForm', { ticketId })} /> : null}
+            {canReturn ? (
+              <Button
+                label="Return"
+                icon={Undo2}
+                tone={bar.returnMain ? 'navy' : 'soft'}
+                style={canCloseMove ? { width: 128 } : { flex: 1 }}
+                onPress={() => (offline ? showNeedsConnection() : navigation.navigate('ReturnForm', { ticketId, remarks: returnNoteFrom(ticket.issues, marks) }))}
+              />
+            ) : null}
+            {canCloseMove ? (
+              <Button
+                label={bar.closeLabel}
+                icon={bar.canClose ? Check : undefined}
+                tone={bar.canClose ? 'navy' : 'soft'}
+                disabled={!bar.canClose}
+                style={{ flex: 1 }}
+                onPress={() => (offline ? showNeedsConnection() : navigation.navigate('VerifyCloseForm', { ticketId }))}
+              />
+            ) : null}
           </View>
         </View>
       ) : null}
@@ -147,36 +187,113 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
   );
 }
 
-function ReviewIssue({ issue }: { issue: TicketIssue }) {
-  const [open, setOpen] = useState(false);
-  const progress = stepProgress({ issues: [issue] });
-  const steps = [...issue.steps].sort((a, b) => a.position - b.position);
-  const Chevron = open ? ChevronUp : ChevronDown;
-  return (
-    <Card style={styles.issue}>
-      <View style={styles.cardHead}>
-        <Text style={styles.cardTitle}>{issue.description}</Text>
-        {issue.hoursSpent ? <Text style={type.cap}>{hoursText(issue.hoursSpent)}</Text> : null}
+type Photo = ReturnType<typeof useTicketPhotos>['after'][number];
+
+/** The ticket's photos once, Before then After, each group labelled once (photos are per ticket). */
+function PhotosCard({ before, after, empty, onOpen }: { before: Photo[]; after: Photo[]; empty: string; onOpen: (id: string) => void }) {
+  if (before.length === 0 && after.length === 0) {
+    return (
+      <Card style={styles.photosCard}>
+        <Text style={type.row}>{empty}</Text>
+      </Card>
+    );
+  }
+  const group = (label: string, list: Photo[]) =>
+    list.length > 0 ? (
+      <View>
+        <Text style={styles.groupLabel}>{label}</Text>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {list.map((photo) => (
+            <PhotoTile key={photo.id} uri={photo.thumbnailUrl ?? photo.url} size={64} label={`${label} photo`} onPress={() => onOpen(photo.id)} />
+          ))}
+        </View>
       </View>
-      {issue.resolutionNote || issue.followedKnownFix ? (
-        <FixedBox label={issue.followedKnownFix ? 'Followed the known fix' : 'What fixed it'} text={issue.resolutionNote ?? issue.knowledgeEntry?.name ?? null} />
-      ) : null}
-      {steps.length > 0 ? (
-        <Pressable onPress={() => setOpen(!open)} style={styles.fold} accessibilityRole="button" accessibilityState={{ expanded: open }}>
-          <Text style={[styles.foldText, progress.ticked < progress.total && { color: ui.soonFg }]}>
-            {progress.ticked === progress.total ? `All ${progress.total} steps done` : `${progress.ticked} of ${progress.total} steps done`}
-          </Text>
-          <Chevron size={18} color={ui.muted} />
+    ) : null;
+  return (
+    <Card style={styles.photosCard}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14 }}>
+        {group('Before', before)}
+        {before.length > 0 && after.length > 0 ? <View style={styles.groupLine} /> : null}
+        {group('After', after)}
+      </ScrollView>
+    </Card>
+  );
+}
+
+/** V2b: one issue to check. Open until marked, then folded to one line (tap to open it again). */
+function IssueCheck({
+  issue,
+  mark,
+  checking,
+  open,
+  onMark,
+  onReopen,
+}: {
+  issue: TicketIssue;
+  mark: IssueMark | null;
+  checking: boolean;
+  open: boolean;
+  onMark: (mark: IssueMark) => void;
+  onReopen: () => void;
+}) {
+  const bad = mark === 'NOT_FIXED';
+  if (!open && mark) {
+    return (
+      <Card style={bad ? styles.ringBad : undefined}>
+        <Pressable onPress={onReopen} style={styles.folded} accessibilityRole="button" accessibilityLabel={`${issue.description}, ${bad ? 'not fixed' : 'looks good'}. Open it again`}>
+          <View style={[styles.markDot, { backgroundColor: bad ? ui.lateBg : ui.okBg }]}>{bad ? <X size={16} color={ui.lateFg} strokeWidth={2.8} /> : <Check size={16} color={ui.ok} strokeWidth={2.8} />}</View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.foldTitle} numberOfLines={1}>
+              {issue.description}
+            </Text>
+            {bad ? <Text style={type.cap}>Goes in the return note</Text> : null}
+          </View>
+          <Text style={[styles.markText, { color: bad ? ui.lateFg : ui.ok }]}>{bad ? 'Not fixed' : 'Looks good'}</Text>
         </Pressable>
+      </Card>
+    );
+  }
+  const progress = stepProgress({ issues: [issue] });
+  const typical = typicalHoursOf(issue);
+  const over = hoursAgainstTypical(issue.hoursSpent, typical).over;
+  const fix = issue.resolutionNote?.trim() || (issue.followedKnownFix ? (issue.knowledgeEntry?.name ?? null) : null);
+  return (
+    <Card style={[styles.issue, bad ? styles.ringBad : null]}>
+      <View style={styles.issueTop}>
+        <Text style={styles.issueTitle}>{issue.description}</Text>
+        {issue.knowledgeEntry ? <Text style={styles.chip}>Known fix</Text> : null}
+      </View>
+      {fix ? <Text style={styles.fix}>{fix}</Text> : null}
+      <View style={styles.facts}>
+        {issue.hoursSpent ? (
+          <View style={styles.fact}>
+            <Clock size={14} color={ui.muted} />
+            <Text style={styles.factText}>
+              {hoursText(issue.hoursSpent)}
+              {over && typical ? <Text style={{ color: ui.soonFg }}> · typical {hoursText(typical)}</Text> : null}
+            </Text>
+          </View>
+        ) : null}
+        {progress.total > 0 ? (
+          <View style={styles.fact}>
+            <CircleCheck size={14} color={progress.ticked === progress.total ? ui.ok : ui.soonFg} strokeWidth={2.2} />
+            <Text style={styles.factText}>
+              {progress.ticked}/{progress.total} steps
+            </Text>
+          </View>
+        ) : null}
+      </View>
+      {checking ? (
+        <View style={styles.marks}>
+          <Pressable onPress={() => onMark('GOOD')} style={({ pressed }) => [styles.markButton, styles.good, pressed && styles.pressed]} accessibilityRole="button" accessibilityState={{ selected: mark === 'GOOD' }}>
+            <Check size={18} color={ui.ok} strokeWidth={2.6} />
+            <Text style={[styles.markLabel, { color: ui.ok }]}>Looks good</Text>
+          </Pressable>
+          <Pressable onPress={() => onMark('NOT_FIXED')} style={({ pressed }) => [styles.markButton, styles.notFixed, pressed && styles.pressed]} accessibilityRole="button" accessibilityState={{ selected: bad }}>
+            <Text style={[styles.markLabel, { color: ui.lateFg }]}>Not fixed</Text>
+          </Pressable>
+        </View>
       ) : null}
-      {open
-        ? steps.map((step) => (
-            <View key={step.id} style={styles.step}>
-              <View style={[styles.box, Boolean(step.checkedAt) && styles.boxOn]}>{step.checkedAt ? <Check size={12} color="#ffffff" strokeWidth={3.2} /> : null}</View>
-              <Text style={[type.body, { flex: 1 }]}>{step.text}</Text>
-            </View>
-          ))
-        : null}
     </Card>
   );
 }
@@ -185,23 +302,42 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: ui.page },
   back: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 56, paddingLeft: 8, paddingRight: 12 },
   backText: { color: ui.navy, fontWeight: '600', fontSize: 16 },
-  stack: { paddingHorizontal: 16, paddingBottom: 24, gap: 12 },
-  head: { paddingHorizontal: 4, paddingBottom: 4, gap: 4 },
+  stack: { paddingHorizontal: 16, paddingBottom: 24, gap: 10 },
+  head: { paddingHorizontal: 4, paddingBottom: 6, gap: 10 },
   headTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' },
-  who: { fontSize: 15, color: ui.inkSoft },
+  sender: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  avatar: { width: 30, height: 30, borderRadius: 15, backgroundColor: ui.navyTint, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 12, fontWeight: '700', color: ui.navy },
+  senderName: { flex: 1, fontSize: 15, fontWeight: '600', color: ui.ink },
   again: { padding: 14, borderRadius: 16, backgroundColor: '#fff8e1', borderWidth: 1, borderColor: ui.backRing },
   againText: { fontSize: 14, lineHeight: 20, color: '#5c3800' },
-  photosCard: { padding: 14, gap: 10 },
-  cardHead: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
-  cardTitle: { flex: 1, fontSize: 16, fontWeight: '600', lineHeight: 21, color: ui.ink },
-  link: { color: ui.navy, fontWeight: '600', fontSize: 14 },
-  issue: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6, gap: 10 },
-  fold: { minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  foldText: { fontSize: 14, fontWeight: '600', color: ui.body },
-  step: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingBottom: 10 },
-  box: { width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: ui.muted, alignItems: 'center', justifyContent: 'center' },
-  boxOn: { backgroundColor: ui.navy, borderColor: ui.navy },
-  full: { minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  photosCard: { padding: 14 },
+  groupLabel: { fontSize: 12, fontWeight: '600', color: ui.muted, marginBottom: 5, marginLeft: 2 },
+  groupLine: { width: 1, backgroundColor: ui.tabLine },
+  issuesHead: { flexDirection: 'row', alignItems: 'baseline', marginTop: 10, marginHorizontal: 4 },
+  issuesTitle: { fontSize: 13, fontWeight: '600', color: ui.muted, letterSpacing: 0.3, textTransform: 'uppercase' },
+  progress: { marginLeft: 'auto', fontSize: 13, fontWeight: '600' },
+  issue: { padding: 14, gap: 10 },
+  ringBad: { borderWidth: 1.5, borderColor: '#f1b8b2' },
+  issueTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  issueTitle: { flex: 1, fontSize: 17, fontWeight: '600', color: ui.ink },
+  chip: { fontSize: 12, fontWeight: '600', color: ui.navy, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden' },
+  fix: { fontSize: 14, lineHeight: 20, color: ui.ink },
+  facts: { flexDirection: 'row', gap: 14, alignItems: 'center' },
+  fact: { flexDirection: 'row', gap: 5, alignItems: 'center' },
+  factText: { fontSize: 13, color: ui.body },
+  marks: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  markButton: { minHeight: TOUCH, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 14 },
+  good: { flex: 1, backgroundColor: ui.okBg },
+  notFixed: { backgroundColor: ui.card, borderWidth: 1.5, borderColor: ui.trackerIdle },
+  pressed: { transform: [{ scale: 0.97 }] },
+  markLabel: { fontSize: 15, fontWeight: '600' },
+  folded: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 14, paddingVertical: 8 },
+  markDot: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  foldTitle: { fontSize: 16, fontWeight: '600', color: ui.ink },
+  markText: { fontSize: 13, fontWeight: '600' },
+  full: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14, marginTop: 4, borderRadius: 20, backgroundColor: ui.card },
+  fullTitle: { fontSize: 15, fontWeight: '600', color: ui.ink },
   bar: { paddingHorizontal: 16, paddingTop: 10, backgroundColor: ui.card, borderTopWidth: 1, borderTopColor: ui.chip, gap: 8 },
   barRow: { flexDirection: 'row', gap: 10 },
 });

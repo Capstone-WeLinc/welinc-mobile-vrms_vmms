@@ -50,7 +50,12 @@ export type TicketIssue = {
   followedKnownFix: boolean | null;
   resolvedAt: string | null;
   knowledgeHint?: KnowledgeHint | null;
+  /** The chief's check of this issue (child 0002, AC-42): absent until the server sends it. */
+  review?: IssueReview | null;
 };
+
+export type IssueMark = 'GOOD' | 'NOT_FIXED';
+export type IssueReview = { mark: IssueMark; note: string | null; by: { id: string; name: string } | null; at: string };
 
 /** The ticket's abilities for the caller (`can`); the phone decides buttons from these, never a role. */
 export type TicketAbilities = {
