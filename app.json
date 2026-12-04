@@ -3,7 +3,7 @@
     "name": "welinc-mobile-vrms_vmms",
     "slug": "welinc-mobile-vrms_vmms",
     "owner": "welinc",
-    "version": "1.2.1",
+    "version": "1.2.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
