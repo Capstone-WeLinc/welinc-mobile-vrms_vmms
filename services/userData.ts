@@ -1,0 +1,45 @@
+import * as SecureStore from "expo-secure-store";
+import { Directory, Paths } from "expo-file-system";
+
+import { clearDatabase } from "../database/database";
+import { clearVrmsData } from "../vrms/repositories/ticketCache";
+import { clearVrmsPreferences } from "../vrms/screens";
+import { clearAllRecentSearches } from "./searchHistory";
+
+// Row 76: one person's data never shows to the next one on the same phone. What the app keeps:
+// - SecureStore: tokens, the signed in user, audiences and roles (clearStoredSession on sign
+//   out), plus the device's push token and the PDF folder choice, which belong to the phone.
+// - vmms_mobile.db: Maintenance work orders with their saved progress, vehicles, checklists,
+//   sync times and recent searches; VRMS tickets, transfer requests, known fixes, its inbox and
+//   list copies, and the offline queue (sync_outbox, kept per owner: its sign out warns first).
+// - Files: the queue's photos (go with their rows), opened Maintenance attachments (the cache
+//   folder below), and PDFs the person saved on purpose (kept).
+// Memory: the screens and hooks start over with the new person (App.tsx).
+
+/** Where an opened Maintenance attachment is written, so sign out can delete them all. */
+export function attachmentCacheDirectory(): Directory {
+  return new Directory(Paths.cache, "vmms-attachments");
+}
+
+const LAST_USER_KEY = "mobile_last_user_id";
+
+/** Everything kept for the person signed in, except their unsent changes. */
+export async function clearUserData(): Promise<void> {
+  await clearDatabase();
+  await clearVrmsData();
+  await clearAllRecentSearches();
+  clearVrmsPreferences();
+  try {
+    const attachments = attachmentCacheDirectory();
+    if (attachments.exists) attachments.delete();
+  } catch {
+    // A cache folder the system already cleared
+  }
+}
+
+/** On every sign in and session restore: a different person than last time starts clean. */
+export async function prepareForUser(userId: string): Promise<void> {
+  const last = await SecureStore.getItemAsync(LAST_USER_KEY);
+  if (last && last !== userId) await clearUserData();
+  if (last !== userId) await SecureStore.setItemAsync(LAST_USER_KEY, userId);
+}

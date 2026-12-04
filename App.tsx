@@ -18,7 +18,7 @@ import { toast } from "sonner-native";
 import { NavigationContainer, StackActions, createNavigationContainerRef } from "@react-navigation/native";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 
-import { clearDatabase, initializeDatabase } from "./database/database";
+import { initializeDatabase } from "./database/database";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { DashboardWithRepairs } from "./screens/DashboardWithRepairs";
 import type { DashboardWorkOrderFilter } from "./screens/workOrderDashboardFilter";
@@ -30,6 +30,7 @@ import { ChangePasswordScreen, PersonalDetailsScreen } from "./screens/ProfileFo
 import { FuelApprovalsScreen } from "./screens/FuelApprovalsScreen";
 import { NotificationsScreen } from "./screens/NotificationsScreen";
 import { useFuelApprovals } from "./services/useFuelApprovals";
+import { clearUserData, prepareForUser } from "./services/userData";
 import { useNotifications } from "./services/useNotifications";
 import { useWorkOrderPlates } from "./services/useWorkOrderPlates";
 import { WorkOrderScreen } from "./screens/WorkOrderScreen";
@@ -55,14 +56,12 @@ import {
   subscribeAudiences,
   type AudienceState,
 } from "./services/mobileAudiences";
-import { clearVrmsData } from "./vrms/repositories/ticketCache";
 import { clearOutbox, waitingCount } from "./vrms/repositories/outbox";
 import { useOutboxSync } from "./vrms/sync/useOutboxSync";
 import {
   FULL_SCREEN_ROUTES,
   VrmsSessionProvider,
   WorkingOnBar,
-  clearVrmsPreferences,
   useVrmsInboxGrouped,
   useVrmsPreferences,
   useWorkingOn,
@@ -204,6 +203,8 @@ export default function App() {
       .then(async ([, restoredUser]) => {
         if (!mounted) return;
 
+        if (restoredUser) await prepareForUser(restoredUser.id).catch(() => undefined);
+        if (!mounted) return;
         setUser(restoredUser);
         setStartupStatus("ready");
       })
@@ -234,9 +235,7 @@ export default function App() {
       await authService.recordLogout();
       await authService.clearSession();
       // Prevent one account from seeing another account's cached data.
-      await clearDatabase();
-      await clearVrmsData();
-      clearVrmsPreferences();
+      await clearUserData();
       if (!forced) await clearOutbox().catch(() => undefined);
     } finally {
       setUser(null);
@@ -465,7 +464,7 @@ export default function App() {
       return (
         <LoginScreen
           authService={authService}
-          onAuthenticated={setUser}
+          onAuthenticated={(signedIn) => void prepareForUser(signedIn.id).catch(() => undefined).then(() => setUser(signedIn))}
           onForgotPassword={() => setShowForgotPassword(true)}
         />
       );

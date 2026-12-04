@@ -52,6 +52,7 @@ import * as Print from "expo-print";
 import * as FileSystemLegacy from "expo-file-system/legacy";
 import * as SecureStore from "expo-secure-store";
 import { File, Paths } from "expo-file-system";
+import { attachmentCacheDirectory } from "../services/userData";
 
 import type {
   CreatedMaintenanceScheduleExtension,
@@ -759,7 +760,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     try {
       const auth = new AuthService(API_BASE_URL);
       const extension = attachment.name.match(/\.[a-z0-9]+$/i)?.[0] ?? "";
-      const localFile = new File(Paths.cache, `${attachment.id}${extension}`);
+      const localFile = new File(attachmentCacheDirectory(), `${attachment.id}${extension}`);
       const fileBytes = await auth.downloadMaintenanceAttachment(orderId, attachment.id);
       localFile.create({ intermediates: true, overwrite: true });
       localFile.write(fileBytes);
