@@ -1,5 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 import { Directory, Paths } from "expo-file-system";
+import * as Notifications from "expo-notifications";
 
 import { clearDatabase } from "../database/database";
 import { clearVrmsData } from "../vrms/repositories/ticketCache";
@@ -14,6 +15,7 @@ import { clearAllRecentSearches } from "./searchHistory";
 //   list copies, and the offline queue (sync_outbox, kept per owner: its sign out warns first).
 // - Files: the queue's photos (go with their rows), opened Maintenance attachments (the cache
 //   folder below), and PDFs the person saved on purpose (kept).
+// - The notification shade: their pushes still showing, and the last tap the app has not followed.
 // Memory: the screens and hooks start over with the new person (App.tsx).
 
 /** Where an opened Maintenance attachment is written, so sign out can delete them all. */
@@ -29,12 +31,23 @@ export async function clearUserData(): Promise<void> {
   await clearVrmsData();
   await clearAllRecentSearches();
   clearVrmsPreferences();
+  await clearShownNotifications();
   try {
     const attachments = attachmentCacheDirectory();
     if (attachments.exists) attachments.delete();
   } catch {
     // A cache folder the system already cleared
   }
+}
+
+/** S4: a signed out phone, or the next person, never shows or opens the last person's pushes. */
+async function clearShownNotifications(): Promise<void> {
+  // Each on its own: one the phone refuses (no badge support) never keeps the others from running
+  await Promise.all([
+    Promise.resolve().then(() => Notifications.clearLastNotificationResponse()),
+    Notifications.dismissAllNotificationsAsync(),
+    Notifications.setBadgeCountAsync(0),
+  ].map((step) => step.catch(() => undefined)));
 }
 
 /** On every sign in and session restore: a different person than last time starts clean. */

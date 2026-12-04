@@ -12,6 +12,7 @@ import {
   MOBILE_CLIENT_ID,
   profileAudience,
   refreshAccessTokenFor,
+  refreshFailureOf,
 } from "./mobileAuthRefresh";
 import { readAudienceState, rememberGrant } from "./mobileAudiences";
 import { Platform } from "react-native";
@@ -261,11 +262,10 @@ export class AuthService {
         }
       }
     } catch (error) {
-      if (isAxiosError(error) && error.response) {
-        if (error.response.status === 401 || error.response.status === 403) {
-          await this.clearSession();
-          return null;
-        }
+      // Build 5 (B1): the same rule as every refresh; a passing failure opens the saved session
+      if (refreshFailureOf(error) === "signOut") {
+        await this.clearSession();
+        return null;
       }
       console.info("[Auth] Backend unavailable; restoring the offline session");
       return storedUser;

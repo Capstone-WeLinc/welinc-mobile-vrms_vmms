@@ -3,6 +3,7 @@ import * as SQLite from "expo-sqlite";
 import { ChecklistRepository } from "../repositories/ChecklistRepository";
 import { MaintenanceRepository } from "../repositories/MaintenanceRepository";
 import { VehicleRepository } from "../repositories/VehicleRepository";
+import { BUSY_TIMEOUT_SQL, withWriteTransaction } from "./writeTransaction";
 import {
   ChecklistItem,
   ChecklistTemplate,
@@ -47,6 +48,8 @@ export async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (!databasePromise) {
     databasePromise = openDatabase().then(async (database) => {
       await database.execAsync("PRAGMA journal_mode = WAL");
+      // S10: a write here waits for another connection's lock instead of failing at once
+      await database.execAsync(BUSY_TIMEOUT_SQL);
       await database.execAsync("PRAGMA foreign_keys = ON");
       await createTables(database);
       return database;
@@ -726,10 +729,11 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
 }
 
 export async function clearDatabase(): Promise<void> {
-  const db = await getDatabase();
+  // Opens the database (and its tables) first; the clear runs on its own connection
+  await getDatabase();
 
   try {
-    await db.withExclusiveTransactionAsync(async (transaction) => {
+    await withWriteTransaction(async (transaction) => {
       await transaction.runAsync("DELETE FROM checklist_items");
       await transaction.runAsync("DELETE FROM checklist_templates");
       await transaction.runAsync("DELETE FROM maintenance_schedules");

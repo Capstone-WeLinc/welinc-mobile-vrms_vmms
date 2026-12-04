@@ -1,8 +1,10 @@
 import { Toaster } from "sonner-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-// Build 3 tap: toasts as a navy snackbar, one line of text with the action (Undo, Retry) as gold
-// text at the right, sitting just above the tab bar and the phone's navigation bar.
+import { ui } from "../vrms/ui/tokens";
+
+// Toast look T2 "Light card": every toast comes from notify() (components/notify.tsx), which
+// draws the card itself. The styles below only dress a plain toast() call the same way.
 const TAB_BAR_HEIGHT = 72;
 
 export function ShellToaster() {
@@ -12,14 +14,23 @@ export function ShellToaster() {
       position="bottom-center"
       offset={TAB_BAR_HEIGHT + insets.bottom + 8}
       visibleToasts={1}
+      swipeToDismissDirection="left"
       toastOptions={{
-        style: { backgroundColor: "#0f1445", borderColor: "#0f1445", borderRadius: 12, paddingVertical: 12, paddingHorizontal: 16, minHeight: 48 },
+        style: {
+          backgroundColor: ui.card,
+          borderColor: "rgba(15,20,69,0.06)",
+          borderRadius: 18,
+          paddingVertical: 12,
+          paddingHorizontal: 14,
+          minHeight: 60,
+          boxShadow: "0 12px 32px rgba(15,20,69,0.16)",
+        },
         toastContentStyle: { flexDirection: "row", alignItems: "center", gap: 12 },
-        titleStyle: { color: "#ffffff", fontSize: 15, fontWeight: "500" },
-        descriptionStyle: { color: "#cbd5e1", fontSize: 13 },
+        titleStyle: { color: ui.ink, fontSize: 15, fontWeight: "600" },
+        descriptionStyle: { color: ui.body, fontSize: 13 },
         buttonsStyle: { marginTop: 0, marginLeft: "auto" },
-        actionButtonStyle: { backgroundColor: "transparent", paddingHorizontal: 8, paddingVertical: 6, minHeight: 36 },
-        actionButtonTextStyle: { color: "#e8b800", fontWeight: "700", fontSize: 15 },
+        actionButtonStyle: { backgroundColor: "transparent", paddingHorizontal: 10, minHeight: 44, justifyContent: "center" },
+        actionButtonTextStyle: { color: ui.navy, fontWeight: "700", fontSize: 15 },
       }}
     />
   );
