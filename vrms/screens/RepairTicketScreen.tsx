@@ -387,7 +387,7 @@ const MENU: Record<MenuItem, { label: string; hint: string; Icon: LucideIcon }> 
   transfer: { label: 'Ask for a transfer', hint: 'Hand this truck to another mechanic', Icon: ArrowLeftRight },
   editSteps: { label: 'Edit steps', hint: 'Add, reword or reorder the checklist', Icon: ListChecks },
   suggest: { label: 'Suggest a known fix', hint: 'Save what worked for the next mechanic', Icon: Lightbulb },
-  reassign: { label: 'Reassign', hint: 'Give this job to another mechanic', Icon: UserRoundCog },
+  reassign: { label: 'Who’s on this job', hint: 'Add a helper or swap someone', Icon: UserRoundCog },
   moveDue: { label: 'Move due date', hint: 'Set a new date, with a reason', Icon: CalendarClock },
   history: { label: 'Full history', hint: 'Past repairs on this truck and this job’s timeline', Icon: History },
 };

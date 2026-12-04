@@ -1,4 +1,4 @@
-import { chiefActions, dayText, dueAtOf, dueBody, dueDateError, isoWithOffset, lateBarActions, nowOnIt, quickDuePicks, reassignBody, reassignChoices, stepDay, stepTime, timeText } from '../logic/chiefActions';
+import { chiefActions, dayText, dueAtOf, dueBody, dueDateError, isoWithOffset, lateBarActions, quickDuePicks, stepDay, stepTime, teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText, timeText } from '../logic/chiefActions';
 import type { RosterRow } from '../logic/decisions';
 import { menuItems } from '../logic/ticketRules';
 import type { TicketDetail, VrmsPermissions } from '../types';
@@ -34,16 +34,34 @@ describe('chiefActions', () => {
   });
 });
 
-describe('reassign', () => {
+describe("who's on this job", () => {
   const row = (mechanicId: string, extra: Partial<RosterRow> = {}): RosterRow => ({ mechanicId, name: mechanicId, isActive: true, assignable: true, total: 1, occupied: false, ...extra });
 
-  it('lists active, assignable people, free first, then the lightest load', () => {
-    const rows = [row('busy', { occupied: true, total: 0 }), row('heavy', { total: 3 }), row('gone', { isActive: false }), row('no', { assignable: false }), row('light', { total: 0 })];
-    expect(reassignChoices(rows).map((one) => one.mechanicId)).toEqual(['light', 'heavy', 'busy']);
+  it('lists those on it first (even unassignable now), then free people, then the lightest load', () => {
+    const rows = [row('busy', { occupied: true, total: 0 }), row('heavy', { total: 3 }), row('gone', { isActive: false }), row('no', { assignable: false }), row('kept', { assignable: false }), row('light', { total: 0 })];
+    expect(teamChoices(rows, new Set(['kept'])).map((one) => one.mechanicId)).toEqual(['kept', 'light', 'heavy', 'busy']);
   });
 
-  it('sends the one person picked as the whole list', () => {
-    expect(reassignBody('m1', 'u')).toEqual({ mechanics: [{ id: 'm1' }], lastUpdatedAt: 'u' });
+  it('sends the whole list, those kept first in their order', () => {
+    expect(teamBody(['p', 'q'], new Set(['a', 'q']), 'u')).toEqual({ mechanics: [{ id: 'q' }, { id: 'a' }], lastUpdatedAt: 'u' });
+  });
+
+  it('names the change on Save', () => {
+    const current = [{ id: 'p', name: 'Pedro Santos' }];
+    const names = new Map([['a', 'Ana Cruz'], ['b', 'Ben Lim'], ['c', 'Carl Uy']]);
+    const label = (ids: string[]) => teamSaveLabel(teamChange(current, new Set(ids), names));
+    expect(label(['p'])).toBeNull();
+    expect(label(['p', 'a'])).toBe('Add Ana');
+    expect(label(['p', 'a', 'b'])).toBe('Add Ana and Ben');
+    expect(label(['p', 'a', 'b', 'c'])).toBe('Add 3 people');
+    expect(label(['a'])).toBe('Replace Pedro with Ana');
+    expect(label(['a', 'b'])).toBe('Add 2, remove 1');
+    expect(teamSaveLabel(teamChange([...current, { id: 'q', name: 'Quin Reyes' }], new Set(['q']), names))).toBe('Remove Pedro');
+  });
+
+  it('says it after the save', () => {
+    expect(teamSavedText('KAB 123', { added: ['Ana Cruz'], removed: ['Pedro'] })).toBe('Ana is on KAB 123 now');
+    expect(teamSavedText('KAB 123', { added: [], removed: ['Pedro'] })).toBe('KAB 123’s team changed');
   });
 });
 
@@ -74,12 +92,5 @@ describe('move due date', () => {
     expect(dueDateError(new Date(2026, 11, 4, 14, 0), NOW)).toBe('Pick a time after now');
     expect(dueDateError(new Date(2027, 3, 1), NOW)).toMatch(/90 days/);
     expect(dueDateError(dueAtOf({ offset: 1, minutes: 600 }, NOW), NOW)).toBeNull();
-  });
-});
-
-describe('nowOnIt (the Reassign header)', () => {
-  it('names who has it now, short', () => {
-    expect(nowOnIt([{ name: 'Juan Dela Cruz' }, { name: 'Ana' }])).toBe('Now: Juan C., Ana');
-    expect(nowOnIt([])).toBeNull();
   });
 });

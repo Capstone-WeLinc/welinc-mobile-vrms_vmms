@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 
 import { failureParts, fetchRoster, reassignTicket } from '../../api/decisions';
-import { nowOnIt, reassignBody, reassignChoices, reassignedText } from '../../logic/chiefActions';
+import { teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText } from '../../logic/chiefActions';
 import { decisionFailure, type RosterRow } from '../../logic/decisions';
 import { saveDetail } from '../../repositories/ticketCache';
 import type { TicketDetail } from '../../types';
@@ -12,8 +12,9 @@ import { Sheet, type SheetHandle } from '../../ui/Sheet';
 import { type } from '../../ui/tokens';
 import { MechanicPicks } from '../TransferDecision';
 
-// VRMS spec 0035 child 0002: the chief's Reassign on a late ticket, the same picker as a transfer.
-// The one person picked replaces everyone on the ticket. Online only, never queued.
+// VRMS spec 0035 child 0002: the chief's "Who's on this job" (Reassign). The people on it now
+// start ticked; untick to take someone off, tick to add a helper. Save names the change and sends
+// the whole list (PUT /vrms/repairs/:id/assignments). Online only, never queued.
 
 export function ReassignSheet({
   sheetRef,
@@ -28,25 +29,33 @@ export function ReassignSheet({
   offline: boolean;
   onDone: () => void;
 }) {
+  const current = ticket.mechanics.map((one) => one.id);
   const [roster, setRoster] = useState<RosterRow[] | null>(null);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(current));
   const [busy, setBusy] = useState(false);
-  const choices = roster ? reassignChoices(roster) : [];
-  const onIt = new Set(ticket.mechanics.map((one) => one.id));
-  const pickedName = choices.find((row) => row.mechanicId === picked)?.name ?? null;
-  // Picking only the one already on it alone changes nothing
-  const same = picked !== null && onIt.size === 1 && onIt.has(picked);
-  const now = nowOnIt(ticket.mechanics);
+  const onIt = new Set(current);
+  const choices = roster ? teamChoices(roster, onIt) : [];
+  const names = new Map(choices.map((row) => [row.mechanicId, row.name]));
+  const change = teamChange(ticket.mechanics, picked, names);
+  const label = teamSaveLabel(change);
+
+  const toggle = (id: string) =>
+    setPicked((now) => {
+      const next = new Set(now);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const send = async () => {
-    if (!picked || !pickedName) return;
+    if (!label || picked.size === 0) return;
     if (offline) return showToast('Decisions need a connection');
     setBusy(true);
     try {
-      const detail = await reassignTicket(ticket.id, reassignBody(picked, ticket.updatedAt));
+      const detail = await reassignTicket(ticket.id, teamBody(current, picked, ticket.updatedAt));
       await saveDetail(userId, detail).catch(() => undefined);
       haptic.success();
-      showToast(reassignedText(ticket.vehiclePlate, pickedName));
+      showToast(teamSavedText(ticket.vehiclePlate, change));
       sheetRef.current?.close();
       onDone();
     } catch (error) {
@@ -67,20 +76,20 @@ export function ReassignSheet({
     <Sheet
       ref={sheetRef}
       snap="85%"
-      title={`Reassign ${ticket.vehiclePlate} to`}
+      title={`Who’s on ${ticket.vehiclePlate}`}
       onOpened={() => {
-        setPicked(null);
+        setPicked(new Set(ticket.mechanics.map((one) => one.id)));
         void fetchRoster()
           .then(setRoster)
           .catch(() => setRoster([]));
       }}
     >
-      {now ? <Text style={[type.body, { fontWeight: '600' }]}>{now}</Text> : null}
-      <Text style={type.cap}>The one you pick takes the whole job{now ? ' and the others come off it' : ''}. They get a note.</Text>
+      <Text style={type.cap}>Tick a helper to add them, untick someone to take them off. Everyone changed gets a note.</Text>
       {!roster ? <SkeletonRows count={3} /> : null}
       {roster && choices.length === 0 ? <Text style={type.body}>No one can take repairs right now.</Text> : null}
-      <MechanicPicks rows={choices} chosen={picked} onPick={(id) => setPicked(picked === id ? null : id)} badge={(row) => (onIt.has(row.mechanicId) ? 'On it now' : null)} />
-      <Button label={pickedName && !same ? `Reassign to ${pickedName}` : 'Reassign'} tone="navy" disabled={busy || offline || !picked || same} onPress={() => void send()} />
+      <MechanicPicks multi rows={choices} chosen={picked} onPick={toggle} badge={(row) => (onIt.has(row.mechanicId) ? 'On it now' : null)} />
+      {roster && picked.size === 0 ? <Text style={type.cap}>Keep at least one person on the job.</Text> : null}
+      <Button label={picked.size === 0 ? 'Pick someone' : (label ?? 'No changes')} tone="navy" disabled={busy || offline || !label || picked.size === 0} onPress={() => void send()} />
     </Sheet>
   );
 }

@@ -88,16 +88,35 @@ export function ApproveSheet({
   );
 }
 
-/** The radio list of mechanics with their load: the transfer approval and the chief's Reassign. */
-export function MechanicPicks({ rows, chosen, onPick, badge }: { rows: RosterRow[]; chosen: string | null; onPick: (mechanicId: string) => void; badge?: (row: RosterRow) => string | null }) {
+/**
+ * The list of mechanics with their load: one pick (radio) for a transfer approval, or several
+ * (checkboxes) for the chief's "Who's on this job".
+ */
+export function MechanicPicks({
+  rows,
+  chosen,
+  onPick,
+  badge,
+  multi = false,
+}: {
+  rows: RosterRow[];
+  chosen: string | null | ReadonlySet<string>;
+  onPick: (mechanicId: string) => void;
+  badge?: (row: RosterRow) => string | null;
+  multi?: boolean;
+}) {
   return (
     <>
       {rows.map((row) => {
-        const on = chosen === row.mechanicId;
+        const on = typeof chosen === 'string' || chosen === null ? chosen === row.mechanicId : chosen.has(row.mechanicId);
         const tag = badge?.(row) ?? null;
         return (
-          <Pressable key={row.mechanicId} onPress={() => onPick(row.mechanicId)} style={[styles.pick, on && styles.pickOn]} accessibilityRole="radio" accessibilityState={{ selected: on }}>
-            <View style={[styles.radio, on && { borderColor: ui.navy }]}>{on ? <View style={styles.radioDot} /> : null}</View>
+          <Pressable key={row.mechanicId} onPress={() => onPick(row.mechanicId)} style={[styles.pick, on && styles.pickOn]} accessibilityRole={multi ? 'checkbox' : 'radio'} accessibilityState={multi ? { checked: on } : { selected: on }}>
+            {multi ? (
+              <View style={[styles.box, on && styles.boxOn]}>{on ? <Check size={15} color="#ffffff" strokeWidth={3} /> : null}</View>
+            ) : (
+              <View style={[styles.radio, on && { borderColor: ui.navy }]}>{on ? <View style={styles.radioDot} /> : null}</View>
+            )}
             <View style={{ flex: 1, minWidth: 0 }}>
               <View style={styles.pickName}>
                 <Text style={[type.body, { fontWeight: '600', flexShrink: 1 }]} numberOfLines={1}>
@@ -235,6 +254,8 @@ const styles = StyleSheet.create({
   reason: { paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14, backgroundColor: ui.softPress, gap: 2 },
   reasonName: { fontSize: 13, fontWeight: '600', color: ui.body },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: '#c3c9d6', alignItems: 'center', justifyContent: 'center' },
+  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: '#c3c9d6', alignItems: 'center', justifyContent: 'center' },
+  boxOn: { backgroundColor: ui.navy, borderColor: ui.navy },
   radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: ui.navy },
   pickName: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   pick: { minHeight: TOUCH + 12, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, borderWidth: 1.5, borderColor: ui.tabLine },

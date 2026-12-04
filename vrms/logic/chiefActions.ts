@@ -1,5 +1,6 @@
 import type { TicketDetail, VrmsPermissions } from '../types';
 import type { RosterRow } from './decisions';
+import { firstName } from './format';
 import { lateText } from './myTickets';
 import { hasKey } from './permissions';
 
@@ -32,32 +33,56 @@ export function lateBarActions(ticket: Pick<TicketDetail, 'status' | 'can' | 'du
   return actions.reassign || actions.moveDue ? actions : null;
 }
 
-/** Who can take the ticket: active, assignable people, free first, then the lightest load. */
-export function reassignChoices(roster: RosterRow[]): RosterRow[] {
+/**
+ * Who can be on the ticket: active people who take repairs, plus anyone on it now who lost that
+ * (the server lets them stay, never be added). Those on it first, then free, then the lightest load.
+ */
+export function teamChoices(roster: RosterRow[], onIt: ReadonlySet<string>): RosterRow[] {
   return roster
-    .filter((row) => row.isActive && row.assignable)
-    .sort((a, b) => (a.occupied !== b.occupied ? (a.occupied ? 1 : -1) : a.total - b.total || a.name.localeCompare(b.name)));
+    .filter((row) => row.isActive && (row.assignable || onIt.has(row.mechanicId)))
+    .sort((a, b) => {
+      const on = Number(onIt.has(b.mechanicId)) - Number(onIt.has(a.mechanicId));
+      if (on !== 0) return on;
+      if (a.occupied !== b.occupied) return a.occupied ? 1 : -1;
+      return a.total - b.total || a.name.localeCompare(b.name);
+    });
 }
 
-/** Reassign replaces everyone on the ticket with the one person picked. */
-export function reassignBody(mechanicId: string, updatedAt: string) {
-  return { mechanics: [{ id: mechanicId }], lastUpdatedAt: updatedAt };
+/** The ticket's whole mechanic list: those kept in their order, then those added. */
+export function teamBody(current: string[], picked: ReadonlySet<string>, updatedAt: string) {
+  const kept = current.filter((id) => picked.has(id));
+  const added = [...picked].filter((id) => !current.includes(id));
+  return { mechanics: [...kept, ...added].map((id) => ({ id })), lastUpdatedAt: updatedAt };
 }
 
-/** "Now: Juan D., Ana C." for the picker's header; null when no one has it. */
-export function nowOnIt(mechanics: { name: string }[]): string | null {
-  if (mechanics.length === 0) return null;
-  const short = (name: string) => {
-    const [first, ...rest] = name.trim().split(/\s+/);
-    const last = rest.at(-1);
-    return last ? `${first} ${last[0]}.` : (first ?? name);
+export type TeamChange = { added: string[]; removed: string[] };
+
+export function teamChange(current: { id: string; name: string }[], picked: ReadonlySet<string>, names: ReadonlyMap<string, string>): TeamChange {
+  return {
+    added: [...picked].filter((id) => !current.some((one) => one.id === id)).map((id) => names.get(id) ?? 'someone'),
+    removed: current.filter((one) => !picked.has(one.id)).map((one) => one.name),
   };
-  return `Now: ${mechanics.map((one) => short(one.name)).join(', ')}`;
 }
 
-/** The toast after a reassign. */
-export function reassignedText(plate: string, name: string): string {
-  return `${plate} handed to ${name}`;
+function list(names: string[]): string {
+  const short = names.map((name) => firstName(name));
+  return short.length <= 2 ? short.join(' and ') : `${short.length} people`;
+}
+
+/** Save's label: "Add Ana", "Remove Pedro", "Replace Pedro with Ana", "Add 2, remove 1"; null when nothing changed. */
+export function teamSaveLabel(change: TeamChange): string | null {
+  const { added, removed } = change;
+  if (added.length === 0 && removed.length === 0) return null;
+  if (removed.length === 0) return `Add ${list(added)}`;
+  if (added.length === 0) return `Remove ${list(removed)}`;
+  if (added.length === 1 && removed.length === 1) return `Replace ${firstName(removed[0]!)} with ${firstName(added[0]!)}`;
+  return `Add ${added.length}, remove ${removed.length}`;
+}
+
+/** The toast after a save: "Ana is on KAB 123 now", "KAB 123's team changed". */
+export function teamSavedText(plate: string, change: TeamChange): string {
+  if (change.added.length === 1 && change.removed.length <= 1) return `${firstName(change.added[0]!)} is on ${plate} now`;
+  return `${plate}’s team changed`;
 }
 
 // ---- Move due date
