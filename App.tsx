@@ -1,19 +1,15 @@
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Animated,
   AppState,
   ActivityIndicator,
   Dimensions,
   Easing,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
-  TouchableOpacity,
   View,
 } from "react-native";
-import Svg, { Circle, Path } from "react-native-svg";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
@@ -22,17 +18,13 @@ import { toast } from "sonner-native";
 import { NavigationContainer, StackActions, createNavigationContainerRef } from "@react-navigation/native";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 
-import {
-  clearDatabase,
-  getMaintenanceSchedules,
-  getVehicles,
-  initializeDatabase,
-} from "./database/database";
+import { clearDatabase, initializeDatabase } from "./database/database";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { DashboardWithRepairs } from "./screens/DashboardWithRepairs";
 import type { DashboardWorkOrderFilter } from "./screens/workOrderDashboardFilter";
 import { LoginScreen } from "./screens/LoginScreen";
 import { ForgotPasswordScreen } from "./screens/ForgotPasswordScreen";
+import { SearchScreen } from "./screens/SearchScreen";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { ChangePasswordScreen, PersonalDetailsScreen } from "./screens/ProfileForms";
 import { FuelApprovalsScreen } from "./screens/FuelApprovalsScreen";
@@ -48,15 +40,6 @@ import {
   type AuthenticatedUser,
 } from "./services/AuthService";
 import type { MaintenanceNotification } from "./services/NotificationService";
-import {
-  buildNotificationSearchItems,
-  buildWorkOrderSearchItems,
-  filterGlobalSearchItems,
-  getGlobalSearchDestination,
-  type GlobalSearchItem,
-  type WorkOrderSearchItem,
-} from "./services/globalSearch";
-import { useSearchHistory } from "./services/useSearchHistory";
 import { SyncService } from "./services/SyncService";
 import { SignOutSheet } from "./components/SignOutSheet";
 import type { SheetHandle } from "./vrms/ui/Sheet";
@@ -185,19 +168,12 @@ export default function App() {
   // Child 0002, tasks 8 and 9: the VRMS inbox grouped by ticket, and Repairs notification settings
   const vrmsGrouped = useVrmsInboxGrouped(user?.id, holdsVrms);
   const vrmsPreferences = useVrmsPreferences(Boolean(user) && holdsVrms);
-  const globalSearchHistory = useSearchHistory(user?.id, "global");
   const signOutSheet = useRef<SheetHandle>(null);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [isPageRefreshing, setIsPageRefreshing] = useState(false);
   const [profileRefreshing, setProfileRefreshing] = useState(false);
   const [profilePullRefreshing, setProfilePullRefreshing] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchWorkOrderItems, setSearchWorkOrderItems] = useState<
-    WorkOrderSearchItem[]
-  >([]);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
   // AC-2: switching tabs keeps each tab's screen; a tab reloads only when tapped again or when
   // something opens a specific item in it (a work order from a notification, search or filter)
   const [reloadKeys, setReloadKeys] = useState(NO_RELOADS);
@@ -222,39 +198,6 @@ export default function App() {
   });
   const [dashboardWorkOrderFilter, setDashboardWorkOrderFilter] =
     useState<DashboardWorkOrderFilter | null>(null);
-  useEffect(() => {
-    if (!isSearchOpen || !user) return;
-    let active = true;
-    void Promise.all([getMaintenanceSchedules(), getVehicles()])
-      .then(([schedules, vehicles]) => {
-        if (!active) return;
-        const role =
-          user.roles.find((item) => item.system === "VMMS")?.role ===
-          "CHIEF_MECHANIC"
-            ? "chiefMechanic"
-            : "mechanic";
-        setSearchWorkOrderItems(
-          buildWorkOrderSearchItems(schedules, vehicles, user.id, role),
-        );
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        setSearchWorkOrderItems([]);
-        setSearchError(
-          error instanceof Error && error.message.trim()
-            ? error.message
-            : "Unable to load cached work orders for search.",
-        );
-      })
-      .finally(() => {
-        if (active) setSearchLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [isSearchOpen, user]);
-
   useEffect(() => {
     let mounted = true;
     Promise.all([initializeDatabase(), authService.restoreSession()])
@@ -301,10 +244,6 @@ export default function App() {
       setReloadKeys(NO_RELOADS);
       pendingTicket.current = null;
       setIsSearchOpen(false);
-      setSearchQuery("");
-      setSearchWorkOrderItems([]);
-      setSearchError(null);
-      setSearchLoading(false);
     }
   };
 
@@ -433,20 +372,7 @@ export default function App() {
     if (navigationRef.isReady()) navigationRef.navigate("profile", { screen });
   };
 
-  const openGlobalSearch = () => {
-    setSearchQuery("");
-    setSearchWorkOrderItems([]);
-    setSearchError(null);
-    setSearchLoading(true);
-    setIsSearchOpen(true);
-  };
-
-  const closeGlobalSearch = () => {
-    setIsSearchOpen(false);
-    setSearchQuery("");
-    setSearchLoading(false);
-    setSearchError(null);
-  };
+  const closeSearch = useCallback(() => setIsSearchOpen(false), []);
 
   // AC-32: a VRMS row marks its ticket's items read and pushes the ticket onto the Inbox stack
   const openVrmsGroup = (group: VrmsInboxGroup) => {
@@ -500,32 +426,6 @@ export default function App() {
     // Back to the list itself, above any work order left open in Maintenance
     if (navigationRef.isReady()) navigationRef.navigate("work-orders", { screen: "WorkOrdersHome" });
     reloadTab("work-orders");
-  };
-
-  const globalSearchItems: GlobalSearchItem[] = [
-    ...searchWorkOrderItems,
-    ...buildNotificationSearchItems(inbox.notifications),
-  ];
-  const filteredSearchResults = filterGlobalSearchItems(
-    globalSearchItems,
-    searchQuery,
-  );
-  const handleGlobalSearchResult = async (item: GlobalSearchItem) => {
-    const historySaved = await globalSearchHistory.recordSearch(searchQuery);
-    if (!historySaved) {
-      toast("Search history unavailable", {
-        description: "The result will open, but this search could not be saved.",
-      });
-    }
-    const destination = getGlobalSearchDestination(item);
-    if (item.kind === "notification") void inbox.markRead(item.notification);
-    closeGlobalSearch();
-
-    if (destination.screen === "work-orders") {
-      openWorkOrder(destination.workOrderId);
-    } else {
-      navigateTo("notifications");
-    }
   };
 
   const renderContent = () => {
@@ -586,148 +486,19 @@ export default function App() {
     const shellOverlays = (
       <>
         {isSearchOpen ? (
-          <SafeAreaView edges={["top", "bottom"]} style={styles.searchOverlay}>
-            <View style={styles.searchSheet}>
-              <View style={styles.searchHeaderRow}>
-                <Text style={styles.searchTitle}>Global Search</Text>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel="Close global search"
-                  onPress={closeGlobalSearch}
-                >
-                  <Text style={styles.searchClose}>Close</Text>
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.searchInputWrap}>
-                <Svg width={16} height={16} viewBox="0 0 24 24" fill="none" style={styles.searchInputIcon}>
-                  <Circle cx="11" cy="11" r="5.5" stroke="#D4A93F" strokeWidth={2} />
-                  <Path d="M16 16L21 21" stroke="#D4A93F" strokeWidth={2} strokeLinecap="round" />
-                </Svg>
-                <TextInput
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  onSubmitEditing={() => void globalSearchHistory.recordSearch(searchQuery)}
-                  placeholder="Search work orders, vehicles, notifications..."
-                  placeholderTextColor="#94a3b8"
-                  style={styles.searchInput}
-                  autoFocus
-                  returnKeyType="search"
-                />
-                {searchQuery ? (
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel="Clear search text"
-                    onPress={() => setSearchQuery("")}
-                    style={styles.searchClearButton}
-                  >
-                    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-                      <Path
-                        d="m6 6 12 12M18 6 6 18"
-                        stroke="#64748b"
-                        strokeWidth={2}
-                        strokeLinecap="round"
-                      />
-                    </Svg>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-
-              {globalSearchHistory.error ? (
-                <Text accessibilityRole="alert" style={styles.searchError}>
-                  {globalSearchHistory.error}
-                </Text>
-              ) : null}
-
-              <ScrollView style={styles.searchResults} showsVerticalScrollIndicator={false}>
-                {!searchQuery.trim() ? (
-                  <View style={styles.searchHistorySection}>
-                    <View style={styles.searchHistoryHeader}>
-                      <Text style={styles.searchHistoryHeading}>Recent searches</Text>
-                      {globalSearchHistory.items.length > 0 ? (
-                        <TouchableOpacity
-                          accessibilityRole="button"
-                          accessibilityLabel="Clear global search history"
-                          onPress={() => void globalSearchHistory.clearHistory()}
-                          style={styles.searchHistoryClear}
-                        >
-                          <Text style={styles.searchHistoryClearText}>Clear</Text>
-                        </TouchableOpacity>
-                      ) : null}
-                    </View>
-                    {globalSearchHistory.loading ? (
-                      <ActivityIndicator color="#1a1f6e" style={styles.searchLoading} />
-                    ) : globalSearchHistory.error ? null : globalSearchHistory.items.length > 0 ? (
-                      globalSearchHistory.items.map((query, index) => (
-                        <TouchableOpacity
-                          key={`${query}-${index}`}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Search again for ${query}`}
-                          onPress={() => setSearchQuery(query)}
-                          style={styles.searchHistoryItem}
-                        >
-                          <Text numberOfLines={1} style={styles.searchHistoryText}>
-                            {query}
-                          </Text>
-                        </TouchableOpacity>
-                      ))
-                    ) : (
-                      <Text style={styles.searchStatus}>No recent searches yet.</Text>
-                    )}
-                  </View>
-                ) : null}
-                {searchLoading || inbox.loading ? (
-                  <ActivityIndicator
-                    accessibilityLabel="Loading search results"
-                    accessibilityRole="progressbar"
-                    color="#1a1f6e"
-                    style={styles.searchLoading}
-                  />
-                ) : null}
-                {searchError ? (
-                  <Text accessibilityRole="alert" style={styles.searchError}>
-                    {searchError}
-                  </Text>
-                ) : null}
-                {inbox.error ? (
-                  <Text accessibilityRole="alert" style={styles.searchError}>
-                    {inbox.error}
-                  </Text>
-                ) : null}
-                {!searchQuery.trim() && !searchLoading ? (
-                  <Text style={styles.searchStatus}>
-                    Search your work orders and notifications.
-                  </Text>
-                ) : null}
-                {searchQuery.trim() ? (
-                  filteredSearchResults.length > 0 ? (
-                    filteredSearchResults.map((item) => (
-                      <TouchableOpacity
-                        key={item.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${item.title}. ${
-                          item.kind === "work-order" ? "Work order" : "Notification"
-                        }. ${item.detail}`}
-                        onPress={() => void handleGlobalSearchResult(item)}
-                        style={styles.searchResultItem}
-                      >
-                        <Text style={styles.searchResultTitle}>{item.title}</Text>
-                        <Text style={styles.searchResultCategory}>
-                          {item.kind === "work-order" ? "Work Orders" : "Notifications"}
-                        </Text>
-                        <Text style={styles.searchResultDetail}>{item.detail}</Text>
-                      </TouchableOpacity>
-                    ))
-                  ) : !searchLoading &&
-                    !inbox.loading &&
-                    !searchError &&
-                    !inbox.error ? (
-                    <Text style={styles.searchEmpty}>No results found.</Text>
-                  ) : null
-                ) : null}
-              </ScrollView>
-            </View>
-          </SafeAreaView>
+          <SearchScreen
+            user={user}
+            accessRole={accessRole}
+            notifications={inbox.notifications}
+            notificationsError={inbox.error}
+            onOpenWorkOrder={(id) => openWorkOrder(id)}
+            onOpenNotification={(notification) => {
+              void inbox.markRead(notification);
+              if (notification.scheduleId) openWorkOrder(notification.scheduleId);
+              else navigateTo("notifications");
+            }}
+            onClose={closeSearch}
+          />
         ) : null}
 
         <SignOutSheet
@@ -748,7 +519,7 @@ export default function App() {
         {/* AC-1 and AC-3: a big title per tab; VMMS's search sits in its two tabs' title rows */}
         <TabTitle
           title={TAB_LABELS[key]}
-          onSearch={holdsVmms && (key === "dashboard" || key === "work-orders") ? openGlobalSearch : undefined}
+          onSearch={holdsVmms && (key === "dashboard" || key === "work-orders") ? () => setIsSearchOpen(true) : undefined}
           offline={netOffline}
           searchLabel="Search work orders and notifications"
         />
@@ -953,150 +724,6 @@ const styles = StyleSheet.create({
   errorDetails: { marginTop: 8, color: "#9b1c1c", textAlign: "center" },
   shell: { flex: 1, backgroundColor: "#f2f4f8" },
   tabScreen: { flex: 1, backgroundColor: "#f2f4f8" },
-  searchOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(15, 23, 42, 0.2)",
-    justifyContent: "flex-start",
-    alignItems: "center",
-    paddingTop: 12,
-    zIndex: 20,
-  },
-  searchSheet: {
-    width: "92%",
-    maxWidth: 420,
-    backgroundColor: "#ffffff",
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    shadowColor: "#0f172a",
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 5,
-  },
-  searchHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 12,
-  },
-  searchTitle: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: "#1a1f6e",
-  },
-  searchClose: {
-    color: "#1a1f6e",
-    fontWeight: "700",
-  },
-  searchInputWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#dbeafe",
-    borderRadius: 12,
-    backgroundColor: "#f8fafc",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 12,
-  },
-  searchInputIcon: { marginRight: 8 },
-  searchInput: {
-    flex: 1,
-    color: "#0f172a",
-    fontSize: 14,
-    paddingVertical: 0,
-  },
-  searchClearButton: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  searchResults: {
-    maxHeight: 260,
-  },
-  searchHistorySection: {
-    marginBottom: 8,
-  },
-  searchHistoryHeader: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  searchHistoryHeading: {
-    color: "#334155",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  searchHistoryClear: {
-    minHeight: 44,
-    justifyContent: "center",
-    paddingHorizontal: 8,
-  },
-  searchHistoryClearText: {
-    color: "#1a1f6e",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  searchHistoryItem: {
-    minHeight: 44,
-    justifyContent: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: "#e2e8f0",
-  },
-  searchHistoryText: {
-    color: "#334155",
-    fontSize: 14,
-  },
-  searchResultItem: {
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: "#e2e8f0",
-  },
-  searchResultTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#1e293b",
-  },
-  searchResultCategory: {
-    fontSize: 12,
-    color: "#64748b",
-    marginTop: 2,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  searchResultDetail: {
-    color: "#64748b",
-    fontSize: 12,
-    marginTop: 2,
-  },
-  searchEmpty: {
-    color: "#64748b",
-    paddingVertical: 12,
-    textAlign: "center",
-  },
-  searchStatus: {
-    color: "#64748b",
-    fontSize: 13,
-    paddingVertical: 12,
-    textAlign: "center",
-  },
-  searchLoading: {
-    marginVertical: 12,
-  },
-  searchError: {
-    color: "#a32121",
-    fontSize: 13,
-    lineHeight: 18,
-    paddingVertical: 8,
-  },
   navbarRefreshTrack: {
     height: 3,
     overflow: "hidden",

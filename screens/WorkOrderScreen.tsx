@@ -273,7 +273,7 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
   );
 }
 
-function WorkOrderRow({ order, chief, reviewing, onPress }: { order: WorkOrder; chief: boolean; reviewing: boolean; onPress: () => void }) {
+export function WorkOrderRow({ order, chief, reviewing = false, onPress }: { order: WorkOrder; chief: boolean; reviewing?: boolean; onPress: () => void }) {
   const { done, total } = checklistCount(order);
   const cue = workOrderCue(order);
   // A chief's row names the mechanic; the status shows only where the cue doesn't already say it

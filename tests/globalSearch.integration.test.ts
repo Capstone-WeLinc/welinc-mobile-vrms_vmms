@@ -2,7 +2,6 @@ import {
   buildNotificationSearchItems,
   buildWorkOrderSearchItems,
   filterGlobalSearchItems,
-  getGlobalSearchDestination,
   type SearchableSchedule,
   type SearchableVehicle,
 } from "../services/globalSearch";
@@ -117,52 +116,6 @@ test("trims and case-folds searches across work orders and notifications", () =>
   expect(
     filterGlobalSearchItems(notifications, "schedule-1"),
   ).toEqual([]);
-});
-
-test("routes search results through accessible existing workflows", () => {
-  const [workOrder] = buildWorkOrderSearchItems(
-    [schedule()],
-    [],
-    "mechanic-1",
-    "mechanic",
-  );
-  const [scheduledNotification, generalNotification] = buildNotificationSearchItems([
-    {
-      id: "scheduled",
-      scheduleId: "schedule-1",
-      kind: "DUE",
-      title: "Maintenance due",
-      message: "A schedule is due",
-      createdAt: "2026-01-01T00:00:00.000Z",
-      readAt: null,
-      source: "maintenance",
-      category: "MAINTENANCE",
-      actionTarget: { type: "MAINTENANCE_SCHEDULE", id: "schedule-1" },
-    },
-    {
-      id: "general",
-      kind: "FUEL_ANOMALY",
-      title: "Fuel efficiency anomaly",
-      message: "Fuel anomaly requires review",
-      createdAt: "2026-01-01T00:00:00.000Z",
-      readAt: null,
-      source: "general",
-      category: "FUEL",
-      actionTarget: { type: "FUEL_MANAGEMENT", id: "fuel-anomaly-1" },
-    },
-  ]);
-
-  expect(getGlobalSearchDestination(workOrder)).toEqual({
-    screen: "work-orders",
-    workOrderId: "schedule-1",
-  });
-  expect(getGlobalSearchDestination(scheduledNotification)).toEqual({
-    screen: "work-orders",
-    workOrderId: "schedule-1",
-  });
-  expect(getGlobalSearchDestination(generalNotification)).toEqual({
-    screen: "notifications",
-  });
 });
 
 test("deep links respect the same work-order visibility as each role's list", () => {
