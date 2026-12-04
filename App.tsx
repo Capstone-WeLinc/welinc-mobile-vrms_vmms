@@ -44,6 +44,7 @@ import {
 } from "./services/AuthService";
 import type { MaintenanceNotification } from "./services/NotificationService";
 import { SyncService } from "./services/SyncService";
+import { subscribeSessionEnded } from "./services/mobileAuthRefresh";
 import { SignOutSheet } from "./components/SignOutSheet";
 import type { SheetHandle } from "./vrms/ui/Sheet";
 import { setVrmsAuthHandlers, vrmsApi } from "./vrms/api/client";
@@ -252,6 +253,9 @@ export default function App() {
       setIsSearchOpen(false);
     }
   };
+
+  // Build 5 (B1): a Maintenance refresh the sign in service refused ends the session here too
+  useEffect(() => subscribeSessionEnded(() => void logout(true)));
 
   useEffect(() => {
     setVrmsAuthHandlers({
