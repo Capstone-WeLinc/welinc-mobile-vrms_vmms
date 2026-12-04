@@ -31,7 +31,7 @@ export async function clearUserData(): Promise<void> {
   await clearVrmsData();
   await clearAllRecentSearches();
   clearVrmsPreferences();
-  await clearShownNotifications();
+  clearShownNotifications();
   try {
     const attachments = attachmentCacheDirectory();
     if (attachments.exists) attachments.delete();
@@ -40,14 +40,20 @@ export async function clearUserData(): Promise<void> {
   }
 }
 
-/** S4: a signed out phone, or the next person, never shows or opens the last person's pushes. */
-async function clearShownNotifications(): Promise<void> {
+/**
+ * S4: a signed out phone, or the next person, never shows or opens the last person's pushes.
+ * Started, never waited for: Android answers a dismiss through a broadcast that some phones never
+ * send back, and waiting for it left sign out, a person switch and the next app start stuck.
+ */
+function clearShownNotifications(): void {
   // Each on its own: one the phone refuses (no badge support) never keeps the others from running
-  await Promise.all([
-    Promise.resolve().then(() => Notifications.clearLastNotificationResponse()),
-    Notifications.dismissAllNotificationsAsync(),
-    Notifications.setBadgeCountAsync(0),
-  ].map((step) => step.catch(() => undefined)));
+  for (const step of [
+    () => Notifications.clearLastNotificationResponse(),
+    () => Notifications.dismissAllNotificationsAsync(),
+    () => Notifications.setBadgeCountAsync(0),
+  ]) {
+    void Promise.resolve().then(step).catch(() => undefined);
+  }
 }
 
 /** On every sign in and session restore: a different person than last time starts clean. */
