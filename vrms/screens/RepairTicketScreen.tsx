@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { AddPhotoSheet, HistoryTab, InfoTab, PhotosTab } from '../components/ticket/OtherTabs';
 import { ReassignSheet } from '../components/ticket/ReassignSheet';
 import { NotAppliedCard, OfflineStrip, StepsBanner, TransferCard } from '../components/ticket/TicketCards';
@@ -356,23 +357,19 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
           })}
         </View>
       </Sheet>
-      <Sheet ref={startSheet} title={`Start work on ${ticket.vehiclePlate}?`}>
-        <Text style={type.body}>
-          Steps unlock, and photos from now on count as After. The chief sees it In progress.
-        </Text>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button label="Cancel" tone="line" style={{ width: 112 }} onPress={() => startSheet.current?.close()} />
-          <Button
-            label="Start work"
-            icon={Play}
-            style={{ flex: 1 }}
-            onPress={() => {
-              startSheet.current?.close();
-              void runMove('IN_PROGRESS');
-            }}
-          />
-        </View>
-      </Sheet>
+      <ConfirmSheet
+        ref={startSheet}
+        icon={Play}
+        title={`Start work on ${ticket.vehiclePlate}?`}
+        body="Steps unlock, and photos from now on count as After. The chief sees it In progress."
+        confirmLabel="Start work"
+        busy={state.moving}
+        onConfirm={() => {
+          startSheet.current?.close();
+          void runMove('IN_PROGRESS');
+        }}
+        onCancel={() => startSheet.current?.close()}
+      />
       <AddPhotoSheet
         sheetRef={addSheet}
         group={photoGroupFor(ticket.workStartedAt)}

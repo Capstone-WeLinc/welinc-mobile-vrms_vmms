@@ -1,10 +1,12 @@
-import { ArrowDown, ArrowUp, Check, ChevronDown, GripVertical, Plus, Trash2, X } from 'lucide-react-native';
+import { ArrowDown, ArrowUp, Check, ChevronDown, GripVertical, ListChecks, Plus, Trash2, X } from 'lucide-react-native';
+
 import { useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View, type FlatList } from 'react-native';
 import { KeyboardAvoidingView, KeyboardStickyView } from 'react-native-keyboard-controller';
 import ReorderableList, { reorderItems, useIsActive, useReorderableDrag } from 'react-native-reorderable-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { saveChecklist } from '../actions';
 import { useTicket } from '../hooks/useTicket';
 import { changeCount, checklistPayload, draftFrom, editBase, STEPS_MAX, stepError, tickedLost, type DraftStep, type EditBase } from '../logic/forms';
@@ -208,23 +210,19 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
           }}
         />
       </Sheet>
-      <Sheet ref={confirm} title="Save these changes?">
-        <Text style={type.body}>
-          {lost} ticked {lost === 1 ? 'step' : 'steps'} will lose {lost === 1 ? 'its tick' : 'their ticks'}.
-        </Text>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button label="Keep editing" tone="soft" style={{ flex: 1 }} onPress={() => confirm.current?.close()} />
-          <Button
-            label="Save"
-            tone="navy"
-            style={{ flex: 1 }}
-            onPress={() => {
-              confirm.current?.close();
-              void save();
-            }}
-          />
-        </View>
-      </Sheet>
+      <ConfirmSheet
+        ref={confirm}
+        icon={ListChecks}
+        title="Save these changes?"
+        body={`${lost} ticked ${lost === 1 ? 'step' : 'steps'} will lose ${lost === 1 ? 'its tick' : 'their ticks'}.`}
+        confirmLabel="Save"
+        busy={saving}
+        onConfirm={() => {
+          confirm.current?.close();
+          void save();
+        }}
+        onCancel={() => confirm.current?.close()}
+      />
     </View>
   );
 }
