@@ -17,8 +17,11 @@ import { useTicketList } from './useTicketList';
 
 export function useRepairsHome(userId: string, refreshSignal: number) {
   const { permissions } = useVrmsSession();
-  const mine = useTicketList(userId, 'mine');
-  const done = useTicketList(userId, 'done');
+  // Outside the roster (a chief who isn't a mechanic too) there is no My tickets: the server
+  // answers 403, and only To check shows (AC-25)
+  const inRoster = permissions?.inRoster !== false;
+  const mine = useTicketList(userId, 'mine', '', inRoster);
+  const done = useTicketList(userId, 'done', '', inRoster);
   const [sentBackIds, setSentBackIds] = useState<Set<string> | null>(null);
   const [details, setDetails] = useState<Map<string, TicketDetail>>(new Map());
 
@@ -28,12 +31,13 @@ export function useRepairsHome(userId: string, refreshSignal: number) {
   }, [userId]);
 
   const refreshExtras = useCallback(async () => {
+    if (!inRoster) return;
     try {
       setSentBackIds(new Set(await fetchSentBackIds()));
     } catch (error) {
       if (!isOfflineError(error)) setSentBackIds((current) => current);
     }
-  }, []);
+  }, [inRoster]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the cache read and the server answer arrive later

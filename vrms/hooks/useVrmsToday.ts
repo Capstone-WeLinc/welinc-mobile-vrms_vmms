@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { VrmsTodaySource } from '../../services/todayList';
@@ -49,9 +50,12 @@ export function useVrmsToday(userId: string | undefined, enabled: boolean): Vrms
         const { data } = await vrmsApi.get<TicketPage>('/vrms/repairs', { params: { view: list, page: 1, limit: PAGE_SIZE } });
         await saveListPage(userId, list, 1, data.data, new Date().toISOString());
       };
+      // Outside the roster My tickets answers 403: a chief who isn't a mechanic too has only To check
+      const inRoster = permissions?.inRoster !== false;
       const [ids] = await Promise.all([
-        fetchSentBackIds(),
-        save('mine'),
+        inRoster ? fetchSentBackIds() : Promise.resolve([] as string[]),
+        // Before the keys are first saved: a 403 here means the same, so it costs only My tickets
+        inRoster ? save('mine').catch((failure: unknown) => { if (!isAxiosError(failure) || failure.response?.status !== 403) throw failure; }) : Promise.resolve(),
         showsToCheck(permissions) ? save('signoff') : Promise.resolve(),
         showsTransferQueue(permissions) ? fetchTransferQueue(userId) : Promise.resolve(),
       ]);
