@@ -42,6 +42,14 @@
         }
       ],
       "expo-sqlite",
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://sentry.io/",
+          "organization": "welinc",
+          "project": "welinc-mobile"
+        }
+      ],
       "expo-status-bar",
       "expo-notifications",
       [

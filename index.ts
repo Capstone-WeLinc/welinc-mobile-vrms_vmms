@@ -1,3 +1,5 @@
+import './services/monitoring'; // first, so a crash while the app loads is reported
+
 import { registerRootComponent } from 'expo';
 import { createElement } from 'react';
 

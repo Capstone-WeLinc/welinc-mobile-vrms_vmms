@@ -31,6 +31,7 @@ import { NotificationsScreen } from "./screens/NotificationsScreen";
 import { useFuelApprovals } from "./services/useFuelApprovals";
 import { clearUserData, prepareForUser } from "./services/userData";
 import { applyDarkNavigationButtons, keepDarkNavigationButtons } from "./services/systemBars";
+import { setMonitoringUser } from "./services/monitoring";
 import { useNotifications } from "./services/useNotifications";
 import { useWorkOrderPlates } from "./services/useWorkOrderPlates";
 import { WorkOrderScreen } from "./screens/WorkOrderScreen";
@@ -228,6 +229,8 @@ export default function App() {
       syncService.stopAutoSync();
     };
   }, []);
+
+  useEffect(() => setMonitoringUser(user), [user]);
 
   /**
    * VRMS spec 0035 child 0001, AC-11: a sign out the person chose deletes the VRMS queue (they

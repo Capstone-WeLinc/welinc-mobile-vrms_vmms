@@ -1,7 +1,8 @@
 import { TriangleAlert } from "lucide-react-native";
-import { Component, type ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
+import { reportRenderCrash } from "../services/monitoring";
 import { Button } from "../vrms/ui/primitives";
 import { ui } from "../vrms/ui/tokens";
 
@@ -15,8 +16,9 @@ export class ErrorBoundary extends Component<Props, { failed: boolean }> {
     return { failed: true };
   }
 
-  componentDidCatch(error: Error) {
+  componentDidCatch(error: Error, info: ErrorInfo) {
     console.error("[App] A screen failed to draw", error.message);
+    reportRenderCrash(error, info.componentStack);
   }
 
   render() {
