@@ -36,6 +36,7 @@ import { useNotifications } from "./services/useNotifications";
 import { useWorkOrderPlates } from "./services/useWorkOrderPlates";
 import { WorkOrderScreen } from "./screens/WorkOrderScreen";
 import { WorkOrderDepsProvider } from "./screens/workOrderDeps";
+import { canOpenFromNotification, notOpenableMessage } from "./screens/workOrderAccess";
 import {
   API_BASE_URL,
   AuthService,
@@ -242,6 +243,8 @@ export default function App() {
       await clearUserData();
       if (!forced) await clearOutbox().catch(() => undefined);
     } finally {
+      // S4: nothing from the person who left stays on screen (a toast about their work order)
+      toast.dismiss();
       setUser(null);
       setAudienceState(null);
       setReloadKeys(NO_RELOADS);
@@ -416,13 +419,27 @@ export default function App() {
     navigationRef.navigate(tab, { screen: "WorkOrder", params: { workOrderId: scheduleId, from }, initial: false });
   };
 
+  // S9: a notification may name a work order this person can't open (VMMS escalates an overdue
+  // one to every chief mechanic), so it opens only when saved here for them; otherwise it says why
+  const openNotificationWorkOrder = async (scheduleId: string, tab: "work-orders" | "notifications") => {
+    if (!user) return;
+    const role = user.roles.some((item) => item.system === "VMMS" && item.role === "CHIEF_MECHANIC") ? "chiefMechanic" : "mechanic";
+    const opens = await canOpenFromNotification(scheduleId, role, user.id, () => syncService.sync()).catch(() => false);
+    if (opens) {
+      openWorkOrder(scheduleId, tab);
+      return;
+    }
+    const { title, description } = notOpenableMessage(role);
+    toast(title, { description });
+  };
+
   const openNotification = (notification: MaintenanceNotification) => {
     void inbox.markRead(notification);
     const scheduleId =
       notification.actionTarget?.type === "MAINTENANCE_SCHEDULE"
         ? notification.actionTarget.id
         : notification.scheduleId;
-    if (scheduleId) openWorkOrder(scheduleId, "notifications");
+    if (scheduleId) void openNotificationWorkOrder(scheduleId, "notifications");
   };
 
   const openDashboardWorkOrders = (filter: DashboardWorkOrderFilter) => {
@@ -498,7 +515,7 @@ export default function App() {
             onOpenWorkOrder={(id) => openWorkOrder(id)}
             onOpenNotification={(notification) => {
               void inbox.markRead(notification);
-              if (notification.scheduleId) openWorkOrder(notification.scheduleId);
+              if (notification.scheduleId) void openNotificationWorkOrder(notification.scheduleId, "work-orders");
               else navigateTo("notifications");
             }}
             onClose={closeSearch}
