@@ -18,6 +18,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "app.welinc.mobile",
+      "allowBackup": false,
       "softwareKeyboardLayoutMode": "resize"
     },
     "web": {
