@@ -40,3 +40,12 @@ test("the last person's pushes leave the shade with their data, and their last t
   expect(Notifications.clearLastNotificationResponse).toHaveBeenCalled();
   expect(Notifications.setBadgeCountAsync).toHaveBeenCalledWith(0);
 });
+
+// Build 6 on a real phone: Android never answered the dismiss, so sign out, a person switch and the next app start hung
+test("a phone that never answers about its notifications does not hold up sign out or the next sign in", async () => {
+  const Notifications = jest.requireMock("expo-notifications") as { dismissAllNotificationsAsync: jest.Mock; setBadgeCountAsync: jest.Mock };
+  Notifications.dismissAllNotificationsAsync.mockReturnValueOnce(new Promise(() => undefined));
+  Notifications.setBadgeCountAsync.mockReturnValueOnce(new Promise(() => undefined));
+  const stuck = new Promise((resolve) => setTimeout(() => resolve("stuck"), 500));
+  expect(await Promise.race([clearUserData().then(() => "done"), stuck])).toBe("done");
+});
