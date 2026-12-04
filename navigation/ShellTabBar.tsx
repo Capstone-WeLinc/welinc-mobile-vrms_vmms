@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Bell, CircleUserRound, ClipboardCheck, LayoutDashboard, Wrench, type LucideIcon } from "lucide-react-native";
@@ -83,7 +83,7 @@ export function ShellTabBar({ tabs, current, onPress, inboxBadge, above, hidden 
 
 /** The current tab's pill: grows out from the icon over 150 ms (Material 3's active indicator). */
 function Indicator({ on }: { on: boolean }) {
-  const grow = useRef(new Animated.Value(on ? 1 : 0)).current;
+  const [grow] = useState(() => new Animated.Value(on ? 1 : 0));
   useEffect(() => {
     Animated.timing(grow, { toValue: on ? 1 : 0, duration: on ? 150 : 0, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [grow, on]);
