@@ -943,7 +943,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         }
         return uploaded;
       } catch (error) {
-        notify({ kind: "err", title: "Couldn't upload the photo", sub: error instanceof Error ? error.message : "Try again when you're online." });
+        notify({
+          kind: "err",
+          title: "Couldn't upload the photo",
+          sub: getApiErrorMessage(error, "Try again when you're online."),
+        });
         return null;
       }
     };
@@ -1289,6 +1293,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       case "Verified":
         return "Mark as completed";
       case "Rejected":
+      case "Returned":
         return "Return to the mechanic";
       case "For Repair":
         return "Send to repair";
@@ -1301,17 +1306,28 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     if (!selectedOrder || !isChiefMechanicRole) return;
     const remark = getAutomaticInspectionRemark(selectedOrder.inspectionItems);
     if (remark === "Unverified") return;
-    if (remark === "Rejected" && !selectedOrder.inspectorRemarks.trim()) {
+    if (
+      ["Rejected", "For Repair", "Returned"].includes(remark) &&
+      !selectedOrder.inspectorRemarks.trim()
+    ) {
       haptic.warning();
       notify({ kind: "refused", title: "Add remarks first", sub: "Say what needs fixing before it goes back to the mechanic." });
       return;
     }
-    void performWorkflowAction(remark === "Verified" ? "APPROVE" : remark === "Rejected" ? "REJECT" : "REPAIR");
+    void performWorkflowAction(
+      remark === "Verified"
+        ? "APPROVE"
+        : remark === "Returned"
+          ? "RETURN"
+          : remark === "Rejected"
+            ? "REJECT"
+            : "REPAIR",
+    );
   };
 
   const inspectionDecisionLabel = (remark: InspectionRemark): string => {
     if (remark === "Verified") return "Inspection approved";
-    if (remark === "Rejected" || remark === "For Repair") {
+    if (remark === "Rejected" || remark === "For Repair" || remark === "Returned") {
       return "Inspection not approved";
     }
     return "";
@@ -1323,7 +1339,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   };
 
   if (selectedOrder) {
-    const canManuallyStart = ["Pending", "Due", "Overdue", "Rejected"].includes(selectedOrder.status) &&
+    const canManuallyStart = ["Pending", "Due", "Overdue", "Rejected", "Returned", "For Repair"].includes(selectedOrder.status) &&
       !selectedOrder.mechanicSubmitted;
     const startDateReached = isWorkOrderStartDateReached(selectedOrder.startDate);
     const mechanicOrderLocked =
@@ -1332,7 +1348,8 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         (selectedOrder.mechanicSubmitted ||
           selectedOrder.approvalStatus === "Verified" ||
           selectedOrder.status !== "In Progress") &&
-        selectedOrder.approvalStatus !== "Rejected"
+        selectedOrder.approvalStatus !== "Rejected" &&
+        !(selectedOrder.approvalStatus === "For Repair" && !selectedOrder.mechanicSubmitted)
       ));
     const canRemovePhotos = isMechanicRole && selectedOrder.assignedMechanicId === user.id && !mechanicOrderLocked;
     const executionReadOnly = isChiefMechanicRole || mechanicOrderLocked;
@@ -1401,6 +1418,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         if (startsWork) startSheet.current?.open();
         else handleCompleteOrder();
       } else if (inspectionRemark === "For Repair") {
+        if (!selectedOrder.inspectorRemarks.trim()) {
+          haptic.warning();
+          notify({ kind: "refused", title: "Add remarks first", sub: "Describe the repair required before sending this work order for repair." });
+          return;
+        }
         repairSheet.current?.open();
       } else {
         handleInspectionAction();
@@ -1548,6 +1570,36 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                   <Card style={styles.card}>
                     <Text style={styles.label}>Mechanic’s remarks</Text>
                     <Text style={styles.rowBody}>{selectedOrder.maintenanceRemarks}</Text>
+                  </Card>
+                ) : null}
+
+                {selectedOrder.inspectionHistory.length > 0 ? (
+                  <Card style={styles.card}>
+                    <Text style={styles.label}>Inspection history</Text>
+                    {selectedOrder.inspectionHistory.map((review, index) => (
+                      <View key={`${review.reviewedAt}-${index}`} style={[styles.itemBlock, index > 0 && styles.line]}>
+                        <Text style={styles.rowTitle}>
+                          Review {index + 1} · {review.outcome === "NOT_CHECKED"
+                            ? "Not Checked"
+                            : review.outcome === "FAILED"
+                              ? "Failed"
+                              : review.outcome === "PASS"
+                                ? "Pass"
+                                : "Returned"}
+                        </Text>
+                        <Text style={styles.rowHint}>{formatManilaTimestamp(review.reviewedAt)}</Text>
+                        <Text style={styles.rowBody}>{review.remarks}</Text>
+                        {review.items.map((item) => (
+                          <Text key={item.id} style={styles.rowHint}>
+                            {item.label}: {item.status === "notChecked"
+                              ? "Not Checked"
+                              : item.status === "fail"
+                                ? "Failed"
+                                : "Pass"}{item.note ? ` · ${item.note}` : ""}
+                          </Text>
+                        ))}
+                      </View>
+                    ))}
                   </Card>
                 ) : null}
 
@@ -1791,7 +1843,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                           {[
                             { key: "checked" as const, label: "Checked" },
                             { key: "changed" as const, label: "Changed" },
-                            { key: "notChecked" as const, label: "Not checked" },
                           ].map((option) => (
                             <Choice
                               key={option.key}
@@ -2070,7 +2121,8 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                       <View style={styles.choices}>
                         {[
                           { key: "pass" as const, label: "Pass" },
-                          { key: "fail" as const, label: "Fail" },
+                          { key: "fail" as const, label: "Failed" },
+                          { key: "notChecked" as const, label: "Not Checked" },
                         ].map((option) => (
                           <Choice
                             key={option.key}

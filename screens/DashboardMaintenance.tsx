@@ -78,7 +78,7 @@ function summarizeMechanicWork(schedules: MaintenanceSchedule[]): MechanicPerfor
       summary.checklistItemsTotal += items.length;
       summary.checklistItemsDone += items.filter((item) => item.status === "checked" || item.status === "changed").length;
       if (status === "Completed") summary.completed += 1;
-      else if (status === "Rejected" || status === "For Repair") summary.returned += 1;
+      else if (status === "Rejected" || status === "Returned" || status === "For Repair") summary.returned += 1;
       else if (status === "Done" || status === "For Verification" || progress.mechanicSubmitted === true) summary.awaitingReview += 1;
       else if (status === "In Progress") summary.inProgress += 1;
       else if (status === "Due") summary.due += 1;

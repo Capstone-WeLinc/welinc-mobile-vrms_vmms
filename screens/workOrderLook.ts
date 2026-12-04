@@ -15,6 +15,7 @@ const STATUS_TEXT: Record<WorkOrderStatus, string> = {
   Cancelled: "Cancelled",
   Done: "Done, waiting for the chief",
   Rejected: "Sent back",
+  Returned: "Sent back",
   "For Repair": "Sent to repair",
 };
 
@@ -31,7 +32,7 @@ export function priorityTag(priority: WorkOrder["priority"]): "High" | null {
 export function workOrderCue(order: Pick<WorkOrder, "status">): DuePill | null {
   if (order.status === "Overdue") return { tone: "late", text: "Overdue" };
   if (order.status === "Due") return { tone: "soon", text: "Due" };
-  if (order.status === "Rejected") return { tone: "soon", text: "Sent back" };
+  if (order.status === "Rejected" || order.status === "Returned") return { tone: "soon", text: "Sent back" };
   return null;
 }
 
@@ -46,6 +47,8 @@ export function workOrderTrack(order: Pick<WorkOrder, "status" | "mechanicSubmit
       return { kind: "off", label: "Cancelled" };
     case "For Repair":
       return { kind: "off", label: "Sent to repair" };
+    case "Returned":
+      return { kind: "path", current: 1 };
     case "Completed":
       return { kind: "path", current: WORK_ORDER_TRACKER.length };
     case "Done":
