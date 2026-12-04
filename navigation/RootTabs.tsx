@@ -2,6 +2,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import { createBottomTabNavigator, type BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
 
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import type { ScreenKey } from "../vrms/logic/audiences";
 import { FORM_ROUTES, FULL_SCREEN_ROUTES, repairsScreens } from "../vrms/screens";
 import { WorkOrderDetailScreen } from "../screens/WorkOrderDetailScreen";
@@ -46,6 +47,11 @@ const RepairsStack = createNativeStackNavigator<RepairsStackParams>();
 const InboxStack = createNativeStackNavigator<InboxStackParams>();
 const ProfileStack = createNativeStackNavigator<ProfileStackParams>();
 
+/** Each screen fails on its own: the tab bar and the other tabs keep working. */
+const screenLayout = ({ children, navigation }: { children: ReactNode; navigation: { getState: () => { index: number }; goBack: () => void } }) => (
+  <ErrorBoundary onBack={navigation.getState().index > 0 ? () => navigation.goBack() : undefined}>{children}</ErrorBoundary>
+);
+
 const stackOptions = { headerShown: false, contentStyle: { backgroundColor: "#f1f5f9" } } as const;
 
 function DashboardHome() {
@@ -86,7 +92,7 @@ function ChangePasswordRoute() {
 
 function DashboardTab() {
   return (
-    <DashboardStack.Navigator screenOptions={stackOptions}>
+    <DashboardStack.Navigator screenOptions={stackOptions} screenLayout={screenLayout}>
       <DashboardStack.Screen name="DashboardHome" component={DashboardHome} />
       <DashboardStack.Screen name="WorkOrder" component={WorkOrderDetailScreen} />
       {flowScreens.map(([name, component]) => (
@@ -102,7 +108,7 @@ function DashboardTab() {
 }
 function WorkOrdersTab() {
   return (
-    <WorkOrdersStack.Navigator screenOptions={stackOptions}>
+    <WorkOrdersStack.Navigator screenOptions={stackOptions} screenLayout={screenLayout}>
       <WorkOrdersStack.Screen name="WorkOrdersHome" component={WorkOrdersHome} />
       <WorkOrdersStack.Screen name="WorkOrder" component={WorkOrderDetailScreen} />
     </WorkOrdersStack.Navigator>
@@ -110,7 +116,7 @@ function WorkOrdersTab() {
 }
 function RepairsTab() {
   return (
-    <RepairsStack.Navigator screenOptions={stackOptions}>
+    <RepairsStack.Navigator screenOptions={stackOptions} screenLayout={screenLayout}>
       {repairsScreens.MyTickets ? <RepairsStack.Screen name="MyTickets" component={repairsScreens.MyTickets} /> : null}
       {flowScreens.map(([name, component]) => (
         <RepairsStack.Screen key={name} name={name} component={component} options={flowOptions(name)} />
@@ -120,7 +126,7 @@ function RepairsTab() {
 }
 function InboxTab() {
   return (
-    <InboxStack.Navigator screenOptions={stackOptions}>
+    <InboxStack.Navigator screenOptions={stackOptions} screenLayout={screenLayout}>
       <InboxStack.Screen name="InboxHome" component={InboxHome} />
       <InboxStack.Screen name="FuelApprovals" component={FuelApprovalsRoute} />
       <InboxStack.Screen name="WorkOrder" component={WorkOrderDetailScreen} />
@@ -137,7 +143,7 @@ function InboxTab() {
 }
 function ProfileTab() {
   return (
-    <ProfileStack.Navigator screenOptions={stackOptions}>
+    <ProfileStack.Navigator screenOptions={stackOptions} screenLayout={screenLayout}>
       <ProfileStack.Screen name="ProfileHome" component={ProfileHome} />
       <ProfileStack.Screen name="RepairNotifications" component={RepairNotificationsRoute} />
       <ProfileStack.Screen name="PersonalDetails" component={PersonalDetailsRoute} options={formOptions} />

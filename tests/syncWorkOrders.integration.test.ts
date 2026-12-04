@@ -1,3 +1,5 @@
+import { SyncService } from "../services/SyncService";
+
 const mockGet = jest.fn();
 const mockReconcile = jest.fn().mockResolvedValue(undefined);
 const mockKnown = jest.fn();
@@ -14,8 +16,6 @@ jest.mock("@react-native-community/netinfo", () => ({
 jest.mock("../database/database", () => ({ initializeDatabase: async () => ({ getAllAsync: mockKnown }) }));
 jest.mock("../database/writeTransaction", () => ({ withWriteTransaction: (task: (db: unknown) => Promise<void>) => task({}) }));
 jest.mock("../repositories/MaintenanceRepository", () => ({ MaintenanceRepository: jest.fn(() => ({ reconcileSnapshot: mockReconcile })) }));
-
-import { SyncService } from "../services/SyncService";
 
 const schedule = { id: "s1", vehicleId: "v1", title: "Oil change", status: "PENDING", createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z" };
 
