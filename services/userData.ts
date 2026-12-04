@@ -42,12 +42,12 @@ export async function clearUserData(): Promise<void> {
 
 /** S4: a signed out phone, or the next person, never shows or opens the last person's pushes. */
 async function clearShownNotifications(): Promise<void> {
-  try {
-    await Notifications.dismissAllNotificationsAsync();
-    Notifications.clearLastNotificationResponse();
-  } catch {
-    // No notification module (tests, web): nothing is showing
-  }
+  // Each on its own: one the phone refuses (no badge support) never keeps the others from running
+  await Promise.all([
+    Promise.resolve().then(() => Notifications.clearLastNotificationResponse()),
+    Notifications.dismissAllNotificationsAsync(),
+    Notifications.setBadgeCountAsync(0),
+  ].map((step) => step.catch(() => undefined)));
 }
 
 /** On every sign in and session restore: a different person than last time starts clean. */

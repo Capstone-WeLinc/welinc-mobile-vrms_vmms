@@ -17,7 +17,7 @@ jest.mock("../database/database", () => ({ clearDatabase: jest.fn() }));
 jest.mock("../vrms/repositories/ticketCache", () => ({ clearVrmsData: jest.fn() }));
 jest.mock("../vrms/screens", () => ({ clearVrmsPreferences: jest.fn() }));
 jest.mock("../services/searchHistory", () => ({ clearAllRecentSearches: jest.fn() }));
-jest.mock("expo-notifications", () => ({ dismissAllNotificationsAsync: jest.fn(async () => undefined), clearLastNotificationResponse: jest.fn() }));
+jest.mock("expo-notifications", () => ({ dismissAllNotificationsAsync: jest.fn(async () => undefined), setBadgeCountAsync: jest.fn(async () => true), clearLastNotificationResponse: jest.fn() }));
 
 test("a different person signing in on the same phone starts clean; the same person keeps their data", async () => {
   await prepareForUser("mech-juan");
@@ -34,8 +34,9 @@ test("a different person signing in on the same phone starts clean; the same per
 });
 
 test("the last person's pushes leave the shade with their data, and their last tap is not followed", async () => {
-  const Notifications = jest.requireMock("expo-notifications") as { dismissAllNotificationsAsync: jest.Mock; clearLastNotificationResponse: jest.Mock };
+  const Notifications = jest.requireMock("expo-notifications") as { dismissAllNotificationsAsync: jest.Mock; setBadgeCountAsync: jest.Mock; clearLastNotificationResponse: jest.Mock };
   await clearUserData();
   expect(Notifications.dismissAllNotificationsAsync).toHaveBeenCalled();
   expect(Notifications.clearLastNotificationResponse).toHaveBeenCalled();
+  expect(Notifications.setBadgeCountAsync).toHaveBeenCalledWith(0);
 });
