@@ -117,8 +117,11 @@ const view: NotificationPreferences = {
 
 describe("Repair notifications (AC-33, AC-34)", () => {
   test("summary leaves out what the server can't send", () => {
-    expect(repairsSummary(view)).toBe("Push on for 2 of 3 · Email for 1");
-    expect(repairsSummary({ ...view, pushAvailable: false, emailAvailable: false })).toBe("Inbox for 3 of 3");
+    expect(repairsSummary(view)).toBe("Push: 2 of 3 · Email: 1 of 3");
+    expect(repairsSummary({ ...view, pushAvailable: false, emailAvailable: false })).toBe("Inbox: all");
+    const allPush = { ...view, types: view.types.map((t) => ({ ...t, push: { value: true, default: true }, email: false })) };
+    expect(repairsSummary(allPush)).toBe("Push: all · Email: off");
+    expect(repairsSummary({ ...allPush, emailAvailable: false })).toBe("Push for every update");
   });
 
   test("marks turn amber when the phone blocks push, and hide what the server can't send", () => {
