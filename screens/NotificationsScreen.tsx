@@ -65,7 +65,7 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
     { system: "VMMS", items: notifications, hasMore },
     { system: "VRMS", items: vrms?.inbox.groups ?? [], hasMore: vrms?.inbox.hasMore ?? false },
   );
-  // AC-32: a row read on screen stays in New until the next refresh
+  // AC-32: a row read elsewhere stays in New until the next refresh; one opened here leaves it (leaveNew)
   const [stickyNew, setStickyNew] = useState<Set<string>>(() => new Set());
   const unreadNow = newRowKeys(merged.rows);
   const unreadKey = [...unreadNow].sort().join("|");
@@ -207,44 +207,53 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
             </View>
             <Text numberOfLines={open ? undefined : 2} style={[styles.line, unread && styles.lineUnread]}>{latest.message}</Text>
             {tag ? <NowTag text={tag} /> : null}
-            <View style={earlier > 0 && styles.besideChevron}>
-              <SystemTag system="VRMS" extra={earlier > 0 ? earlierText : undefined} />
-            </View>
+            <SystemTag system="VRMS" />
           </View>
         </Pressable>
-        {open ? (
-          <View style={styles.earlierPanel}>
-            {earlierItems.map((entry) => (
-              <Pressable
-                key={entry.id}
-                accessibilityRole="button"
-                style={({ pressed }) => [styles.earlier, pressed && styles.earlierPressed]}
-                onPress={() => {
-            leaveNew(row.key);
-            vrms?.onOpen(group);
-          }}
-              >
-                <Text style={[styles.earlierEvent, !entry.isRead && styles.eventUnread]}>{vrms ? vrms.eventName(entry.type, entry.title) : entry.title}</Text>
-                <Text numberOfLines={2} style={styles.line}>{entry.message}</Text>
-                <Text style={styles.earlierWhen}>
-                  {new Date(entry.createdAt).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
         {earlier > 0 ? (
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ expanded: Boolean(open) }}
             accessibilityLabel={open ? "Hide earlier updates" : `Show ${earlierText}`}
-            style={({ pressed }) => [open ? styles.chevronOpen : styles.chevron, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}
             onPress={() => void toggleGroup(group)}
           >
+            <Text style={styles.toggleText}>{open ? "Hide" : `Show ${earlierText}`}</Text>
             <View style={open ? styles.flipped : undefined}>
-              <ChevronDown size={20} color={ui.body} />
+              <ChevronDown size={16} color={ui.navy} strokeWidth={2.2} />
             </View>
           </Pressable>
+        ) : null}
+        {open ? (
+          <View style={styles.timeline}>
+            {earlierItems.map((entry, index) => (
+              <Pressable
+                key={entry.id}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.step, pressed && styles.pressed]}
+                onPress={() => {
+                  leaveNew(row.key);
+                  vrms?.onOpen(group);
+                }}
+              >
+                <View style={styles.rail}>
+                  <View style={[styles.dot, !entry.isRead && styles.dotUnread]} />
+                  {index < earlierItems.length - 1 ? <View style={styles.line2} /> : null}
+                </View>
+                <View style={styles.stepBody}>
+                  <View style={styles.titleLine}>
+                    <Text numberOfLines={1} style={[styles.earlierEvent, !entry.isRead && styles.eventUnread]}>
+                      {vrms ? vrms.eventName(entry.type, entry.title) : entry.title}
+                    </Text>
+                    <Text style={styles.when}>
+                      {new Date(entry.createdAt).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                    </Text>
+                  </View>
+                  <Text numberOfLines={2} style={styles.line}>{entry.message}</Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
         ) : null}
       </View>
     );
@@ -373,17 +382,19 @@ const styles = StyleSheet.create({
   when: { fontSize: 13, color: ui.mutedStrong },
   line: { fontSize: 14, lineHeight: 20, color: ui.mutedStrong, marginTop: 2 },
   lineUnread: { color: "#1e293b" },
-  besideChevron: { paddingRight: 40 },
   nowTag: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, minHeight: 22, paddingHorizontal: 8, borderRadius: radius.pill, marginTop: 6 },
   nowTagText: { fontSize: 12, fontWeight: "600" },
-  chevron: { position: "absolute", right: 6, bottom: 0, width: 48, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  chevronOpen: { height: 44, alignItems: "center", justifyContent: "center", backgroundColor: "#f7f8fc" },
   flipped: { transform: [{ rotate: "180deg" }] },
-  earlierPanel: { backgroundColor: "#f7f8fc", borderTopWidth: 1, borderTopColor: ui.hairline, paddingVertical: 4 },
-  earlier: { paddingVertical: 10, paddingLeft: 68, paddingRight: 16 },
-  earlierPressed: { backgroundColor: ui.soft },
-  earlierEvent: { fontSize: 14, fontWeight: "600", color: ui.inkSoft },
-  earlierWhen: { fontSize: 13, color: ui.mutedStrong, marginTop: 2 },
+  earlierEvent: { flex: 1, fontSize: 14, fontWeight: "500", color: ui.inkSoft },
+  toggle: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 40, paddingLeft: 68, paddingRight: 16, marginTop: -6 },
+  toggleText: { fontSize: 14, fontWeight: "600", color: ui.navy },
+  timeline: { paddingBottom: 8 },
+  step: { flexDirection: "row", gap: 12, paddingLeft: 32, paddingRight: 16 },
+  stepBody: { flex: 1, minWidth: 0, paddingBottom: 12 },
+  rail: { width: 24, alignItems: "center" },
+  dot: { width: 10, height: 10, borderRadius: 5, marginTop: 5, backgroundColor: ui.card, borderWidth: 2, borderColor: ui.muted },
+  dotUnread: { borderColor: ui.navy, backgroundColor: ui.navy },
+  line2: { flex: 1, width: 2, marginTop: 2, backgroundColor: ui.hairline },
   older: { height: 48, alignItems: "center", justifyContent: "center", marginTop: 8 },
   criticalLabel: { color: "#991b1b" },
   fuelRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16, marginTop: 8 },

@@ -143,7 +143,7 @@ export type VrmsGroupedInbox = {
   unreadGroups: number;
   refresh: () => Promise<void>;
   loadMore: () => Promise<void>;
-  /** `PATCH /vrms/notifications/inbox/tickets/:ticketId/read`; optimistic, kept in New until refresh. */
+  /** `PATCH /vrms/notifications/inbox/tickets/:ticketId/read`; optimistic (the Inbox moves the opened row out of New). */
   markTicketRead: (ticketId: string) => Promise<void>;
   /** Read all; resolves to the ids it took (unreadVrmsItemIds of the loaded pages). Online only. */
   markAllRead: () => Promise<string[]>;

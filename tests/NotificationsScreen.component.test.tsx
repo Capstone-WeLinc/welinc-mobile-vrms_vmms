@@ -157,3 +157,25 @@ test("a row opened from New leaves New as soon as it reads as read", async () =>
   await view.rerender(<NotificationsScreen {...props()} notifications={[{ ...overdue, readAt: "2026-12-01T09:00:00.000Z" }]} unreadCount={0} onOpen={onOpen} />);
   expect(view.queryByText("New")).toBeNull();
 });
+
+test("a ticket's earlier updates open as a timeline under it and close with Hide", async () => {
+  const item = (id: string, title: string, createdAt: string) => ({
+    id, source: "vrms" as const, type: "ticket.updated", title, message: `${title} message`, severity: "INFO", isRead: true, readAt: createdAt,
+    createdAt, actorName: null, repairTicketId: "t1", actionTarget: null,
+  });
+  const latest = item("i2", "Sent back", "2026-12-01T09:00:00.000Z");
+  const group = { key: "t1", ticket: { id: "t1", repairNumber: "R-1", plate: "ABC 123" }, latest, items: [latest, item("i1", "Assigned", "2026-12-01T08:00:00.000Z")], itemCount: 2, unreadCount: 0 };
+  const inbox = {
+    groups: [group], hasMore: false, loading: false, loadingMore: false, error: null, fromCache: false, unreadGroups: 0,
+    refresh: jest.fn(), loadMore: jest.fn(), markTicketRead: jest.fn(), markAllRead: jest.fn(), undo: jest.fn(), loadGroupItems: jest.fn(),
+  };
+  const view = await render(
+    <NotificationsScreen {...props()} vrms={{ inbox, onOpen: jest.fn(), eventName: (_type: string, title: string) => title }} />,
+  );
+
+  expect(view.queryByText("Assigned")).toBeNull();
+  await fireEvent.press(view.getByRole("button", { name: "Show 1 earlier update" }));
+  expect(view.getByText("Assigned")).toBeTruthy();
+  await fireEvent.press(view.getByRole("button", { name: "Hide earlier updates" }));
+  expect(view.queryByText("Assigned")).toBeNull();
+});
