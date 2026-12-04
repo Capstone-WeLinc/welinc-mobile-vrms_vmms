@@ -180,6 +180,39 @@ test("a ticket's earlier updates open as a timeline under it and close with Hide
   expect(view.queryByText("Assigned")).toBeNull();
 });
 
+function repairInbox() {
+  const latest = {
+    id: "i9", source: "vrms" as const, type: "ticket.updated", title: "Sent back", message: "Sent back message", severity: "INFO", isRead: true,
+    readAt: "2026-12-01T09:00:00.000Z", createdAt: "2026-12-01T09:00:00.000Z", actorName: null, repairTicketId: "t9", actionTarget: null,
+  };
+  const group = { key: "t9", ticket: { id: "t9", repairNumber: "R-9", plate: "ABC 999" }, latest, items: [latest], itemCount: 1, unreadCount: 0 };
+  return {
+    groups: [group], hasMore: false, loading: false, loadingMore: false, error: null, fromCache: false, unreadGroups: 0,
+    refresh: jest.fn(), loadMore: jest.fn(), markTicketRead: jest.fn(), markAllRead: jest.fn(), undo: jest.fn(), loadGroupItems: jest.fn(),
+  };
+}
+
+test("rows name their system only for a person with both systems (S8)", async () => {
+  const vrms = { inbox: repairInbox(), onOpen: jest.fn(), eventName: (_type: string, title: string) => title };
+  const view = await render(<NotificationsScreen {...props()} showVmms={false} vrms={vrms} />);
+  expect(view.getByText("Sent back message")).toBeTruthy();
+  expect(view.queryByText("Repair")).toBeNull();
+  await view.rerender(<NotificationsScreen {...props()} showVmms vrms={vrms} />);
+  expect(view.getByText("Repair")).toBeTruthy();
+});
+
+test("a section head folds its rows and keeps the count, and stays folded for the session (S5)", async () => {
+  const vrms = { inbox: repairInbox(), onOpen: jest.fn(), eventName: (_type: string, title: string) => title };
+  const view = await render(<NotificationsScreen {...props()} showVmms={false} vrms={vrms} />);
+  await fireEvent.press(view.getByRole("button", { name: /1 update\. Hide$/ }));
+  expect(view.queryByText("Sent back message")).toBeNull();
+  // A fresh mount, as when the Inbox tab is opened again
+  await view.rerender(<NotificationsScreen key="again" {...props()} showVmms={false} vrms={vrms} />);
+  expect(view.queryByText("Sent back message")).toBeNull();
+  await fireEvent.press(view.getByRole("button", { name: /1 update\. Show$/ }));
+  expect(view.getByText("Sent back message")).toBeTruthy();
+});
+
 test("a person without Maintenance never sees Maintenance rows, even ones left from an earlier session", async () => {
   const view = await render(<NotificationsScreen {...props()} notifications={[overdue]} showVmms={false} />);
   expect(view.queryByText("Oil change is overdue.")).toBeNull();
