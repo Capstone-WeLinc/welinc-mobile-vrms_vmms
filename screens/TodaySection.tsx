@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ClipboardCheck, Undo2, Wrench, type LucideIcon } from "lucide-react-native";
+import { ArrowLeftRight, ClipboardCheck, TriangleAlert, Undo2, Wrench, type LucideIcon } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 
 import { LoadError } from "../components/LoadError";
@@ -59,6 +59,17 @@ function linesFor({ rows, plates, repairs, onOpenWorkOrder }: Props, now: Date):
       text: "Waiting for your decision",
       action: "Decide",
       onPress: repairs.onOpenToCheck,
+    });
+  }
+  if (repairs?.today.chiefError) {
+    lines.push({
+      key: "check-error",
+      icon: TriangleAlert,
+      well: { bg: ui.lateBg, color: ui.lateFg },
+      system: "VRMS",
+      text: "To check didn't load",
+      action: "Retry",
+      onPress: repairs.today.retry,
     });
   }
   for (const row of rows) {

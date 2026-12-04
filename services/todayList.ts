@@ -25,6 +25,8 @@ export type VrmsTodaySource = {
   chief: VrmsTodayChief;
   /** Repairs failed to load: the Dashboard keeps VMMS's part and shows a Repairs line with Retry. */
   error: string | null;
+  /** Only the chief's To check part failed: one line with Retry in its place, the rest stays. */
+  chiefError?: string | null;
   retry: () => void;
 };
 
