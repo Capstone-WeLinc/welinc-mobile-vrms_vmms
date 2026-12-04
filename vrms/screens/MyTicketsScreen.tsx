@@ -1,0 +1,398 @@
+import { useFocusEffect } from '@react-navigation/native';
+
+import { AlertTriangle, ArrowLeftRight, CheckCircle2, ChevronRight, Clock, Inbox as InboxIcon, RotateCcw, Search, Wrench } from 'lucide-react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { ConfirmSheet } from '../../components/ConfirmSheet';
+import { queueTransferWithdraw } from '../actions';
+import { useRepairsHome } from '../hooks/useRepairsHome';
+import { useQueueCounts } from '../hooks/useQueueCounts';
+import {
+  doneGroups,
+  doneLine,
+  duePill,
+  priorityTag,
+  sentBackTimes,
+  stepProgress,
+  type WaitingCard,
+} from '../logic/myTickets';
+import { firstTab, type TabKey } from '../logic/permissions';
+import type { RepairsScreenProps } from '../navigation';
+import { useVrmsSession } from '../session';
+import type { TicketDetail, TicketView } from '../types';
+import { haptic, showToast } from '../ui/feedback';
+import {
+  Button,
+  Card,
+  Divider,
+  DueTag,
+  EmptyState,
+  ErrorLine,
+  IconButton,
+  IconWell,
+  OfflinePill,
+  Plate,
+  PriorityTag,
+  Row,
+  SectionHead,
+  SkeletonRows,
+  StepRing,
+  Tracker,
+  UnderlineTabs,
+} from '../ui/primitives';
+import { type SheetHandle } from '../ui/Sheet';
+import { type, ui } from '../ui/tokens';
+import { ToCheckView } from './ToCheckView';
+
+// VRMS spec 0035 child 0002, K6 (AC-7 to AC-11): the Repairs tab's home. Big title, search,
+// the tab strip from the permission keys, To do in three sections, Waiting cards, Done by week.
+
+const TAB_LABEL: Record<TabKey, string> = { toCheck: 'To check', toDo: 'To do', waiting: 'Waiting', done: 'Done' };
+
+export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>) {
+  const { userId, refreshSignal, offline } = useVrmsSession();
+  const home = useRepairsHome(userId, refreshSignal);
+  const counts = useQueueCounts(userId);
+  const insets = useSafeAreaInsets();
+  const [toCheckCount, setToCheckCount] = useState(0);
+  const [picked, setPicked] = useState<TabKey | null>(null);
+  const tab = picked && home.tabs.includes(picked) ? picked : firstTab(home.tabs, toCheckCount);
+  const scroll = useRef<ScrollView>(null);
+
+  const open = useCallback((ticket: Pick<TicketView, 'id'>) => navigation.navigate('Ticket', { ticketId: ticket.id, from: 'Repairs' }), [navigation]);
+
+  // AC-11: a failed load with no cached copy shows Retry; with a copy, the copy
+  const list = tab === 'done' ? home.done : home.mine;
+  const showOffline = offline || list.offline;
+
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (tab !== 'done') return;
+    const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
+    if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 400) void home.done.loadMore();
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      if (tab === 'toCheck') return;
+      void home.mine.refresh();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
+  );
+
+  const tabs = home.tabs.map((key) => ({
+    key,
+    label: TAB_LABEL[key],
+    badge: key === 'toCheck',
+    count:
+      key === 'toCheck'
+        ? toCheckCount
+        : key === 'toDo'
+          ? home.sections.sentBack.length + home.sections.inProgress.length + home.sections.toStart.length
+          : key === 'waiting'
+            ? home.waiting.length
+            : undefined,
+  }));
+
+  return (
+    <View style={[styles.page, { paddingTop: insets.top }]}>
+      <View style={styles.titleRow}>
+        <Text style={[type.big, styles.title]} accessibilityRole="header">
+          Repairs
+        </Text>
+        {showOffline ? <OfflinePill label={counts.waiting > 0 ? `${counts.waiting} to send` : 'Offline'} /> : null}
+        <IconButton icon={Search} label="Search your repairs" onPress={() => navigation.navigate('Search')} />
+      </View>
+      {tabs.length > 1 && tab ? <UnderlineTabs tabs={tabs} current={tab} onChange={setPicked} /> : null}
+      <ScrollView
+        ref={scroll}
+        contentContainerStyle={styles.content}
+        onScroll={onScroll}
+        scrollEventThrottle={200}
+        refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={() => void home.refreshAll()} colors={[ui.navy]} />}
+      >
+        {counts.notApplied > 0 ? (
+          <Pressable style={styles.notApplied} accessibilityRole="button" onPress={() => counts.firstNotAppliedTicket && open({ id: counts.firstNotAppliedTicket })}>
+            <AlertTriangle size={18} color={ui.lateFg} strokeWidth={2.2} />
+            <Text style={styles.notAppliedText}>
+              <Text style={{ fontWeight: '700' }}>
+                {counts.notApplied} {counts.notApplied === 1 ? 'change' : 'changes'} not applied.
+              </Text>{' '}
+              Open the job to see why.
+            </Text>
+            <ChevronRight size={18} color={ui.lateFg} />
+          </Pressable>
+        ) : null}
+        {tab === 'toCheck' ? <ToCheckView onCount={setToCheckCount} navigation={navigation} /> : null}
+        {tab === 'toDo' ? <ToDo home={home} open={open} onDone={() => setPicked('done')} /> : null}
+        {tab === 'waiting' ? <Waiting cards={home.waiting} details={home.details} loading={home.mine.loading} open={open} userId={userId} offline={showOffline} /> : null}
+        {tab === 'done' ? <Done list={home.done} open={open} /> : null}
+        {tab === null ? <EmptyState icon={Wrench} title="Nothing to show here" body="Your role has no Repairs list on the phone." /> : null}
+      </ScrollView>
+    </View>
+  );
+}
+
+type Home = ReturnType<typeof useRepairsHome>;
+
+function ToDo({ home, open, onDone }: { home: Home; open: (ticket: TicketView) => void; onDone: () => void }) {
+  const { sentBack, inProgress, toStart } = home.sections;
+  if (home.mine.loading && home.mine.tickets.length === 0) return <SkeletonRows />;
+  if (home.mine.error && home.mine.tickets.length === 0) return <ErrorLine message={home.mine.error} onRetry={() => void home.mine.refresh()} />;
+  if (sentBack.length + inProgress.length + toStart.length === 0) {
+    return (
+      <>
+        <EmptyState icon={Wrench} title="Nothing assigned to you" body="When the chief gives you a job, it shows up here and your phone tells you." />
+        <Card style={styles.inset}>
+          <Row label="Done jobs" onPress={onDone}>
+            <IconWell icon={CheckCircle2} color={ui.ok} />
+            <Text style={[type.body, { flex: 1, fontWeight: '600' }]}>Done jobs</Text>
+            <ChevronRight size={20} color={ui.faint} />
+          </Row>
+        </Card>
+      </>
+    );
+  }
+  return (
+    <>
+      {sentBack.length > 0 ? (
+        <>
+          <SectionHead title="Sent back to you" count={sentBack.length} />
+          <Card style={[styles.inset, styles.sentBackCard]}>
+            {sentBack.map((ticket, index) => (
+              <View key={ticket.id}>
+                {index > 0 ? <Divider /> : null}
+                <SentBackRow ticket={ticket} detail={home.details.get(ticket.id)} onPress={() => open(ticket)} />
+              </View>
+            ))}
+          </Card>
+        </>
+      ) : null}
+      {inProgress.length > 0 ? <TicketSection title="In progress" tickets={inProgress} open={open} /> : null}
+      {toStart.length > 0 ? <TicketSection title="To start" tickets={toStart} open={open} /> : null}
+    </>
+  );
+}
+
+function TicketSection({ title, tickets, open }: { title: string; tickets: TicketView[]; open: (ticket: TicketView) => void }) {
+  return (
+    <>
+      <SectionHead title={title} count={tickets.length} />
+      <Card style={styles.inset}>
+        {tickets.map((ticket, index) => (
+          <View key={ticket.id}>
+            {index > 0 ? <Divider /> : null}
+            <TicketRow ticket={ticket} onPress={() => open(ticket)} />
+          </View>
+        ))}
+      </Card>
+    </>
+  );
+}
+
+function TicketRow({ ticket, onPress }: { ticket: TicketView; onPress: () => void }) {
+  const progress = stepProgress(ticket);
+  const next = ticket.status === 'IN_PROGRESS' ? progress.next : null;
+  const onHold = ticket.status === 'ON_HOLD';
+  return (
+    <Row label={`${ticket.vehiclePlate}, ${ticket.issueDescription}`} onPress={onPress}>
+      <StepRing ticked={progress.ticked} total={progress.total} />
+      <View style={styles.rowMiddle}>
+        <View style={styles.rowTop}>
+          <Plate plate={ticket.vehiclePlate} />
+          <PriorityTag label={priorityTag(ticket.priority)} />
+          {onHold ? <Text style={styles.onHold}>On hold</Text> : null}
+          {ticket.pendingCount ? <Text style={styles.pending}>Waiting to send</Text> : null}
+        </View>
+        <Text style={styles.issue} numberOfLines={next ? 1 : 2}>
+          {ticket.issueDescription}
+        </Text>
+        {next ? (
+          <Text style={styles.nextStep} numberOfLines={1}>
+            Next: {next}
+          </Text>
+        ) : null}
+      </View>
+      <DueTag pill={duePill(ticket)} />
+    </Row>
+  );
+}
+
+function SentBackRow({ ticket, detail, onPress }: { ticket: TicketView; detail: TicketDetail | undefined; onPress: () => void }) {
+  const rejection = detail?.lastRejection;
+  const times = sentBackTimes(ticket);
+  return (
+    <Row label={`Sent back: ${ticket.vehiclePlate}, ${ticket.issueDescription}`} onPress={onPress} style={{ backgroundColor: ui.backRow }}>
+      <IconWell icon={RotateCcw} bg={ui.backIcon} color={ui.soonFg} />
+      <View style={styles.rowMiddle}>
+        <View style={styles.rowTop}>
+          <Plate plate={ticket.vehiclePlate} />
+          <PriorityTag label={priorityTag(ticket.priority)} />
+        </View>
+        <Text style={styles.issue} numberOfLines={2}>
+          {ticket.issueDescription}
+        </Text>
+        {rejection ? (
+          <Text style={styles.remark} numberOfLines={2}>
+            {rejection.byName}: “{rejection.remarks}”
+          </Text>
+        ) : null}
+        {times ? <Text style={styles.times}>{times}</Text> : null}
+      </View>
+      <DueTag pill={duePill(ticket)} />
+    </Row>
+  );
+}
+
+/** "Mon 14:20" */
+const time = (iso: string) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
+
+function Waiting({
+  cards,
+  details,
+  loading,
+  open,
+  userId,
+  offline,
+}: {
+  cards: WaitingCard[];
+  details: Map<string, TicketDetail>;
+  loading: boolean;
+  open: (ticket: TicketView) => void;
+  userId: string;
+  offline: boolean;
+}) {
+  const confirm = useRef<SheetHandle>(null);
+  const [withdrawing, setWithdrawing] = useState<WaitingCard | null>(null);
+  if (loading && cards.length === 0) return <SkeletonRows count={2} />;
+  if (cards.length === 0) return <EmptyState icon={Clock} title="Nothing waiting on others" body="Jobs you send to the chief and transfers you ask for show here." />;
+
+  const withdraw = async () => {
+    if (withdrawing?.kind !== 'transfer') return;
+    confirm.current?.close();
+    await queueTransferWithdraw(userId, withdrawing.ticket.id, withdrawing.request.id);
+    haptic.success();
+    showToast(offline ? 'Withdraw waiting to send' : 'Request withdrawn');
+  };
+
+  return (
+    <View style={styles.cards}>
+      {cards.map((card) => (
+        <Card key={`${card.kind}-${card.ticket.id}`} style={styles.waitCard}>
+          <View style={styles.rowTop}>
+            <Plate plate={card.ticket.vehiclePlate} />
+            <Text style={[type.cap, { marginLeft: 'auto' }]}>{card.kind === 'verification' ? 'With the chief' : 'Transfer asked'}</Text>
+          </View>
+          <Text style={styles.waitTitle}>{card.ticket.issueDescription}</Text>
+          {card.kind === 'verification' ? (
+            <Tracker
+              steps={['Sent', 'Chief verifies', 'Closed']}
+              current={1}
+              notes={card.ticket.statusChangedAt ? { 0: time(card.ticket.statusChangedAt) } : {}}
+            />
+          ) : (
+            <>
+              <Tracker steps={['Asked', 'Chief decides', 'Handed over']} current={1} notes={{ 0: time(card.request.createdAt) }} />
+              <View style={styles.reason}>
+                <Text style={[type.cap, { fontWeight: '600' }]}>Your reason</Text>
+                <Text style={type.body}>{card.request.reason.name}</Text>
+                {card.request.note ? <Text style={styles.issue} numberOfLines={2}>{card.request.note}</Text> : null}
+              </View>
+            </>
+          )}
+          <View style={styles.cardActions}>
+            {card.kind === 'transfer' && details.get(card.ticket.id)?.transferRequest?.canWithdraw !== false ? (
+              <Button
+                label="Withdraw request"
+                tone="line"
+                style={{ flex: 1, minHeight: 48 }}
+                onPress={() => {
+                  setWithdrawing(card);
+                  confirm.current?.open();
+                }}
+              />
+            ) : null}
+            <Button label="Open" tone="soft" style={{ flex: card.kind === 'transfer' ? 0 : 1, minWidth: 96, minHeight: 48 }} onPress={() => open(card.ticket)} />
+          </View>
+        </Card>
+      ))}
+      <ConfirmSheet
+        ref={confirm}
+        icon={ArrowLeftRight}
+        title="Withdraw your request?"
+        body={`You keep ${withdrawing?.ticket.vehiclePlate ?? 'the truck'}. The chief won’t see the request.`}
+        confirmLabel="Withdraw"
+        onConfirm={() => void withdraw()}
+        onCancel={() => confirm.current?.close()}
+      />
+    </View>
+  );
+}
+
+function Done({ list, open }: { list: Home['done']; open: (ticket: TicketView) => void }) {
+  const groups = useMemo(() => doneGroups(list.tickets), [list.tickets]);
+  if (list.loading && list.tickets.length === 0) return <SkeletonRows />;
+  if (list.error && list.tickets.length === 0) return <ErrorLine message={list.error} onRetry={() => void list.refresh()} />;
+  if (groups.length === 0) return <EmptyState icon={InboxIcon} title="No finished jobs yet" body="Jobs the chief verifies land here." />;
+  return (
+    <>
+      {groups.map((group) => (
+        <View key={group.title}>
+          <SectionHead title={group.title} count={group.tickets.length} />
+          <Card style={styles.inset}>
+            {group.tickets.map((ticket, index) => (
+              <View key={ticket.id}>
+                {index > 0 ? <Divider inset={16} /> : null}
+                <Row label={`${ticket.vehiclePlate}, ${doneLine(ticket)}`} onPress={() => open(ticket)} style={{ alignItems: 'flex-start' }}>
+                  <View style={styles.rowMiddle}>
+                    <Plate plate={ticket.vehiclePlate} />
+                    <Text style={[styles.issue, { color: ui.inkSoft }]} numberOfLines={1}>
+                      {ticket.issueDescription}
+                    </Text>
+                    <View style={styles.verified}>
+                      <CheckCircle2 size={14} color={ui.ok} strokeWidth={2.4} />
+                      <Text style={styles.verifiedText}>{doneLine(ticket)}</Text>
+                    </View>
+                  </View>
+                  {ticket.closedAt ? (
+                    <Text style={styles.date}>{new Date(ticket.closedAt).toLocaleDateString('en-GB', group.title === 'This week' ? { weekday: 'short' } : { day: 'numeric', month: 'short' })}</Text>
+                  ) : null}
+                </Row>
+              </View>
+            ))}
+          </Card>
+        </View>
+      ))}
+      {list.loadingMore ? <SkeletonRows count={1} /> : null}
+    </>
+  );
+}
+
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: ui.page },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 8 },
+  title: { flex: 1, color: ui.ink },
+  content: { paddingBottom: 120 },
+  inset: { marginHorizontal: 16 },
+  sentBackCard: { borderWidth: 1, borderColor: ui.backRing },
+  rowMiddle: { flex: 1, minWidth: 0 },
+  rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  issue: { fontSize: 14, color: ui.body, marginTop: 2 },
+  nextStep: { fontSize: 13, fontWeight: '600', color: ui.navy, marginTop: 2 },
+  remark: { fontSize: 14, color: ui.soonFg, marginTop: 4 },
+  times: { fontSize: 12, color: ui.soonFg, marginTop: 2, fontWeight: '600' },
+  onHold: { fontSize: 12, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
+  pending: { fontSize: 12, color: ui.mutedStrong },
+  notApplied: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginTop: 10, minHeight: 48, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, borderWidth: 1, borderColor: '#f1c4bf', backgroundColor: '#fef3f2' },
+  notAppliedText: { flex: 1, color: '#7a1a12', fontSize: 14 },
+  cards: { paddingHorizontal: 16, paddingTop: 12, gap: 12 },
+  waitCard: { padding: 16 },
+  waitTitle: { fontSize: 15, color: ui.ink, marginTop: 2 },
+  reason: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: ui.softPress, gap: 2 },
+  cardActions: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  verified: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
+  verifiedText: { fontSize: 13, color: ui.ok, fontWeight: '600' },
+  date: { fontSize: 13, color: ui.mutedStrong, fontWeight: '500', paddingTop: 2 },
+});

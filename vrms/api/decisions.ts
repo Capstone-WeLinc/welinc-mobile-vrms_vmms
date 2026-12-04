@@ -1,0 +1,38 @@
+import { vrmsApi } from './client';
+import type { RosterRow } from '../logic/decisions';
+import type { TicketDetail } from '../types';
+
+// VRMS spec 0035 child 0002, AC-29: the chief's transfer decisions, sent directly (online only).
+
+export async function fetchRoster(): Promise<RosterRow[]> {
+  const { data } = await vrmsApi.get<RosterRow[]>('/vrms/mechanics/roster');
+  return data;
+}
+
+export async function approveTransfer(requestId: string, replacementMechanicId: string | null): Promise<void> {
+  await vrmsApi.post(`/vrms/transfer-requests/${requestId}/approve`, replacementMechanicId ? { replacementMechanicId } : {});
+}
+
+export async function rejectTransfer(requestId: string, reason: string): Promise<void> {
+  await vrmsApi.post(`/vrms/transfer-requests/${requestId}/reject`, { reason: reason.trim() });
+}
+
+/** Status, code and message of a failed call (status null when there was no answer). */
+export function failureParts(error: unknown): { status: number | null; code: string | null; message: string | null } {
+  const response = (error as { response?: { status?: number; data?: { code?: string; message?: string | string[] } } }).response;
+  if (!response?.status) return { status: null, code: null, message: null };
+  const message = response.data?.message;
+  return { status: response.status, code: response.data?.code ?? null, message: Array.isArray(message) ? (message[0] ?? null) : (message ?? null) };
+}
+
+/** The chief's Reassign: the ticket's whole mechanic list becomes the one person picked. */
+export async function reassignTicket(ticketId: string, body: { mechanics: { id: string }[]; lastUpdatedAt: string }): Promise<TicketDetail> {
+  const { data } = await vrmsApi.put<TicketDetail>(`/vrms/repairs/${ticketId}/assignments`, body);
+  return data;
+}
+
+/** The chief's Move due date, with the reason the mechanics and the history see. */
+export async function moveDueDate(ticketId: string, body: { dueAt: string; reason: string; lastUpdatedAt: string }): Promise<TicketDetail> {
+  const { data } = await vrmsApi.put<TicketDetail>(`/vrms/repairs/${ticketId}/due-date`, body);
+  return data;
+}

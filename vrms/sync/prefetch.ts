@@ -1,4 +1,5 @@
 import { vrmsApi } from '../api/client';
+import { prefetchKnowledgeEntries, prefetchTransferOptions } from '../api/endpoints';
 import { idsNeedingDetail, saveDetail } from '../repositories/ticketCache';
 import type { TicketDetail } from '../types';
 import { runLimited } from './runLimited';
@@ -15,11 +16,14 @@ let running: Promise<unknown> | null = null;
 export function prefetchDetails(ownerUserId: string): Promise<unknown> {
   if (running) return running;
   running = (async () => {
+    await prefetchTransferOptions().catch(() => undefined);
     const ids = await idsNeedingDetail(ownerUserId, PREFETCH_LIMIT);
-    return runLimited(ids, PREFETCH_PARALLEL, async (id) => {
+    await runLimited(ids, PREFETCH_PARALLEL, async (id) => {
       const { data } = await vrmsApi.get<TicketDetail>(`/vrms/repairs/${id}`);
       await saveDetail(ownerUserId, data);
     });
+    // Child 0002, AC-24: the known fixes those tickets link, so they open offline too
+    await prefetchKnowledgeEntries(ownerUserId);
   })().finally(() => {
     running = null;
   });

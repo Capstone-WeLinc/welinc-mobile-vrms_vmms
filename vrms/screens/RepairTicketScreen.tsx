@@ -1,0 +1,449 @@
+import { useFocusEffect } from '@react-navigation/native';
+import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, History, Lightbulb, ListChecks, MoreHorizontal, Play, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { ConfirmSheet } from '../../components/ConfirmSheet';
+import { AddPhotoSheet, HistoryTab, InfoTab, PhotosTab } from '../components/ticket/OtherTabs';
+import { ReassignSheet } from '../components/ticket/ReassignSheet';
+import { NotAppliedCard, OfflineStrip, StepsBanner, TransferCard } from '../components/ticket/TicketCards';
+import { WorkTab } from '../components/ticket/WorkTab';
+import { TicketTransferDecision } from '../components/TransferDecision';
+import { useTicket } from '../hooks/useTicket';
+import { useTicketPhotos } from '../hooks/useTicketPhotos';
+import { markLastWorked } from '../hooks/useWorkingOn';
+import { lateBarActions } from '../logic/chiefActions';
+import { phoneMoves } from '../logic/moves';
+import { dueChip, priorityTag, stepProgress } from '../logic/myTickets';
+import { photoGroupFor } from '../logic/photos';
+import { blockedText, canEditSteps, menuItems, showsAi, stepsMode, trackerFor, TRACKER_STEPS, type MenuItem, type SuggestionMark } from '../logic/ticketRules';
+import { staleStepEdits } from '../logic/refused';
+import type { RepairsScreenProps } from '../navigation';
+import { useVrmsSession } from '../session';
+import { effectiveBlock } from '../sync/overlay';
+import type { OutboxRow } from '../sync/replayRules';
+import type { TicketDetail, TicketIssue } from '../types';
+import { haptic, showToast } from '../ui/feedback';
+import { Button, Card, DueChip, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from '../ui/primitives';
+import { Sheet, type SheetHandle } from '../ui/Sheet';
+import { ticketOpened } from '../events';
+import { TOUCH, type, ui } from '../ui/tokens';
+
+// VRMS spec 0035 child 0002, T2e with the H3 header (AC-13 to AC-18, AC-20): a pushed screen
+// with no tab bar. The header folds into the top bar on scroll; the bottom bar comes from
+// moves[]; Not applied changes list under the header.
+
+type Tab = 'work' | 'photos' | 'info' | 'history';
+
+export type TicketExtras = {
+  /** The transfer sheet, the Suggest composer and the Suggest card (task 4). */
+  onMenu?: (item: MenuItem, ticket: TicketDetail) => void;
+  renderIssueFooter?: (issue: TicketIssue, ticket: TicketDetail) => ReactNode;
+  /** The issue's suggestion, waiting to send or sent (AC-23). */
+  suggestionOf?: (issueId: string, rows: { waiting: OutboxRow[]; refused: OutboxRow[] }) => SuggestionMark | null;
+  onDismissed?: (row: OutboxRow) => void;
+  suggestableIssues?: (ticket: TicketDetail) => number;
+  /** Takes a move before the screen does (Return and Verify and close open their sheets). */
+  onMove?: (to: string, ticket: TicketDetail) => boolean;
+  renderSheets?: (ticket: TicketDetail, reload: () => Promise<void>) => ReactNode;
+};
+
+export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsScreenProps<'Ticket'> & { extras?: TicketExtras }) {
+  const { userId, offline, permissions } = useVrmsSession();
+  const insets = useSafeAreaInsets();
+  const { ticketId, from = 'Repairs' } = route.params;
+  const state = useTicket(userId, ticketId, !offline);
+  const ticket = state.ticket as TicketDetail | null;
+  const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline);
+  const [tab, setTab] = useState<Tab>('work');
+  const [folded, setFolded] = useState(false);
+  const [barError, setBarError] = useState<string | null>(null);
+  const menu = useRef<SheetHandle>(null);
+  const startSheet = useRef<SheetHandle>(null);
+  const addSheet = useRef<SheetHandle>(null);
+  const reassignSheet = useRef<SheetHandle>(null);
+
+  useEffect(() => {
+    void markLastWorked(ticketId).catch(() => undefined);
+    // AC-32: its notifications read at once, from any way in (Inbox, push, list, Dashboard)
+    ticketOpened(ticketId);
+  }, [ticketId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void state.reload();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
+  );
+
+  // AC-2: a ticket that answers 404 says so and goes back
+  useEffect(() => {
+    if (state.error && /not found|404|can't open/i.test(state.error)) {
+      showToast("You can't open this ticket anymore");
+      navigation.goBack();
+    }
+  }, [navigation, state.error]);
+
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => setFolded(event.nativeEvent.contentOffset.y > 96);
+
+  if (!ticket) {
+    return (
+      <View style={[styles.page, { paddingTop: insets.top }]}>
+        <TopBar from={from} onBack={() => navigation.goBack()} />
+        {state.error ? <ErrorLine message={state.error} onRetry={() => void state.reload()} /> : <SkeletonRows count={3} />}
+      </View>
+    );
+  }
+
+  const progress = stepProgress(ticket);
+  const tracker = trackerFor(ticket.status);
+  // H3: a sent back job shows "Sent back" in amber on the tracker, with the chief's remark
+  const sentBack = Boolean(ticket.lastRejection) && ticket.status === 'IN_PROGRESS';
+  const mode = stepsMode(ticket);
+  // A send still on this phone: the old moves are behind it, so the bar only says it waits
+  const sendWaiting = state.waitingMoveTo === 'FOR_VERIFICATION';
+  const moves = sendWaiting ? [] : phoneMoves(ticket);
+  // The chief opened the full ticket: the same two decisions as the review
+  const deciding = ticket.status === 'FOR_VERIFICATION';
+  // A request still on this phone: a second one would only be refused
+  const asked = state.waiting.some((row) => row.kind === 'transfer.request');
+  const items = menuItems({ ...ticket, canRequestTransfer: ticket.canRequestTransfer && !asked }, extras.suggestableIssues?.(ticket) ?? 0, permissions);
+  // A step edit that lost to someone else's shows on its issue, with Edit steps again (AC-22)
+  const onIssue = new Set(ticket.issues.flatMap((issue) => staleStepEdits(state.refused, issue.id)));
+  const refused = state.refused.filter((row) => !onIssue.has(row));
+  // A late job the chief only oversees: the bar holds Reassign and Move due date
+  const late = moves.length === 0 && !deciding ? lateBarActions(ticket, permissions) : null;
+  const queuedPhotoRows = [...state.waiting, ...state.refused].filter((row) => row.kind === 'ticket.photo');
+
+  const runMove = async (to: string) => {
+    setBarError(null);
+    const result = await state.move({ status: to, lastUpdatedAt: ticket.updatedAt });
+    if (result.ok) {
+      haptic.success();
+      showToast(result.waiting ? 'Saved. It sends when you’re back.' : to === 'IN_PROGRESS' ? 'Work started. Steps are open.' : 'Done');
+    } else {
+      haptic.warning();
+      setBarError(result.message);
+    }
+  };
+
+  const chiefAction = (item: 'reassign' | 'moveDue') => {
+    if (offline) return showToast('Decisions need a connection');
+    if (item === 'reassign') reassignSheet.current?.open();
+    else navigation.navigate('DueDateForm', { ticketId });
+  };
+
+  const pick = (item: MenuItem) => {
+    menu.current?.close();
+    if (item === 'history') setTab('history');
+    else if (item === 'editSteps') navigation.navigate('EditSteps', { ticketId, issueId: ticket.issues[0]?.id ?? '' });
+    else if (item === 'reassign' || item === 'moveDue') chiefAction(item);
+    else extras.onMenu?.(item, ticket);
+  };
+
+  return (
+    <View style={[styles.page, { paddingTop: insets.top }]}>
+      <TopBar
+        from={from}
+        onBack={() => navigation.goBack()}
+        onMore={() => menu.current?.open()}
+        folded={folded ? { plate: ticket.vehiclePlate, count: `${progress.ticked}/${progress.total}` } : null}
+      />
+      <ScrollView onScroll={onScroll} scrollEventThrottle={32} stickyHeaderIndices={[1]} contentContainerStyle={{ paddingBottom: 24 }}>
+        <View style={styles.headerWrap}>
+          <Card style={styles.header}>
+            <View style={styles.headerTop}>
+              <Plate plate={ticket.vehiclePlate} size={24} />
+              <PriorityTag label={priorityTag(ticket.priority)} />
+              <View style={{ flex: 1 }} />
+              <DueChip chip={dueChip(ticket)} />
+            </View>
+            <Text style={styles.truck} numberOfLines={1}>
+              {[ticket.vehicleModel, ticket.garageLocation].filter(Boolean).join(' · ')}
+            </Text>
+            {tracker.kind === 'path' ? (
+              <Tracker
+                steps={TRACKER_STEPS}
+                current={tracker.current}
+                notes={tracker.current === 1 ? { 1: `${progress.ticked}/${progress.total} steps` } : {}}
+                nowLabel={sentBack ? 'Sent back' : undefined}
+                warn={sentBack}
+              />
+            ) : (
+              <Text style={styles.offPath}>{tracker.label}</Text>
+            )}
+            {sentBack && ticket.lastRejection ? (
+              <View style={styles.remark}>
+                <Text style={styles.remarkTitle}>Sent back by {ticket.lastRejection.byName}</Text>
+                <Text style={styles.remarkText}>“{ticket.lastRejection.remarks}”</Text>
+              </View>
+            ) : null}
+          </Card>
+          <TicketTransferDecision
+            ticket={ticket}
+            offline={offline}
+            onDecline={(request) => navigation.navigate('RejectTransferForm', { requestId: request.id, plate: ticket.vehiclePlate, requesterName: request.requester.name, ticketId })}
+            onDecided={() => void state.reload()}
+          />
+          {offline ? <OfflineStrip waiting={state.waiting.length} /> : null}
+          {refused.length > 0 ? (
+            <NotAppliedCard ticket={ticket} rows={refused} onRetry={(row) => void state.retry(row)} onDismiss={(row) => {
+                void state.dismiss(row);
+                extras.onDismissed?.(row);
+              }}
+            />
+          ) : null}
+          <TransferCard ticket={ticket} userId={userId} waiting={state.waiting} offline={offline} />
+        </View>
+        <UnderlineTabs
+          tabs={[
+            { key: 'work', label: 'Work', count: progress.total > 0 ? `${progress.ticked}/${progress.total}` : undefined },
+            { key: 'photos', label: 'Photos', count: photos.before.length + photos.after.length + queuedPhotoRows.length },
+            { key: 'info', label: 'Info' },
+            { key: 'history', label: 'History' },
+          ]}
+          current={tab}
+          onChange={setTab}
+        />
+        {tab === 'work' ? (
+          <WorkTab
+            userId={userId}
+            ticket={ticket}
+            mode={mode}
+            showAi={showsAi(permissions, false)}
+            offline={offline}
+            canEdit={canEditSteps(ticket)}
+            onTick={(issueId, stepId, checked) => {
+              void markLastWorked(ticketId).catch(() => undefined);
+              void state.toggleStep(issueId, stepId, checked);
+            }}
+            onEditSteps={(issueId) => navigation.navigate('EditSteps', { ticketId, issueId })}
+            onSuggestChange={(issue) => extras.onMenu?.('suggest', { ...ticket, issues: [issue] })}
+            renderIssueTop={(issue) => (
+              <StepsBanner
+                issueId={issue.id}
+                waiting={state.waiting}
+                refused={state.refused}
+                offline={offline}
+                onEditAgain={canEditSteps(ticket) ? () => navigation.navigate('EditSteps', { ticketId, issueId: issue.id }) : undefined}
+                onDismiss={(rows) => rows.forEach((row) => void state.dismiss(row))}
+              />
+            )}
+            suggestionOf={(issueId) => extras.suggestionOf?.(issueId, state) ?? null}
+            renderIssueFooter={extras.renderIssueFooter ? (issue) => extras.renderIssueFooter!(issue, ticket) : undefined}
+            onOpenTicket={(id) => navigation.push('Ticket', { ticketId: id, from: 'Repairs' })}
+            onRate={(diagnosisId, rating) =>
+              navigation.navigate('AiRatingForm', {
+                diagnosisId,
+                ...(rating?.helpful === undefined ? {} : { helpful: rating.helpful }),
+                ...(rating?.rating ? { rating: rating.rating } : {}),
+                ...(rating?.comment ? { comment: rating.comment } : {}),
+              })
+            }
+          />
+        ) : null}
+        {tab === 'photos' ? <PhotosTab userId={userId} ticket={ticket} photos={photos} queueRows={queuedPhotoRows} offline={offline} addSheet={addSheet} /> : null}
+        {tab === 'info' ? <InfoTab ticket={ticket} /> : null}
+        {tab === 'history' ? <HistoryTab ticket={ticket} userId={userId} offline={offline} /> : null}
+      </ScrollView>
+      {moves.length > 0 ? (
+        <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
+          {barError ? <Text style={styles.barError}>{barError}</Text> : null}
+          {deciding && offline ? <Text style={styles.barNote}>Decisions need a connection</Text> : null}
+          {moves.map((move) => {
+            const blocked = effectiveBlock(move, state.waiting);
+            if (blocked === 'beforePhoto' && photos.canAdd) return null;
+            const text = blockedText(blocked);
+            return text ? (
+              <Text key={`${move.to}-note`} style={styles.barNote}>
+                {text}
+              </Text>
+            ) : null;
+          })}
+          <View style={styles.barRow}>
+            {ticket.status === 'IN_PROGRESS' && photos.canAdd ? (
+              <Pressable style={styles.camera} onPress={() => addSheet.current?.open()} accessibilityRole="button" accessibilityLabel="Add an After photo">
+                <Camera size={22} color={ui.navy} />
+              </Pressable>
+            ) : null}
+            {moves.map((move) => {
+              const reason = effectiveBlock(move, state.waiting);
+              // The one thing in the way is a photo: the button takes it instead of going grey
+              if (reason === 'beforePhoto' && photos.canAdd) {
+                return <Button key={move.to} label="Take a Before photo" icon={Camera} style={{ flex: 1 }} onPress={() => void photos.add('camera')} />;
+              }
+              const blocked = Boolean(reason) || Boolean(state.waitingMoveTo) || state.moving || (deciding && offline);
+              const label = deciding
+                ? move.to === 'CLOSED'
+                  ? 'Verify and close'
+                  : 'Return'
+                : move.to === 'FOR_VERIFICATION' && ticket.lastRejection
+                  ? 'Send for verification again'
+                  : move.label;
+              return (
+                <Button
+                  key={move.to}
+                  label={label}
+                  icon={move.to === 'CLOSED' ? Check : deciding ? Undo2 : ticket.status === 'ASSIGNED' ? Play : undefined}
+                  tone={deciding && move.to === 'IN_PROGRESS' ? 'line' : 'navy'}
+                  disabled={blocked}
+                  style={{ flex: 1 }}
+                  onPress={() => {
+                    if (extras.onMove?.(move.to, ticket)) return;
+                    if (move.to === 'IN_PROGRESS' && ticket.status === 'ASSIGNED') startSheet.current?.open();
+                    else if (move.to === 'FOR_VERIFICATION') navigation.navigate('SendFlow', { ticketId });
+                    else void runMove(move.to);
+                  }}
+                />
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+      {moves.length === 0 && deciding ? (
+        <View style={[styles.bar, styles.withChief, { paddingBottom: insets.bottom + 12 }]}>
+          <Check size={18} color={ui.ok} strokeWidth={2.6} />
+          <Text style={styles.withChiefText}>
+            <Text style={{ fontWeight: '600' }}>{sendWaiting ? 'Waiting to send.' : 'With the chief.'}</Text> {sendWaiting ? 'It goes to the chief when you’re back.' : 'Your phone tells you when it’s checked.'}
+          </Text>
+        </View>
+      ) : null}
+      {late ? (
+        <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
+          {offline ? <Text style={styles.barNote}>Decisions need a connection</Text> : null}
+          <View style={styles.barRow}>
+            {late.reassign ? <Button label="Reassign" icon={UserRoundCog} tone={late.moveDue ? 'line' : 'navy'} disabled={offline} style={{ flex: 1 }} onPress={() => chiefAction('reassign')} /> : null}
+            {late.moveDue ? <Button label="Move due date" icon={CalendarClock} disabled={offline} style={{ flex: 1 }} onPress={() => chiefAction('moveDue')} /> : null}
+          </View>
+        </View>
+      ) : null}
+      {extras.renderSheets?.(ticket, state.reload)}
+      {chiefCan(items) ? <ReassignSheet sheetRef={reassignSheet} ticket={ticket} userId={userId} offline={offline} onDone={() => void state.reload()} /> : null}
+      <Sheet ref={menu}>
+        <View style={styles.menuHead}>
+          <Text style={styles.menuPlate}>{ticket.vehiclePlate}</Text>
+          <Text style={styles.menuNumber} numberOfLines={1}>
+            {ticket.repairNumber}
+          </Text>
+          <Pressable onPress={() => menu.current?.close()} style={styles.menuClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={6}>
+            <X size={18} color={ui.inkSoft} strokeWidth={2.2} />
+          </Pressable>
+        </View>
+        <View>
+          {items.map((item) => {
+            const { label, hint, Icon } = MENU[item];
+            return (
+              <Pressable
+                key={item}
+                onPress={() => pick(item)}
+                style={({ pressed }) => [styles.menuRow, pressed && { backgroundColor: ui.softPress }]}
+                accessibilityRole="button"
+                accessibilityHint={hint}
+              >
+                <View style={styles.menuIcon}>
+                  <Icon size={20} color={ui.navy} strokeWidth={2} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.menuLabel} maxFontSizeMultiplier={1.3}>
+                    {label}
+                  </Text>
+                  <Text style={styles.menuHint} maxFontSizeMultiplier={1.3}>
+                    {hint}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Sheet>
+      <ConfirmSheet
+        ref={startSheet}
+        icon={Play}
+        title={`Start work on ${ticket.vehiclePlate}?`}
+        body="Steps unlock, and photos from now on count as After. The chief sees it In progress."
+        confirmLabel="Start work"
+        busy={state.moving}
+        onConfirm={() => {
+          startSheet.current?.close();
+          void runMove('IN_PROGRESS');
+        }}
+        onCancel={() => startSheet.current?.close()}
+      />
+      <AddPhotoSheet
+        sheetRef={addSheet}
+        group={photoGroupFor(ticket.workStartedAt)}
+        onPick={(source) => {
+          addSheet.current?.close();
+          void photos.add(source);
+        }}
+      />
+    </View>
+  );
+}
+
+/** AC-13: the "…" menu as an action sheet, an icon and a one line hint per action (T2e). */
+const MENU: Record<MenuItem, { label: string; hint: string; Icon: LucideIcon }> = {
+  transfer: { label: 'Ask for a transfer', hint: 'Hand this truck to another mechanic', Icon: ArrowLeftRight },
+  editSteps: { label: 'Edit steps', hint: 'Add, reword or reorder the checklist', Icon: ListChecks },
+  suggest: { label: 'Suggest a known fix', hint: 'Save what worked for the next mechanic', Icon: Lightbulb },
+  reassign: { label: 'Who’s on this job', hint: 'Add a helper or swap someone', Icon: UserRoundCog },
+  moveDue: { label: 'Move due date', hint: 'Set a new date, with a reason', Icon: CalendarClock },
+  history: { label: 'Full history', hint: 'Past repairs on this truck and this job’s timeline', Icon: History },
+};
+
+function chiefCan(items: MenuItem[]): boolean {
+  return items.includes('reassign');
+}
+
+function TopBar({ from, onBack, onMore, folded = null }: { from: string; onBack: () => void; onMore?: () => void; folded?: { plate: string; count: string } | null }) {
+  return (
+    <View style={[styles.topbar, folded && styles.topbarFolded]}>
+      <Pressable onPress={onBack} style={styles.back} accessibilityRole="button" accessibilityLabel={`Back to ${from}`}>
+        <ChevronLeft size={24} color={ui.navy} />
+        <Text style={styles.backText}>{from}</Text>
+      </Pressable>
+      {folded ? (
+        <View style={styles.foldTitle} pointerEvents="none">
+          <Plate plate={folded.plate} size={16} />
+          <Text style={styles.foldCount}>{folded.count}</Text>
+        </View>
+      ) : null}
+      <View style={{ flex: 1 }} />
+      {onMore ? <IconButton icon={MoreHorizontal} label="More" tone="plain" onPress={onMore} /> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: ui.page },
+  topbar: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 8, backgroundColor: ui.page },
+  topbarFolded: { backgroundColor: ui.card, borderBottomWidth: 1, borderBottomColor: ui.chip },
+  back: { flexDirection: 'row', alignItems: 'center', minHeight: TOUCH, paddingRight: 12 },
+  backText: { color: ui.navy, fontWeight: '600', fontSize: 16 },
+  foldTitle: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  foldCount: { fontFamily: 'monospace', fontSize: 13, fontWeight: '600', color: ui.muted },
+  headerWrap: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 14, gap: 10 },
+  header: { paddingTop: 14, paddingHorizontal: 14, paddingBottom: 12 },
+  headerTop: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  truck: { fontSize: 14, color: ui.body, marginTop: 4 },
+  withChief: { flexDirection: 'row', alignItems: 'center', minHeight: 64 },
+  withChiefText: { flex: 1, fontSize: 15, color: ui.inkSoft },
+  offPath: { marginTop: 12, alignSelf: 'flex-start', fontSize: 13, fontWeight: '700', color: ui.body, backgroundColor: ui.soft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' },
+  remark: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: '#fff8e1', borderWidth: 1, borderColor: ui.backRing },
+  remarkTitle: { fontSize: 13, fontWeight: '600', color: ui.soonFg },
+  remarkText: { fontSize: 15, color: '#5c3800', marginTop: 2, lineHeight: 21 },
+  bar: { paddingHorizontal: 16, paddingTop: 10, backgroundColor: ui.card, borderTopWidth: 1, borderTopColor: ui.chip, gap: 8 },
+  barRow: { flexDirection: 'row', gap: 10 },
+  barNote: { fontSize: 14, color: ui.body },
+  barError: { fontSize: 14, color: ui.lateFg, fontWeight: '600' },
+  camera: { width: 56, minHeight: 52, borderRadius: 16, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
+  menuHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: -6, paddingBottom: 4 },
+  menuPlate: { ...type.plate, fontSize: 17 },
+  menuNumber: { flex: 1, fontFamily: 'monospace', fontSize: 12, color: ui.muted },
+  menuClose: { width: 36, height: 36, borderRadius: 18, backgroundColor: ui.page, alignItems: 'center', justifyContent: 'center' },
+  menuRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 14, marginHorizontal: -12, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14 },
+  menuIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
+  menuLabel: { fontSize: 16, fontWeight: '600', color: ui.ink },
+  menuHint: { fontSize: 13, fontWeight: '500', color: ui.muted, marginTop: 1 },
+});

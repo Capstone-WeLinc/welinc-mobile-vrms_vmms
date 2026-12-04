@@ -1,0 +1,96 @@
+import { chiefActions, dayText, dueAtOf, dueBody, dueDateError, isoWithOffset, lateBarActions, quickDuePicks, stepDay, stepTime, teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText, timeText } from '../logic/chiefActions';
+import type { RosterRow } from '../logic/decisions';
+import { menuItems } from '../logic/ticketRules';
+import type { TicketDetail, VrmsPermissions } from '../types';
+
+// The chief's Reassign and Move due date on a late ticket (welinc-backend-vrms PUT
+// /vrms/repairs/:id/assignments and PUT /vrms/repairs/:id/due-date).
+
+const perms = (keys: string[]): VrmsPermissions => ({ keys, version: 1, modules: {}, inRoster: false });
+const CHIEF = perms(['ticket.assign', 'ticket.due_date.edit', 'ticket.verify', 'ticket.view_all']);
+const NOW = new Date(2026, 11, 4, 14, 30);
+const ticket = (extra: Partial<TicketDetail> = {}) =>
+  ({ status: 'IN_PROGRESS', can: { assign: true }, dueAt: new Date(2026, 11, 2, 17).toISOString(), dueSoonAt: null, canRequestTransfer: false, ...extra }) as TicketDetail;
+
+describe('chiefActions', () => {
+  it('lets a chief reassign a job still in the garage and move any open date', () => {
+    expect(chiefActions(ticket(), CHIEF)).toEqual({ reassign: true, moveDue: true });
+    expect(chiefActions(ticket({ status: 'OUTSOURCED' }), CHIEF)).toEqual({ reassign: false, moveDue: true });
+    expect(chiefActions(ticket({ status: 'CLOSED' }), CHIEF)).toEqual({ reassign: false, moveDue: false });
+  });
+
+  it('gives a mechanic neither', () => {
+    expect(chiefActions(ticket({ can: { assign: false } as TicketDetail['can'] }), perms(['ticket.work']))).toEqual({ reassign: false, moveDue: false });
+  });
+
+  it('puts them in the bar only when the ticket is late', () => {
+    expect(lateBarActions(ticket(), CHIEF, NOW)).toEqual({ reassign: true, moveDue: true });
+    expect(lateBarActions(ticket({ dueAt: new Date(2026, 11, 6, 17).toISOString() }), CHIEF, NOW)).toBeNull();
+    expect(lateBarActions(ticket({ can: { assign: false } as TicketDetail['can'] }), perms([]), NOW)).toBeNull();
+  });
+
+  it('adds them to the … menu before Full history', () => {
+    expect(menuItems(ticket(), 0, CHIEF)).toEqual(['reassign', 'moveDue', 'history']);
+  });
+});
+
+describe("who's on this job", () => {
+  const row = (mechanicId: string, extra: Partial<RosterRow> = {}): RosterRow => ({ mechanicId, name: mechanicId, isActive: true, assignable: true, total: 1, occupied: false, ...extra });
+
+  it('lists those on it first (even unassignable now), then free people, then the lightest load', () => {
+    const rows = [row('busy', { occupied: true, total: 0 }), row('heavy', { total: 3 }), row('gone', { isActive: false }), row('no', { assignable: false }), row('kept', { assignable: false }), row('light', { total: 0 })];
+    expect(teamChoices(rows, new Set(['kept'])).map((one) => one.mechanicId)).toEqual(['kept', 'light', 'heavy', 'busy']);
+  });
+
+  it('sends the whole list, those kept first in their order', () => {
+    expect(teamBody(['p', 'q'], new Set(['a', 'q']), 'u')).toEqual({ mechanics: [{ id: 'q' }, { id: 'a' }], lastUpdatedAt: 'u' });
+  });
+
+  it('names the change on Save', () => {
+    const current = [{ id: 'p', name: 'Pedro Santos' }];
+    const names = new Map([['a', 'Ana Cruz'], ['b', 'Ben Lim'], ['c', 'Carl Uy']]);
+    const label = (ids: string[]) => teamSaveLabel(teamChange(current, new Set(ids), names));
+    expect(label(['p'])).toBeNull();
+    expect(label(['p', 'a'])).toBe('Add Ana');
+    expect(label(['p', 'a', 'b'])).toBe('Add Ana and Ben');
+    expect(label(['p', 'a', 'b', 'c'])).toBe('Add 3 people');
+    expect(label(['a'])).toBe('Replace Pedro with Ana');
+    expect(label(['a', 'b'])).toBe('Add 2, remove 1');
+    expect(teamSaveLabel(teamChange([...current, { id: 'q', name: 'Quin Reyes' }], new Set(['q']), names))).toBe('Remove Pedro');
+  });
+
+  it('says it after the save', () => {
+    expect(teamSavedText('KAB 123', { added: ['Ana Cruz'], removed: ['Pedro'] })).toBe('Ana is on KAB 123 now');
+    expect(teamSavedText('KAB 123', { added: [], removed: ['Pedro'] })).toBe('KAB 123’s team changed');
+  });
+});
+
+describe('move due date', () => {
+  it('hides quick picks already past (Today 17:00 after five)', () => {
+    expect(quickDuePicks(NOW).map((one) => one.id)).toEqual(['today', 'tomorrow', 'two', 'week']);
+    expect(quickDuePicks(new Date(2026, 11, 4, 17, 5)).map((one) => one.id)).toEqual(['tomorrow', 'two', 'week']);
+  });
+
+  it('steps days from today to 90 out and times by half hours within the day', () => {
+    expect(stepDay({ offset: 0, minutes: 600 }, -1)).toEqual({ offset: 0, minutes: 600 });
+    expect(stepDay({ offset: 90, minutes: 600 }, 1).offset).toBe(90);
+    expect(stepTime({ offset: 1, minutes: 0 }, -1).minutes).toBe(0);
+    expect(stepTime({ offset: 1, minutes: 1410 }, 1).minutes).toBe(1410);
+    expect(stepTime({ offset: 1, minutes: 1020 }, 1).minutes).toBe(1050);
+    expect([dayText(0, NOW), dayText(1, NOW), timeText(1050)]).toEqual(['Today', 'Tomorrow', '17:30']);
+  });
+
+  it('builds the local moment and sends it with the phone’s offset', () => {
+    const at = dueAtOf({ offset: 1, minutes: 17 * 60 }, NOW);
+    expect([at.getDate(), at.getHours(), at.getMinutes()]).toEqual([5, 17, 0]);
+    expect(isoWithOffset(at)).toMatch(/^2026-12-05T17:00:00[+-]\d{2}:\d{2}$/);
+    expect(new Date(isoWithOffset(at)).getTime()).toBe(at.getTime());
+    expect(dueBody(at, '  Waiting for parts ', 'u')).toEqual({ dueAt: isoWithOffset(at), reason: 'Waiting for parts', lastUpdatedAt: 'u' });
+  });
+
+  it('takes a time after now and at most 90 days out, as the server does', () => {
+    expect(dueDateError(new Date(2026, 11, 4, 14, 0), NOW)).toBe('Pick a time after now');
+    expect(dueDateError(new Date(2027, 3, 1), NOW)).toMatch(/90 days/);
+    expect(dueDateError(dueAtOf({ offset: 1, minutes: 600 }, NOW), NOW)).toBeNull();
+  });
+});

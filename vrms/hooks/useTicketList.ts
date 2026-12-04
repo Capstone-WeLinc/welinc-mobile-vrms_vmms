@@ -17,17 +17,22 @@ import type { TicketPage, TicketView } from '../types';
 const ROUTES: Record<TicketList, { url: string; params: Record<string, string> }> = {
   mine: { url: '/vrms/repairs', params: { view: 'mine' } },
   history: { url: '/vrms/repairs/history', params: {} },
+  signoff: { url: '/vrms/repairs', params: { view: 'signoff' } },
+  done: { url: '/vrms/repairs', params: { view: 'done' } },
 };
 
 const FAILED: Record<TicketList, string> = {
   mine: 'Unable to load your tickets.',
   history: 'Unable to load your history.',
+  signoff: 'Unable to load the jobs to check.',
+  done: 'Unable to load your finished jobs.',
 };
 
 // VRMS spec 0035, AC-5, AC-6 and AC-14: My tickets and History, read from the cache and
 // refreshed when the tab opens, on pull, and when the app comes back to the foreground.
 // A History search asks the server and is not cached; offline it filters the cached copy.
-export function useTicketList(userId: string, list: TicketList, search = '') {
+/** `enabled` false: a list this person can't have (My tickets outside the roster answers 403). */
+export function useTicketList(userId: string, list: TicketList, search = '', enabled = true) {
   const [tickets, setTickets] = useState<TicketView[]>([]);
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -71,7 +76,7 @@ export function useTicketList(userId: string, list: TicketList, search = '') {
       // The cached copy adds this phone's waiting changes (child 0001, AC-3)
       setTickets(await readList(userId, list));
       // Child 0001, AC-1: the details follow in the background, so every ticket opens offline
-      if (list === 'mine') void prefetchDetails(userId).catch(() => undefined);
+      if (list === 'mine' || (list === 'done' && page === 1)) void prefetchDetails(userId).catch(() => undefined);
     },
     [list, term, userId],
   );
@@ -86,6 +91,12 @@ export function useTicketList(userId: string, list: TicketList, search = '') {
   const refresh = useCallback(
     async (pull = false) => {
       const request = ++latest.current;
+      if (!enabled) {
+        setTickets([]);
+        setError(null);
+        setLoading(false);
+        return;
+      }
       busy.current = true;
       if (pull) {
         setRefreshing(true);
@@ -110,7 +121,7 @@ export function useTicketList(userId: string, list: TicketList, search = '') {
         }
       }
     },
-    [fetchPage, list, showCached, userId],
+    [enabled, fetchPage, list, showCached, userId],
   );
 
   const loadMore = useCallback(async () => {
@@ -134,6 +145,7 @@ export function useTicketList(userId: string, list: TicketList, search = '') {
     // The server is asked at once; the cached copy shows meanwhile if it comes first
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
+    if (!enabled) return;
     void (async () => {
       try {
         await pruneOtherOwners(userId);
@@ -153,7 +165,7 @@ export function useTicketList(userId: string, list: TicketList, search = '') {
       active = false;
       stop();
     };
-  }, [list, refresh, showCached, userId]);
+  }, [enabled, list, refresh, showCached, userId]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -162,5 +174,5 @@ export function useTicketList(userId: string, list: TicketList, search = '') {
     return () => subscription.remove();
   }, [refresh]);
 
-  return { tickets, fetchedAt, loading, refreshing, loadingMore, offline, error, refresh, loadMore };
+  return { tickets, total, fetchedAt, loading, refreshing, loadingMore, offline, error, refresh, loadMore };
 }

@@ -1,5 +1,6 @@
 // VRMS spec 0035: the slices of welinc-backend-vrms's answers the phone reads
-// (repairs.response.ts). Costs are never read here: the server nulls them for mechanics.
+// (repairs.response.ts, transfer-requests.dto.ts, knowledge-entries.service.ts). Costs are
+// never read on a mechanic's screens: the server nulls them for mechanics.
 
 export type RepairStatus =
   | 'OPEN'
@@ -17,19 +18,48 @@ export type TicketStep = {
   position: number;
   text: string;
   checkedAt: string | null;
+  /** `TEMPLATE` (from the known fix) or `ADDED` (child 0002, AC-22 and AC-23). */
+  origin?: string;
+  editedAt?: string | null;
 };
+
+/** The issue's linked known fix, as the ticket carries it (the Safety strip, AC-14). */
+export type TicketKnowledgeEntry = {
+  id: string;
+  name?: string;
+  status?: string;
+  safetyNotes?: string | null;
+  parts?: string[];
+  typicalHours?: number | null;
+  estimatedHours?: number | null;
+};
+
+/** Child 0002, AC-37: present once the server's row facts ship; null without `knowledge.suggest`. */
+export type KnowledgeHint = { recurringCount: number; recurring: boolean; suggestionOpen: boolean };
 
 export type TicketIssue = {
   id: string;
   description: string;
+  categoryId?: string | null;
   categoryName: string | null;
-  knowledgeEntry: { id: string } | null;
+  knowledgeEntry: TicketKnowledgeEntry | null;
+  checklistVersion?: number;
   steps: TicketStep[];
   resolutionNote: string | null;
   hoursSpent: number | null;
   followedKnownFix: boolean | null;
   resolvedAt: string | null;
+  knowledgeHint?: KnowledgeHint | null;
 };
+
+/** The ticket's abilities for the caller (`can`); the phone decides buttons from these, never a role. */
+export type TicketAbilities = {
+  work: boolean;
+  verify: boolean;
+  editCosts: boolean;
+  assign: boolean;
+  editChecklist: boolean;
+} & Record<string, boolean>;
 
 export type TicketView = {
   id: string;
@@ -37,15 +67,27 @@ export type TicketView = {
   status: RepairStatus | string;
   vehiclePlate: string;
   vehicleModel: string;
+  vehicleId?: string;
   driverName: string | null;
   garageLocation: string;
+  odometerReading?: number;
   priority: string;
   dueAt: string | null;
+  dueAtSource?: string | null;
+  dueSoonAt?: string | null;
   issueDescription: string;
+  createdAt?: string;
   updatedAt: string;
+  statusChangedAt?: string;
   closedAt: string | null;
   issues: TicketIssue[];
   mechanics: { id: string; name: string }[];
+  transferPending?: boolean;
+  can?: TicketAbilities;
+  /** Child 0002, AC-36 (server task 5): absent until it ships, so the phone hides what it feeds. */
+  sendBackCount?: number;
+  afterPhotoCount?: number | null;
+  afterPhotoThumbUrl?: string | null;
   /** Child 0001, AC-3: this phone's waiting changes for the ticket (from the cache, never the server). */
   pendingCount?: number;
 };
@@ -58,9 +100,69 @@ export type TicketMove = {
   blockedBy: string | null;
 };
 
+export type TransferPersonRef = { id: string; name: string };
+
+/** The waiting request on a ticket (spec 0034, AC-4). */
+export type TransferRequestView = {
+  id: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | string;
+  requester: TransferPersonRef;
+  requestedByUserId: string;
+  reason: { id: string; name: string };
+  note: string | null;
+  suggestedMechanic: TransferPersonRef | null;
+  createdAt: string;
+  canDecide: boolean;
+  canWithdraw: boolean;
+};
+
 export type TicketDetail = TicketView & {
   moves: TicketMove[];
   workStartedAt: string | null;
+  lastRejection?: { remarks: string; byName: string; at: string } | null;
+  truckInVmms?: boolean;
+  transferRequest?: TransferRequestView | null;
+  canRequestTransfer?: boolean;
+  /** Present on a detail read by a cost editor; the phone's close sheet reads it (AC-28). */
+  partsCost?: number | null;
+  laborCost?: number | null;
 };
 
 export type TicketPage = { data: TicketView[]; total: number };
+
+/** One waiting request in the chief's queue (spec 0034, AC-13). */
+export type TransferQueueItem = {
+  id: string;
+  repairTicketId: string;
+  repairNumber: string;
+  vehiclePlate: string;
+  ticketStatus: string;
+  requesterName: string;
+  reason: string;
+  note: string | null;
+  createdAt: string;
+};
+
+export type TransferQueue = { items: TransferQueueItem[]; waitingCount: number };
+
+/** `GET /vrms/knowledge/entries/:id` (the known fix sheet, AC-24). */
+export type KnowledgeEntryDetail = {
+  id: string;
+  name: string;
+  status: string;
+  symptoms: string | null;
+  safetyNotes: string | null;
+  estimatedHours: number | null;
+  steps: { position: number; text: string }[];
+  parts: { position: number; name: string }[];
+  stats: { seenCount: number; typicalHours: number | null; lastSeenAt?: string | null };
+  repeatVehicles: { plate: string; count: number }[];
+};
+
+/** `GET /vrms/permissions/me` (spec 0011 AC-16, spec 0027): read at sign in and on foreground. */
+export type VrmsPermissions = {
+  keys: string[];
+  version: number | string;
+  modules: Record<string, boolean>;
+  inRoster: boolean;
+};

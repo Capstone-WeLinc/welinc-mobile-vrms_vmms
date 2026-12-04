@@ -1,23 +1,64 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { getDatabase } from '../../database/database';
+import { ticketsChanged, vrmsDataCleared } from '../events';
 import {
+  LIST_FLAG,
+  PAGE_SIZE,
   VRMS_SCHEMA_VERSION,
+  canDropTicket,
+  linkedEntryIds,
   mergeDetail,
   mergeListItem,
   sortKeyFor,
   type CachedTicketRow,
+  type ListFlag,
+  type TicketList,
 } from '../logic/cacheRules';
-import type { TicketDetail, TicketView } from '../types';
+import type {
+  KnowledgeEntryDetail,
+  TicketDetail,
+  TicketView,
+  TransferQueue,
+  TransferQueueItem,
+} from '../types';
+
+export type { TicketList } from '../logic/cacheRules';
 
 // VRMS spec 0035, cross child contract: VRMS's tables live in VMMS's `vmms_mobile.db`, created
 // here with CREATE TABLE IF NOT EXISTS and versioned by the `vrms_schema_version` row in
-// `sync_metadata`, never by VMMS's PRAGMA user_version.
+// `sync_metadata`, never by VMMS's PRAGMA user_version. Each upgrade step is idempotent, so a
+// version 1 or 2 database upgrades in place and its outbox rows stay.
 
-const META_MINE_FETCHED = 'vrms_mine_fetched_at';
-const META_HISTORY_FETCHED = 'vrms_history_fetched_at';
+const LIST_FETCHED: Record<TicketList, string> = {
+  mine: 'vrms_mine_fetched_at',
+  history: 'vrms_history_fetched_at',
+  signoff: 'vrms_signoff_fetched_at',
+  done: 'vrms_done_fetched_at',
+};
+
+/** Child 0002's `sync_metadata` rows (VRMS keys only). All of them belong to one person. */
+export type VrmsMetaKey =
+  | 'vrms_permissions'
+  | 'vrms_last_worked_ticket'
+  | 'vrms_suggestions_local'
+  | 'vrms_inbox_page'
+  | 'vrms_transfers_meta'
+  | 'vrms_recent_people'
+  | 'vrms_transfer_options'
+  | 'vrms_ai_ratings'
+  | `vrms_send_draft_${string}`;
+const META_OWNER = 'vrms_meta_owner';
+const SCHEMA_KEY = 'vrms_schema_version';
 
 let ready: Promise<SQLiteDatabase> | null = null;
+
+async function addColumnIfMissing(database: SQLiteDatabase, table: string, column: string, definition: string) {
+  const columns = await database.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`);
+  if (!columns.some((existing) => existing.name === column)) {
+    await database.execAsync(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
 
 export async function ensureVrmsTables(db?: SQLiteDatabase): Promise<SQLiteDatabase> {
   const database = db ?? (await getDatabase());
@@ -51,15 +92,27 @@ export async function ensureVrmsTables(db?: SQLiteDatabase): Promise<SQLiteDatab
       updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_sync_outbox_owner_state ON sync_outbox(owner_user_id, state, target_id, created_at);
+    CREATE TABLE IF NOT EXISTS vrms_transfer_requests (
+      id TEXT PRIMARY KEY NOT NULL,
+      owner_user_id TEXT NOT NULL,
+      json TEXT NOT NULL,
+      fetched_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS vrms_knowledge_entries (
+      id TEXT PRIMARY KEY NOT NULL,
+      owner_user_id TEXT NOT NULL,
+      json TEXT NOT NULL,
+      fetched_at TEXT NOT NULL
+    );
   `);
   // Version 2 (child 0001): the waiting count on each cached ticket
-  const columns = await database.getAllAsync<{ name: string }>('PRAGMA table_info(vrms_tickets)');
-  if (!columns.some((column) => column.name === 'pending_count')) {
-    await database.execAsync('ALTER TABLE vrms_tickets ADD COLUMN pending_count INTEGER NOT NULL DEFAULT 0');
-  }
+  await addColumnIfMissing(database, 'vrms_tickets', 'pending_count', 'INTEGER NOT NULL DEFAULT 0');
+  // Version 3 (child 0002, AC-39): the chief's To check list and the Done tab
+  await addColumnIfMissing(database, 'vrms_tickets', 'in_signoff', 'INTEGER NOT NULL DEFAULT 0');
+  await addColumnIfMissing(database, 'vrms_tickets', 'in_done', 'INTEGER NOT NULL DEFAULT 0');
   await database.runAsync(
     'INSERT OR REPLACE INTO sync_metadata (key, value) VALUES (?, ?)',
-    'vrms_schema_version',
+    SCHEMA_KEY,
     String(VRMS_SCHEMA_VERSION),
   );
   return database;
@@ -77,8 +130,8 @@ export async function vrmsDb(): Promise<SQLiteDatabase> {
 async function writeRow(database: SQLiteDatabase, row: CachedTicketRow): Promise<void> {
   await database.runAsync(
     `INSERT OR REPLACE INTO vrms_tickets
-      (id, owner_user_id, json, has_detail, in_mine, in_history, sort_key, updated_at, fetched_at, pending_count)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
+      (id, owner_user_id, json, has_detail, in_mine, in_history, in_signoff, in_done, sort_key, updated_at, fetched_at, pending_count)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
         (SELECT COUNT(*) FROM sync_outbox WHERE target_id = ? AND owner_user_id = ? AND state <> 'not_applied'))`,
     row.id,
     row.owner_user_id,
@@ -86,6 +139,8 @@ async function writeRow(database: SQLiteDatabase, row: CachedTicketRow): Promise
     row.has_detail,
     row.in_mine,
     row.in_history,
+    row.in_signoff ?? 0,
+    row.in_done ?? 0,
     row.sort_key,
     row.updated_at,
     row.fetched_at,
@@ -98,24 +153,60 @@ async function readRow(database: SQLiteDatabase, id: string): Promise<CachedTick
   return database.getFirstAsync<CachedTicketRow>('SELECT * FROM vrms_tickets WHERE id = ?', id);
 }
 
-/** Rows another person cached on this phone go at sign in. */
+/** Rows and VRMS keys another person left on this phone go at sign in (child 0001 AC-11). */
 export async function pruneOtherOwners(ownerUserId: string): Promise<void> {
   const database = await vrmsDb();
-  await database.runAsync('DELETE FROM vrms_tickets WHERE owner_user_id <> ?', ownerUserId);
+  await database.withTransactionAsync(async () => {
+    await database.runAsync('DELETE FROM vrms_tickets WHERE owner_user_id <> ?', ownerUserId);
+    await database.runAsync('DELETE FROM vrms_transfer_requests WHERE owner_user_id <> ?', ownerUserId);
+    await database.runAsync('DELETE FROM vrms_knowledge_entries WHERE owner_user_id <> ?', ownerUserId);
+    const owner = await database.getFirstAsync<{ value: string }>(
+      'SELECT value FROM sync_metadata WHERE key = ?',
+      META_OWNER,
+    );
+    if (owner?.value !== ownerUserId) {
+      await deletePersonKeys(database);
+      await database.runAsync('INSERT OR REPLACE INTO sync_metadata (key, value) VALUES (?, ?)', META_OWNER, ownerUserId);
+    }
+  });
 }
 
-export type TicketList = 'mine' | 'history';
+async function deletePersonKeys(database: SQLiteDatabase): Promise<void> {
+  await database.runAsync(
+    "DELETE FROM sync_metadata WHERE key LIKE 'vrms\\_%' ESCAPE '\\' AND key <> ?",
+    SCHEMA_KEY,
+  );
+}
 
-const LIST_FLAG: Record<TicketList, 'in_mine' | 'in_history'> = {
-  mine: 'in_mine',
-  history: 'in_history',
-};
-const LIST_FETCHED: Record<TicketList, string> = {
-  mine: META_MINE_FETCHED,
-  history: META_HISTORY_FETCHED,
-};
+/**
+ * AC-39: after a refresh, a cached ticket that no list holds and no queued change targets goes,
+ * and so does every known fix no remaining ticket links.
+ */
+async function sweep(database: SQLiteDatabase, ownerUserId: string): Promise<void> {
+  const rows = await database.getAllAsync<Pick<CachedTicketRow, 'id' | ListFlag> & { queued: number }>(
+    `SELECT t.id, t.in_mine, t.in_history, t.in_signoff, t.in_done,
+       (SELECT COUNT(*) FROM sync_outbox o WHERE o.target_id = t.id AND o.owner_user_id = t.owner_user_id) AS queued
+     FROM vrms_tickets t WHERE t.owner_user_id = ?`,
+    ownerUserId,
+  );
+  for (const row of rows) {
+    if (canDropTicket(row, row.queued)) await database.runAsync('DELETE FROM vrms_tickets WHERE id = ?', row.id);
+  }
+  const kept = await database.getAllAsync<{ json: string }>(
+    'SELECT json FROM vrms_tickets WHERE owner_user_id = ?',
+    ownerUserId,
+  );
+  const linked = linkedEntryIds(kept.map((row) => JSON.parse(row.json) as TicketView));
+  const entries = await database.getAllAsync<{ id: string }>(
+    'SELECT id FROM vrms_knowledge_entries WHERE owner_user_id = ?',
+    ownerUserId,
+  );
+  for (const entry of entries) {
+    if (!linked.has(entry.id)) await database.runAsync('DELETE FROM vrms_knowledge_entries WHERE id = ?', entry.id);
+  }
+}
 
-/** Write one page of a list (AC-5, AC-14). Page 1 replaces that list's flags in the same transaction. */
+/** Write one page of a list. Page 1 replaces that list's flags in the same transaction. */
 export async function saveListPage(
   ownerUserId: string,
   list: TicketList,
@@ -143,12 +234,14 @@ export async function saveListPage(
         }),
       );
     }
+    if (page === 1) await sweep(database, ownerUserId);
     await database.runAsync(
       'INSERT OR REPLACE INTO sync_metadata (key, value) VALUES (?, ?)',
       LIST_FETCHED[list],
       fetchedAt,
     );
   });
+  ticketsChanged();
 }
 
 export async function readList(ownerUserId: string, list: TicketList): Promise<TicketView[]> {
@@ -158,6 +251,22 @@ export async function readList(ownerUserId: string, list: TicketList): Promise<T
     ownerUserId,
   );
   return rows.map((row) => ({ ...(JSON.parse(row.json) as TicketView), pendingCount: row.pending_count ?? 0 }));
+}
+
+/** Every cached ticket of this person with the lists it sits in (search, the Today list). */
+export async function readCachedTickets(
+  ownerUserId: string,
+): Promise<{ ticket: TicketView | TicketDetail; hasDetail: boolean; lists: TicketList[] }[]> {
+  const database = await vrmsDb();
+  const rows = await database.getAllAsync<CachedTicketRow>(
+    'SELECT * FROM vrms_tickets WHERE owner_user_id = ? ORDER BY sort_key',
+    ownerUserId,
+  );
+  return rows.map((row) => ({
+    ticket: { ...(JSON.parse(row.json) as TicketView), pendingCount: row.pending_count ?? 0 },
+    hasDetail: row.has_detail === 1,
+    lists: (Object.keys(LIST_FLAG) as TicketList[]).filter((list) => row[LIST_FLAG[list]] === 1),
+  }));
 }
 
 export async function listFetchedAt(list: TicketList): Promise<string | null> {
@@ -177,6 +286,25 @@ export async function saveDetail(
   const database = await vrmsDb();
   const existing = await readRow(database, detail.id);
   await writeRow(database, mergeDetail(existing, detail, { ownerUserId, fetchedAt }));
+  ticketsChanged();
+}
+
+/** Changes one cached ticket's JSON in place (its flags, detail mark and times stay). */
+export async function patchCachedTicket<T extends TicketView | TicketDetail>(
+  ownerUserId: string,
+  id: string,
+  change: (ticket: T) => T,
+): Promise<void> {
+  const database = await vrmsDb();
+  const row = await database.getFirstAsync<{ json: string }>(
+    'SELECT json FROM vrms_tickets WHERE id = ? AND owner_user_id = ?',
+    id,
+    ownerUserId,
+  );
+  if (!row) return;
+  const next = change(JSON.parse(row.json) as T);
+  await database.runAsync('UPDATE vrms_tickets SET json = ? WHERE id = ? AND owner_user_id = ?', JSON.stringify(next), id, ownerUserId);
+  ticketsChanged();
 }
 
 /** The cached copy of one ticket: the detail when fetched before, else the list copy. */
@@ -194,24 +322,143 @@ export async function readTicket(
   return { ticket: JSON.parse(row.json), hasDetail: row.has_detail === 1, fetchedAt: row.fetched_at };
 }
 
-/** Child 0001, AC-1: My tickets rows with no current detail, in list order, at most `limit`. */
+/**
+ * Child 0001 AC-1 and child 0002 AC-9: My tickets rows, then the first Done page, with no
+ * current detail, in list order, at most `limit`.
+ */
 export async function idsNeedingDetail(ownerUserId: string, limit: number): Promise<string[]> {
   const database = await vrmsDb();
   const rows = await database.getAllAsync<{ id: string }>(
-    'SELECT id FROM vrms_tickets WHERE owner_user_id = ? AND in_mine = 1 AND has_detail = 0 ORDER BY sort_key LIMIT ?',
+    `SELECT id FROM vrms_tickets
+     WHERE owner_user_id = ? AND has_detail = 0 AND (in_mine = 1 OR (in_done = 1 AND sort_key < ?))
+     ORDER BY in_mine DESC, sort_key LIMIT ?`,
     ownerUserId,
+    PAGE_SIZE,
     limit,
   );
   return rows.map((row) => row.id);
 }
 
-/** Sign out: every VRMS row goes, beside VMMS's clearDatabase(). */
+/** The ids of known fixes linked by cached details whose copy is missing on the phone (AC-24). */
+export async function entryIdsNeedingCopy(ownerUserId: string): Promise<string[]> {
+  const database = await vrmsDb();
+  const rows = await database.getAllAsync<{ json: string }>(
+    'SELECT json FROM vrms_tickets WHERE owner_user_id = ? AND has_detail = 1',
+    ownerUserId,
+  );
+  const linked = linkedEntryIds(rows.map((row) => JSON.parse(row.json) as TicketView));
+  const have = await database.getAllAsync<{ id: string }>(
+    'SELECT id FROM vrms_knowledge_entries WHERE owner_user_id = ?',
+    ownerUserId,
+  );
+  for (const entry of have) linked.delete(entry.id);
+  return [...linked];
+}
+
+// --- The known fix copies (AC-24) ---
+
+export async function saveKnowledgeEntry(
+  ownerUserId: string,
+  entry: KnowledgeEntryDetail,
+  fetchedAt: string = new Date().toISOString(),
+): Promise<void> {
+  const database = await vrmsDb();
+  await database.runAsync(
+    'INSERT OR REPLACE INTO vrms_knowledge_entries (id, owner_user_id, json, fetched_at) VALUES (?, ?, ?, ?)',
+    entry.id,
+    ownerUserId,
+    JSON.stringify(entry),
+    fetchedAt,
+  );
+}
+
+/** A 404 means the entry is gone or not readable: drop the copy too. */
+export async function dropKnowledgeEntry(ownerUserId: string, id: string): Promise<void> {
+  const database = await vrmsDb();
+  await database.runAsync('DELETE FROM vrms_knowledge_entries WHERE id = ? AND owner_user_id = ?', id, ownerUserId);
+}
+
+export async function readKnowledgeEntry(
+  ownerUserId: string,
+  id: string,
+): Promise<{ entry: KnowledgeEntryDetail; fetchedAt: string } | null> {
+  const database = await vrmsDb();
+  const row = await database.getFirstAsync<{ json: string; fetched_at: string }>(
+    'SELECT json, fetched_at FROM vrms_knowledge_entries WHERE id = ? AND owner_user_id = ?',
+    id,
+    ownerUserId,
+  );
+  return row ? { entry: JSON.parse(row.json) as KnowledgeEntryDetail, fetchedAt: row.fetched_at } : null;
+}
+
+// --- The chief's transfer queue (AC-25) ---
+
+/** Replaced on each refresh, in one transaction. */
+export async function saveTransferQueue(
+  ownerUserId: string,
+  queue: TransferQueue,
+  fetchedAt: string = new Date().toISOString(),
+): Promise<void> {
+  const database = await vrmsDb();
+  await database.withTransactionAsync(async () => {
+    await database.runAsync('DELETE FROM vrms_transfer_requests WHERE owner_user_id = ?', ownerUserId);
+    for (const item of queue.items) {
+      await database.runAsync(
+        'INSERT OR REPLACE INTO vrms_transfer_requests (id, owner_user_id, json, fetched_at) VALUES (?, ?, ?, ?)',
+        item.id,
+        ownerUserId,
+        JSON.stringify(item),
+        fetchedAt,
+      );
+    }
+    await database.runAsync(
+      'INSERT OR REPLACE INTO sync_metadata (key, value) VALUES (?, ?)',
+      'vrms_transfers_meta',
+      JSON.stringify({ waitingCount: queue.waitingCount, fetchedAt }),
+    );
+  });
+}
+
+export async function readTransferQueue(ownerUserId: string): Promise<(TransferQueue & { fetchedAt: string | null }) | null> {
+  const database = await vrmsDb();
+  const meta = await readMeta<{ waitingCount: number; fetchedAt: string }>('vrms_transfers_meta');
+  if (!meta) return null;
+  const rows = await database.getAllAsync<{ json: string }>(
+    'SELECT json FROM vrms_transfer_requests WHERE owner_user_id = ?',
+    ownerUserId,
+  );
+  const items = rows
+    .map((row) => JSON.parse(row.json) as TransferQueueItem)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return { items, waitingCount: meta.waitingCount, fetchedAt: meta.fetchedAt };
+}
+
+// --- VRMS keys in sync_metadata (child 0002's data model) ---
+
+export async function readMeta<T>(key: VrmsMetaKey): Promise<T | null> {
+  const database = await vrmsDb();
+  const row = await database.getFirstAsync<{ value: string }>('SELECT value FROM sync_metadata WHERE key = ?', key);
+  if (!row) return null;
+  try {
+    return JSON.parse(row.value) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeMeta(key: VrmsMetaKey, value: unknown): Promise<void> {
+  const database = await vrmsDb();
+  await database.runAsync('INSERT OR REPLACE INTO sync_metadata (key, value) VALUES (?, ?)', key, JSON.stringify(value));
+}
+
+/** Sign out: every VRMS row and key goes, beside VMMS's clearDatabase(). The outbox has its own clear. */
 export async function clearVrmsData(): Promise<void> {
   const database = await vrmsDb();
-  await database.runAsync('DELETE FROM vrms_tickets');
-  await database.runAsync(
-    'DELETE FROM sync_metadata WHERE key IN (?, ?)',
-    META_MINE_FETCHED,
-    META_HISTORY_FETCHED,
-  );
+  await database.withTransactionAsync(async () => {
+    await database.runAsync('DELETE FROM vrms_tickets');
+    await database.runAsync('DELETE FROM vrms_transfer_requests');
+    await database.runAsync('DELETE FROM vrms_knowledge_entries');
+    await deletePersonKeys(database);
+  });
+  vrmsDataCleared();
 }

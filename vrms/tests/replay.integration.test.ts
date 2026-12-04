@@ -65,6 +65,9 @@ function fakeStore(rows: OutboxRow[]) {
       Object.assign(rows.find((r) => r.id === id)!, { state: "not_applied", last_error: reason });
     },
     saveDetail: async () => undefined,
+    applyStep: async (_owner, ticket, step, checkedAt) => {
+      log.push(`cached ${ticket} ${step.stepId} ${checkedAt ?? "unticked"}`);
+    },
   };
   return { store, log };
 }
@@ -88,6 +91,13 @@ function fakeApi(over: Partial<ReplayApi> = {}): ReplayApi & { calls: string[] }
     uploadPhoto: async (_id, file) => {
       calls.push(`photo ${file}`);
     },
+    // Child 0002's kinds, tested in outboxKinds.integration.test.ts
+    saveChecklist: async () => detail("IN_PROGRESS"),
+    movePhoto: async () => undefined,
+    removePhoto: async () => undefined,
+    requestTransfer: async () => undefined,
+    withdrawTransfer: async () => undefined,
+    suggest: async () => undefined,
     ...over,
   };
 }
@@ -129,8 +139,20 @@ describe("replay pass (AC-4, AC-5)", () => {
     const api = fakeApi();
     const result = await replayPass(OWNER, store, api, NOW);
     expect(api.calls).toEqual(["move IN_PROGRESS 2026-12-02T05:00:00.000Z", "tick", "photo file:///p.jpg"]);
-    expect(log).toEqual(["sent ticket.status", "sent ticket.step", "sent ticket.photo"]);
+    expect(log.filter((line) => line.startsWith("sent"))).toEqual(["sent ticket.status", "sent ticket.step", "sent ticket.photo"]);
+    // A fake tick answers nothing: the row's own time stands in
+    expect(log[1]).toMatch(/^cached t1 s1 2026-12-02T00:00:\d\d\.000Z$/);
     expect(result).toEqual({ sent: 3, notApplied: 0, waiting: 0 });
+  });
+
+  it("writes a sent tick into the cache before its row goes, with the server's time (the tick never undoes itself)", async () => {
+    const ticked = tick("t1");
+    const untick = row({ kind: "ticket.step", target_id: "t1", payload: JSON.stringify({ issueId: "i1", stepId: "s2", checked: false }) });
+    const rows = [ticked, untick];
+    const { store, log } = fakeStore(rows);
+    const api = fakeApi({ tick: async (_id, step) => ({ checkedAt: step.checked ? "2026-12-02T05:59:58.000Z" : null }) });
+    await replayPass(OWNER, store, api, NOW);
+    expect(log).toEqual(["cached t1 s1 2026-12-02T05:59:58.000Z", "sent ticket.step", "cached t1 s2 unticked", "sent ticket.step"]);
   });
 
   it("counts a move someone else already made as done", async () => {

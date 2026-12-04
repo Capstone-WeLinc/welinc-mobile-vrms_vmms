@@ -42,9 +42,11 @@ export const liveApi: ReplayApi = {
     return data;
   },
   async tick(ticketId, step) {
-    await vrmsApi.patch(`/vrms/repairs/${ticketId}/issues/${step.issueId}/steps/${step.stepId}`, {
-      checked: step.checked,
-    });
+    const { data } = await vrmsApi.patch<{ checkedAt: string | null }>(
+      `/vrms/repairs/${ticketId}/issues/${step.issueId}/steps/${step.stepId}`,
+      { checked: step.checked },
+    );
+    return { checkedAt: data?.checkedAt ?? null };
   },
   async uploadPhoto(ticketId, filePath, photo) {
     const form = new FormData();
@@ -57,10 +59,36 @@ export const liveApi: ReplayApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress: (event) => {
         if (!event.total) return;
-        const progress = Math.min(event.loaded / event.total, 1);
+        // 1 only once the server stored it: the bytes arrive before its answer, and a reload then
+        // read the old list while the queued tile went, so the photo showed nowhere
+        const progress = Math.min(event.loaded / event.total, 0.99);
         for (const listener of progressListeners) listener(filePath, progress);
       },
     });
+    for (const listener of progressListeners) listener(filePath, 1);
+  },
+  // Child 0002, AC-38
+  async saveChecklist(ticketId, { issueId, checklistVersion, steps }) {
+    const { data } = await vrmsApi.put<TicketDetail>(`/vrms/repairs/${ticketId}/issues/${issueId}/steps`, {
+      checklistVersion,
+      steps,
+    });
+    return data;
+  },
+  async movePhoto(ticketId, { attachmentId, kind }) {
+    await vrmsApi.patch(`/vrms/repairs/${ticketId}/attachments/${attachmentId}`, { kind });
+  },
+  async removePhoto(ticketId, { attachmentId }) {
+    await vrmsApi.delete(`/vrms/repairs/${ticketId}/attachments/${attachmentId}`);
+  },
+  async requestTransfer(ticketId, body) {
+    await vrmsApi.post(`/vrms/repairs/${ticketId}/transfer-requests`, body);
+  },
+  async withdrawTransfer({ requestId }) {
+    await vrmsApi.post(`/vrms/transfer-requests/${requestId}/withdraw`);
+  },
+  async suggest(body) {
+    await vrmsApi.post('/vrms/knowledge/suggestions', body);
   },
 };
 

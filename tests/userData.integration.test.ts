@@ -1,0 +1,33 @@
+import * as SecureStore from "expo-secure-store";
+
+import { clearDatabase } from "../database/database";
+import { clearVrmsData } from "../vrms/repositories/ticketCache";
+import { clearAllRecentSearches } from "../services/searchHistory";
+import { prepareForUser } from "../services/userData";
+
+jest.mock("expo-secure-store", () => {
+  const store = new Map<string, string>();
+  return {
+    getItemAsync: jest.fn(async (key: string) => store.get(key) ?? null),
+    setItemAsync: jest.fn(async (key: string, value: string) => void store.set(key, value)),
+  };
+});
+jest.mock("expo-file-system", () => ({ Paths: { cache: "cache" }, Directory: jest.fn(() => ({ exists: false, delete: jest.fn() })) }));
+jest.mock("../database/database", () => ({ clearDatabase: jest.fn() }));
+jest.mock("../vrms/repositories/ticketCache", () => ({ clearVrmsData: jest.fn() }));
+jest.mock("../vrms/screens", () => ({ clearVrmsPreferences: jest.fn() }));
+jest.mock("../services/searchHistory", () => ({ clearAllRecentSearches: jest.fn() }));
+
+test("a different person signing in on the same phone starts clean; the same person keeps their data", async () => {
+  await prepareForUser("mech-juan");
+  expect(clearDatabase).not.toHaveBeenCalled();
+
+  await prepareForUser("mech-juan");
+  expect(clearDatabase).not.toHaveBeenCalled();
+
+  await prepareForUser("vrms-chief");
+  expect(clearDatabase).toHaveBeenCalledTimes(1);
+  expect(clearVrmsData).toHaveBeenCalledTimes(1);
+  expect(clearAllRecentSearches).toHaveBeenCalledTimes(1);
+  expect(await SecureStore.getItemAsync("mobile_last_user_id")).toBe("vrms-chief");
+});

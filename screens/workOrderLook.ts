@@ -1,0 +1,66 @@
+import type { DuePill } from "../vrms/logic/myTickets";
+import type { WorkOrder, WorkOrderStatus } from "./workOrderModel";
+
+// VRMS spec 0035 child 0002, row 76 (qa 8, 9, 14): how a VMMS work order reads in the shared
+// phone look, the same words and cues as a Repairs ticket. Sentence case; colour only on the
+// one cue (late red, soon amber), never on the status itself.
+
+const STATUS_TEXT: Record<WorkOrderStatus, string> = {
+  Pending: "Pending",
+  Due: "Due",
+  "In Progress": "In progress",
+  "For Verification": "For verification",
+  Overdue: "Overdue",
+  Completed: "Completed",
+  Cancelled: "Cancelled",
+  Done: "Done, waiting for the chief",
+  Rejected: "Sent back",
+  "For Repair": "Sent to repair",
+};
+
+export function statusText(status: WorkOrderStatus): string {
+  return STATUS_TEXT[status] ?? status;
+}
+
+/** Only High gets a tag, as on a repair ticket (Medium and Low carry none). */
+export function priorityTag(priority: WorkOrder["priority"]): "High" | null {
+  return priority === "HIGH" ? "High" : null;
+}
+
+/** The one right side cue: red when overdue, amber when due or sent back. */
+export function workOrderCue(order: Pick<WorkOrder, "status">): DuePill | null {
+  if (order.status === "Overdue") return { tone: "late", text: "Overdue" };
+  if (order.status === "Due") return { tone: "soon", text: "Due" };
+  if (order.status === "Rejected") return { tone: "soon", text: "Sent back" };
+  return null;
+}
+
+export const WORK_ORDER_TRACKER = ["To start", "In progress", "Chief review", "Completed"] as const;
+
+export type WorkOrderTrack = { kind: "path"; current: number } | { kind: "off"; label: string };
+
+/** Where the work order is on its path (the tracker under the plate). */
+export function workOrderTrack(order: Pick<WorkOrder, "status" | "mechanicSubmitted">): WorkOrderTrack {
+  switch (order.status) {
+    case "Cancelled":
+      return { kind: "off", label: "Cancelled" };
+    case "For Repair":
+      return { kind: "off", label: "Sent to repair" };
+    case "Completed":
+      return { kind: "path", current: WORK_ORDER_TRACKER.length };
+    case "Done":
+    case "For Verification":
+      return { kind: "path", current: 2 };
+    case "In Progress":
+      return { kind: "path", current: order.mechanicSubmitted ? 2 : 1 };
+    default:
+      return { kind: "path", current: 0 };
+  }
+}
+
+/** Ticked over total checklist items (Checked and Changed count as done). */
+export function checklistCount(order: Pick<WorkOrder, "executionItems">): { done: number; total: number } {
+  const total = order.executionItems.length;
+  const done = order.executionItems.filter((item) => item.status === "checked" || item.status === "changed").length;
+  return { done, total };
+}

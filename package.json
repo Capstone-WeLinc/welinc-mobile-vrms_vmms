@@ -1,34 +1,47 @@
 {
   "name": "welinc-mobile-vrms_vmms",
-  "version": "1.0.0",
+  "version": "1.2.1",
   "main": "index.ts",
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
+    "@gorhom/bottom-sheet": "^5.2.14",
     "@react-native-community/netinfo": "12.0.1",
+    "@react-navigation/bottom-tabs": "^7.22.0",
     "@react-navigation/native": "^7.2.4",
     "@react-navigation/native-stack": "^7.15.1",
     "axios": "^1.16.1",
-    "expo": "~56.0.22",
+    "expo": "~56.0.24",
     "expo-application": "~56.0.3",
+    "expo-asset": "~56.0.25",
     "expo-constants": "~56.0.27",
     "expo-dev-client": "~56.0.28",
     "expo-device": "~56.0.4",
     "expo-document-picker": "~56.0.4",
     "expo-file-system": "~56.0.11",
+    "expo-haptics": "~56.0.3",
     "expo-image-manipulator": "~56.0.26",
     "expo-image-picker": "~56.0.25",
+    "expo-navigation-bar": "~56.0.3",
     "expo-notifications": "~56.0.26",
     "expo-print": "~56.0.4",
     "expo-secure-store": "~56.0.4",
+    "expo-splash-screen": "~56.0.16",
     "expo-sqlite": "~56.0.6",
     "expo-status-bar": "~56.0.4",
     "expo-system-ui": "~56.0.5",
     "expo-updates": "~56.0.28",
+    "lucide-react-native": "^1.86.0",
     "react": "19.2.3",
     "react-native": "^0.85.0",
+    "react-native-gesture-handler": "~2.31.1",
+    "react-native-keyboard-controller": "1.21.6",
+    "react-native-reanimated": "4.3.1",
+    "react-native-reorderable-list": "^0.18.3",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
     "react-native-svg": "15.15.4",
+    "react-native-worklets": "0.8.3",
+    "sonner-native": "^0.27.0",
     "zustand": "^5.0.13"
   },
   "devDependencies": {
@@ -57,6 +70,12 @@
     "testMatch": [
       "**/*.component.test.tsx",
       "**/*.integration.test.ts"
-    ]
+    ],
+    "setupFiles": [
+      "./jest.setup.js"
+    ],
+    "moduleNameMapper": {
+      "^lucide-react-native$": "<rootDir>/node_modules/lucide-react-native/dist/cjs/lucide-react-native.js"
+    }
   }
 }

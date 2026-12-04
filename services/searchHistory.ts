@@ -104,3 +104,9 @@ export async function clearRecentSearches(
     surface,
   );
 }
+
+/** Every person's recent searches, for sign out and a different person signing in. */
+export async function clearAllRecentSearches(): Promise<void> {
+  const database = await getSearchHistoryDatabase();
+  await database.runAsync("DELETE FROM mobile_search_history");
+}
