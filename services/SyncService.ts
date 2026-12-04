@@ -172,6 +172,33 @@ export class SyncService {
     return this.syncInFlight;
   }
 
+  /**
+   * B10: only the work orders, for a list kept open. Vehicles and checklists stay as saved; a work
+   * order that needs one this phone has never seen runs the full sync. Nothing happens offline.
+   */
+  async syncWorkOrders(): Promise<void> {
+    if (this.syncInFlight) {
+      await this.syncInFlight;
+      return;
+    }
+    const network = await NetInfo.fetch();
+    if (network.isConnected !== true || network.isInternetReachable === false) return;
+    const response = await this.api.get<ServerMaintenanceSchedule[]>("/maintenance-schedules");
+    const schedules = unwrapArray<ServerMaintenanceSchedule>(response.data, "maintenanceSchedules")
+      .map((schedule) => mapMaintenanceSchedule(schedule, new Date().toISOString()));
+    const db = await initializeDatabase();
+    const [vehicles, templates] = await Promise.all([
+      db.getAllAsync<{ id: string }>("SELECT id FROM vehicles"),
+      db.getAllAsync<{ id: string }>("SELECT id FROM checklist_templates"),
+    ]);
+    const known = new Set([...vehicles, ...templates].map((row) => row.id));
+    if (schedules.some((item) => !known.has(item.vehicleId) || (item.checklistTemplateId && !known.has(item.checklistTemplateId)))) {
+      await this.sync();
+      return;
+    }
+    await withWriteTransaction((transaction) => new MaintenanceRepository(transaction).reconcileSnapshot(schedules));
+  }
+
   /** Refresh server snapshots without discarding queued work-order progress. */
   async forceRefreshFromBackend(): Promise<SyncResult> {
     return this.sync();

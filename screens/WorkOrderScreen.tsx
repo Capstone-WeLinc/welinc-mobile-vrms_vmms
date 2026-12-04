@@ -1,7 +1,7 @@
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { CheckCircle2, SearchX, SlidersHorizontal, Wrench, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { AppState, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 
 import type { AuthenticatedUser, MobileAccessRole } from "../services/AuthService";
 import type { SyncService } from "../services/SyncService";
@@ -125,22 +125,32 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
     };
   }, [syncService, accessRole, user.id, reloadVersion]);
 
-  // Back from a work order: read the cache again, so its saves show in the list
-  const wasFocused = useRef(isFocused);
+  const hasShown = useRef(false);
   useEffect(() => {
-    if (isFocused && !wasFocused.current) setReloadVersion((version) => version + 1);
-    wasFocused.current = isFocused;
-  }, [isFocused]);
-
-  useEffect(() => {
-    // The chief's review queue refreshes while the list is on screen (paused under a work order)
-    if (!isChief || !syncService || !isFocused) return;
-    const unsubscribe = syncService.subscribe(() => setReloadVersion((version) => version + 1));
-    const timer = setInterval(() => {
-      void syncService.sync().catch((error) =>
-        console.warn("[WorkOrderScreen] Review queue refresh failed", error));
-    }, 30000);
-    return () => { unsubscribe(); clearInterval(timer); };
+    // B10: the list on screen follows any sync, and asks for the work orders alone when it or the
+    // app comes back. VMMS tells no one when a mechanic submits, so the chief's list also asks each minute.
+    if (!isFocused) return;
+    const reload = () => setReloadVersion((version) => version + 1);
+    const returned = hasShown.current;
+    hasShown.current = true;
+    // Back from a work order: the saved copy first, so its saves show in the list at once
+    if (returned) reload();
+    if (!syncService) return;
+    const refresh = () => {
+      if (AppState.currentState !== "active") return;
+      void syncService.syncWorkOrders().then(reload).catch((error) =>
+        console.warn("[WorkOrderScreen] Work order refresh failed", error instanceof Error ? error.message : error));
+    };
+    // The first time, the load above already syncs
+    if (returned) refresh();
+    const unsubscribe = syncService.subscribe(reload);
+    const resumed = AppState.addEventListener("change", refresh);
+    const timer = isChief ? setInterval(refresh, 60_000) : null;
+    return () => {
+      unsubscribe();
+      resumed.remove();
+      if (timer) clearInterval(timer);
+    };
   }, [isChief, syncService, isFocused]);
 
   const supervised = workOrders.filter((order) => order.chiefMechanicId === user.id);
