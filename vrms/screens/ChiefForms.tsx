@@ -2,19 +2,20 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { vrmsApi } from '../api/client';
-import { failureParts, rejectTransfer } from '../api/decisions';
+import { failureParts, moveDueDate, rejectTransfer } from '../api/decisions';
+import { DEFAULT_DUE, dueAtFrom, dueBody, dueDateError, dueDays, DUE_REASONS, dueText, openTimes, type DueTime } from '../logic/chiefActions';
+import { dueChip, hoursText } from '../logic/myTickets';
 import { useTicket } from '../hooks/useTicket';
 import { closeFieldOf, decisionFailure, declinedText } from '../logic/decisions';
 import { transferDecided } from '../events';
 import { firstName } from '../logic/format';
-import { hoursText } from '../logic/myTickets';
 import { closeBody, closeErrors, closeFormDirty, closeShape, distanceLine, remarksError, returnBody, type CloseErrors, type CloseForm } from '../logic/forms';
 import type { RepairsScreenProps } from '../navigation';
 import { saveDetail } from '../repositories/ticketCache';
 import { useVrmsSession } from '../session';
 import type { TicketDetail } from '../types';
 import { haptic, showToast } from '../ui/feedback';
-import { FormError, FormLabel, FormNumber, FormScreen, FormText, useFormExit } from '../ui/FormScreen';
+import { FormChips, FormError, FormLabel, FormNumber, FormScreen, FormText, useFormExit } from '../ui/FormScreen';
 import { ErrorLine, SkeletonRows } from '../ui/primitives';
 import { TOUCH, type, ui } from '../ui/tokens';
 
@@ -267,11 +268,90 @@ export function RejectTransferFormScreen({ navigation, route }: RepairsScreenPro
   );
 }
 
+export function DueDateFormScreen({ navigation, route }: RepairsScreenProps<'DueDateForm'>) {
+  const { userId, offline } = useVrmsSession();
+  const state = useTicket(userId, route.params.ticketId, !offline);
+  const ticket = state.ticket as TicketDetail | null;
+  const [now] = useState(() => new Date());
+  const [offset, setOffset] = useState(DEFAULT_DUE.offset);
+  const [time, setTime] = useState<DueTime>(DEFAULT_DUE.time);
+  const [reason, setReason] = useState('');
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const { cancel, done, guard } = useFormExit(reason.trim().length > 0 || offset !== DEFAULT_DUE.offset || time !== DEFAULT_DUE.time);
+
+  if (!ticket) return <Loading title="Move due date" error={state.error} onRetry={() => void state.reload()} onCancel={cancel} />;
+
+  const times = openTimes(offset, now);
+  // Today's past times drop out: the pick moves to the first one still ahead
+  const pickedTime = times.includes(time) ? time : (times[0] ?? null);
+  const at = pickedTime ? dueAtFrom(offset, pickedTime, now) : null;
+  const reasonError = remarksError(reason);
+  const atError = at ? dueDateError(at, new Date()) : 'Pick a time after now';
+  const chip = dueChip(ticket);
+
+  const send = async () => {
+    setTried(true);
+    setFailure(null);
+    if (reasonError || atError || !at) return haptic.warning();
+    if (offline) return setFailure('Decisions need a connection');
+    setBusy(true);
+    try {
+      const detail = await moveDueDate(ticket.id, dueBody(at, reason, ticket.updatedAt));
+      await saveDetail(userId, detail).catch(() => undefined);
+      haptic.success();
+      showToast(`${ticket.vehiclePlate} now due ${dueText(at)}`);
+      done(() => navigation.goBack());
+    } catch (caught) {
+      const parts = failureParts(caught);
+      const outcome = decisionFailure(parts.status, parts.code, parts.message);
+      haptic.warning();
+      setFailure(outcome.message);
+      if (outcome.kind === 'refresh') void state.reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <FormScreen
+      title="Move due date"
+      plate={ticket.vehiclePlate}
+      hint={chip ? `${chip.text}. The mechanics see the new date and your reason.` : 'The mechanics see the new date and your reason.'}
+      action={{ label: 'Save', onPress: () => void send(), disabled: busy }}
+      onCancel={cancel}
+      guard={guard}
+    >
+      <FormLabel text="Day" />
+      <FormChips label="Day" options={dueDays(now).map((day) => ({ id: day.id, name: day.name }))} picked={String(offset)} onPick={(id) => setOffset(Number(id))} />
+      <FormLabel text="Time" />
+      {times.length > 0 ? (
+        <FormChips label="Time" options={times.map((one) => ({ id: one, name: one }))} picked={pickedTime} onPick={setTime} />
+      ) : (
+        <Text style={type.cap}>The day is over. Pick another.</Text>
+      )}
+      {at ? (
+        <View style={styles.total}>
+          <Text style={type.body}>New due date</Text>
+          <Text style={styles.dueValue}>{dueText(at)}</Text>
+        </View>
+      ) : null}
+      {tried && atError ? <FormError text={atError} /> : null}
+      <FormLabel text="Why" />
+      <FormChips label="Common reasons" options={DUE_REASONS.map((one) => ({ id: one, name: one }))} picked={(DUE_REASONS as readonly string[]).includes(reason) ? reason : null} onPick={setReason} />
+      <FormText value={reason} onChange={setReason} max={REMARKS_MAX} minHeight={100} error={tried ? reasonError : null} placeholder="Say why it moves" accessibilityLabel="Reason" />
+      <FormError text={failure} />
+    </FormScreen>
+  );
+}
+
 const styles = StyleSheet.create({
   costHead: { fontSize: 15, fontWeight: '600', color: ui.ink, marginTop: 8 },
   costs: { flexDirection: 'row', gap: 10 },
   cost: { flex: 1, minWidth: 0 },
   total: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: TOUCH, paddingHorizontal: 14, borderRadius: 12, backgroundColor: ui.soft },
+  dueValue: { fontSize: 16, fontWeight: '700', color: ui.ink },
   totalValue: { fontFamily: 'monospace', fontSize: 16, fontWeight: '700', color: ui.ink },
   segment: { flexDirection: 'row', backgroundColor: ui.chip, borderRadius: 14, padding: 4, minHeight: TOUCH },
   segmentButton: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },

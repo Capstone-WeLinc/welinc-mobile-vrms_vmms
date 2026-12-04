@@ -1,3 +1,4 @@
+import { chiefActions } from './chiefActions';
 import type { OutboxRow, SuggestionPayload } from '../sync/replayRules';
 import type { TicketDetail, TicketIssue, TicketView, VrmsPermissions } from '../types';
 import { hasKey } from './permissions';
@@ -152,7 +153,7 @@ export function changedStepsLine(issue: Pick<TicketIssue, 'steps'>): string | nu
   return added ? `You added ${added}` : `You reworded ${reworded}`;
 }
 
-export type MenuItem = 'transfer' | 'editSteps' | 'suggest' | 'history';
+export type MenuItem = 'transfer' | 'editSteps' | 'suggest' | 'reassign' | 'moveDue' | 'history';
 
 /** AC-13: the "…" menu. */
 export function menuItems(
@@ -164,6 +165,10 @@ export function menuItems(
   if (ticket.canRequestTransfer) items.push('transfer');
   if (canEditSteps(ticket)) items.push('editSteps');
   if (hasKey(permissions, 'knowledge.suggest') && suggestableIssues > 0) items.push('suggest');
+  // The chief's answers to a late job, in the menu on any open ticket (the bar has them when late)
+  const chief = chiefActions(ticket, permissions);
+  if (chief.reassign) items.push('reassign');
+  if (chief.moveDue) items.push('moveDue');
   items.push('history');
   return items;
 }
