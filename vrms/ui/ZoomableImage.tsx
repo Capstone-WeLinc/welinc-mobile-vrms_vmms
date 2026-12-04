@@ -37,6 +37,8 @@ export function ZoomableImage({ uri, width, height, label, active, onTap, onZoom
   const y = useSharedValue(0);
   const startX = useSharedValue(0);
   const startY = useSharedValue(0);
+  const pinching = useSharedValue(false);
+  const pointers = useSharedValue(0);
 
   const report = (next: boolean) => {
     setZoomed(next);
@@ -55,6 +57,7 @@ export function ZoomableImage({ uri, width, height, label, active, onTap, onZoom
 
   const pinch = Gesture.Pinch()
     .onStart(() => {
+      pinching.set(true);
       startScale.set(scale.get());
       startX.set(x.get());
       startY.set(y.get());
@@ -69,6 +72,9 @@ export function ZoomableImage({ uri, width, height, label, active, onTap, onZoom
       y.set(clamp(fy * (1 - k) + k * startY.get(), next, height));
       scale.set(next);
     })
+    .onFinalize(() => {
+      pinching.set(false);
+    })
     .onEnd(() => {
       if (scale.get() < 1.05) {
         scale.set(withTiming(1));
@@ -80,17 +86,22 @@ export function ZoomableImage({ uri, width, height, label, active, onTap, onZoom
       }
     });
 
-  // Only while zoomed, so an unzoomed swipe still turns the page
+  // Only while zoomed, so an unzoomed swipe still turns the page. It moves by each frame's change
+  // from where the photo is now: a pinch moves it too, so a total from the drag's start jumped back.
+  // The pinch owns the photo while two fingers are down, and the frame where a finger is lifted
+  // or added is skipped (the touch centre jumps there).
   const pan = Gesture.Pan()
     .enabled(zoomed)
     .averageTouches(true)
-    .onStart(() => {
-      startX.set(x.get());
-      startY.set(y.get());
+    .onStart((event) => {
+      pointers.set(event.numberOfPointers);
     })
-    .onUpdate((event) => {
-      x.set(clamp(startX.get() + event.translationX, scale.get(), width));
-      y.set(clamp(startY.get() + event.translationY, scale.get(), height));
+    .onChange((event) => {
+      const changed = event.numberOfPointers !== pointers.get();
+      pointers.set(event.numberOfPointers);
+      if (changed || pinching.get()) return;
+      x.set(clamp(x.get() + event.changeX, scale.get(), width));
+      y.set(clamp(y.get() + event.changeY, scale.get(), height));
     });
 
   const doubleTap = Gesture.Tap()
