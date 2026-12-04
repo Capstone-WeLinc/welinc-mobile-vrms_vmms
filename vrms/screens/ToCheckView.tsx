@@ -8,12 +8,13 @@ import { failureParts } from '../api/decisions';
 import { ApproveSheet, AskerBlock, decisionRefused, sendApproval, type Deciding } from '../components/TransferDecision';
 import { fetchTransferQueue } from '../api/endpoints';
 import { useTicketList } from '../hooks/useTicketList';
-import { decisionFailure } from '../logic/decisions';
+import { decisionFailure, withoutDecided } from '../logic/decisions';
 import { ago, firstName } from '../logic/format';
 import { duePill, hoursText } from '../logic/myTickets';
 import { showsTransferQueue } from '../logic/permissions';
 import type { RepairsScreenProps } from '../navigation';
-import { readTransferQueue } from '../repositories/ticketCache';
+import { dropTransferRequest, readTransferQueue } from '../repositories/ticketCache';
+import { decidedTransfer, onTransferDecided } from '../events';
 import { useVrmsSession } from '../session';
 import type { TicketDetail, TicketView, TransferQueue, TransferQueueItem } from '../types';
 import { showToast } from '../ui/feedback';
@@ -36,10 +37,25 @@ export function ToCheckView({ onCount, navigation }: Props) {
 
   const loadQueue = useCallback(async () => {
     if (!showsTransferQueue(permissions)) return;
+    const isDecided = (id: string) => decidedTransfer(id) !== null;
     const cached = await readTransferQueue(userId).catch(() => null);
-    if (cached) setQueue(cached);
-    if (!offline) setQueue(await fetchTransferQueue(userId).catch(() => cached));
+    if (cached) setQueue(withoutDecided(cached, isDecided));
+    if (offline) return;
+    const fresh = await fetchTransferQueue(userId).catch(() => null);
+    if (fresh) setQueue(withoutDecided(fresh, isDecided));
   }, [offline, permissions, userId]);
+
+  // A decision here, on the ticket or on the Decline form takes the card away at once, then the
+  // server's queue is read again
+  useEffect(
+    () =>
+      onTransferDecided((outcome) => {
+        setQueue((current) => (current ? withoutDecided(current, (id) => id === outcome.requestId) : current));
+        void dropTransferRequest(userId, outcome.requestId).catch(() => undefined);
+        void loadQueue();
+      }),
+    [loadQueue, userId],
+  );
 
   const canAssign = showsTransferQueue(permissions);
 
@@ -125,11 +141,13 @@ export function ToCheckView({ onCount, navigation }: Props) {
             await sendApproval(deciding, replacement, name);
             approveSheet.current?.close();
             setDeciding(null);
-            void loadQueue();
             void signoff.refresh();
           } catch (error) {
             if (decisionRefused(error)) {
+              // Someone else decided first: the card goes, and the queue is read again
+              const gone = deciding.requestId;
               approveSheet.current?.close();
+              setQueue((current) => (current ? withoutDecided(current, (id) => id === gone) : current));
               void loadQueue();
             }
           }

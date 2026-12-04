@@ -422,6 +422,23 @@ export async function saveTransferQueue(
   });
 }
 
+/** AC-29: a request decided on this phone leaves the offline copy at once. */
+export async function dropTransferRequest(ownerUserId: string, requestId: string): Promise<void> {
+  const database = await vrmsDb();
+  await vrmsTransaction(database, async () => {
+    const gone = await database.runAsync('DELETE FROM vrms_transfer_requests WHERE id = ? AND owner_user_id = ?', requestId, ownerUserId);
+    if (!gone.changes) return;
+    const meta = await database.getFirstAsync<{ value: string }>('SELECT value FROM sync_metadata WHERE key = ?', 'vrms_transfers_meta');
+    if (!meta) return;
+    const parsed = JSON.parse(meta.value) as { waitingCount: number; fetchedAt: string };
+    await database.runAsync(
+      'INSERT OR REPLACE INTO sync_metadata (key, value) VALUES (?, ?)',
+      'vrms_transfers_meta',
+      JSON.stringify({ ...parsed, waitingCount: Math.max(0, parsed.waitingCount - 1) }),
+    );
+  });
+}
+
 export async function readTransferQueue(ownerUserId: string): Promise<(TransferQueue & { fetchedAt: string | null }) | null> {
   const database = await vrmsDb();
   const meta = await readMeta<{ waitingCount: number; fetchedAt: string }>('vrms_transfers_meta');
