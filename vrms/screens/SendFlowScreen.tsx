@@ -10,7 +10,7 @@ import { FixedBox, PhotoTile } from '../components/ticket/pieces';
 import { useSendDraft } from '../hooks/useSendDraft';
 import { useTicket } from '../hooks/useTicket';
 import { pendingPhotos, useTicketPhotos } from '../hooks/useTicketPhotos';
-import { fixedFromSteps, HOURS_QUICK, parseHours, sendBody, sendIssueError, startSendForm, stepHours, type SendIssueForm } from '../logic/forms';
+import { fixedFromSteps, hoursQuick, parseHours, sendBody, sendIssueError, startSendForm, stepHours, typicalHoursOf, type SendIssueForm } from '../logic/forms';
 import { phoneMoves } from '../logic/moves';
 import { hoursText, stepProgress } from '../logic/myTickets';
 import { photoGroupFor } from '../logic/photos';
@@ -288,20 +288,20 @@ function IssuePage({ plate, issue, form, error, onChange }: { plate: string; iss
         ) : null}
         <Text style={[styles.small, { marginLeft: 'auto' }]}>{form.whatFixedIt.trim().length} / 500</Text>
       </View>
-      <HoursField hours={form.hours} onChange={(hours) => onChange({ ...form, hours })} />
+      <HoursField hours={form.hours} quick={hoursQuick(typicalHoursOf(issue))} typical={typicalHoursOf(issue)} onChange={(hours) => onChange({ ...form, hours })} />
     </KeyboardAwareScrollView>
   );
 }
 
 /** Hours on an issue: the common values as chips, then quarter hours by stepper or typed. */
-function HoursField({ hours, onChange }: { hours: number | null; onChange: (hours: number | null) => void }) {
+function HoursField({ hours, quick, typical, onChange }: { hours: number | null; quick: number[]; typical: number | null; onChange: (hours: number | null) => void }) {
   const [text, setText] = useState<string | null>(null);
   return (
     <View style={{ gap: 10, marginTop: 12 }}>
       <View style={styles.hoursRow}>
         <View style={{ flex: 1 }}>
           <Text style={styles.hoursLabel}>Hours on this issue</Text>
-          <Text style={styles.small}>Optional, in quarter hours</Text>
+          <Text style={styles.small}>{typical ? `Usually about ${hoursText(typical)}` : 'Optional, in quarter hours'}</Text>
         </View>
         <View style={styles.stepper}>
           <Pressable onPress={() => onChange(stepHours(hours, -1))} style={styles.stepButton} accessibilityRole="button" accessibilityLabel="Less time">
@@ -328,7 +328,7 @@ function HoursField({ hours, onChange }: { hours: number | null; onChange: (hour
         </View>
       </View>
       <View style={styles.quick}>
-        {HOURS_QUICK.map((value) => {
+        {quick.map((value) => {
           const on = hours === value;
           return (
             <Pressable

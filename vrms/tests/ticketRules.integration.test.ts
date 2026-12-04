@@ -19,6 +19,8 @@ import {
   sendIssueError,
   stepError,
   stepHours,
+  hoursQuick,
+  typicalHoursOf,
   tickedLost,
   transferBody,
   personLoad,
@@ -363,4 +365,28 @@ test("an issue's suggestion reads waiting, then sent; a refused one reads neithe
   expect(suggestionMark("i2", { waiting: [row], refused: [] }, local)).toBeNull();
   expect(suggestionMark("i1", { waiting: [], refused: [] }, local)).toEqual({ state: "sent", at: local.i1.at });
   expect(suggestionMark("i1", { waiting: [], refused: [row] }, local)).toBeNull();
+});
+
+describe('hoursQuick (Send for verification, Hours on this issue)', () => {
+  it('keeps the common values without a known fix', () => {
+    expect(hoursQuick(null)).toEqual([0.5, 1, 2, 4]);
+    expect(hoursQuick(0)).toEqual([0.5, 1, 2, 4]);
+  });
+
+  it('offers about half, typical and one and a half times, in quarter hours', () => {
+    expect(hoursQuick(2)).toEqual([1, 2, 3]);
+    expect(hoursQuick(3)).toEqual([1.5, 3, 4.5]);
+    expect(hoursQuick(1.3)).toEqual([0.75, 1.25, 2]);
+  });
+
+  it('never goes under a quarter hour and lists each value once', () => {
+    expect(hoursQuick(0.25)).toEqual([0.25, 0.5]);
+    expect(hoursQuick(0.1)).toEqual([0.25]);
+  });
+
+  it('reads typical hours, else the estimate', () => {
+    expect(typicalHoursOf({ knowledgeEntry: { id: 'k', typicalHours: 2, estimatedHours: 3 } })).toBe(2);
+    expect(typicalHoursOf({ knowledgeEntry: { id: 'k', typicalHours: null, estimatedHours: 3 } })).toBe(3);
+    expect(typicalHoursOf({ knowledgeEntry: null })).toBeNull();
+  });
 });
