@@ -1,19 +1,22 @@
+import { Minus, Plus } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { vrmsApi } from '../api/client';
-import { failureParts, rejectTransfer } from '../api/decisions';
+import { failureParts, moveDueDate, rejectTransfer } from '../api/decisions';
+import { dayText, DEFAULT_DUE, dueAtOf, dueBody, dueDateError, DUE_REASONS, dueText, quickDuePicks, stepDay, stepTime, timeText, type DuePick } from '../logic/chiefActions';
+import { dueChip, hoursText } from '../logic/myTickets';
 import { useTicket } from '../hooks/useTicket';
-import { closeFieldOf, decisionFailure } from '../logic/decisions';
+import { closeFieldOf, decisionFailure, declinedText } from '../logic/decisions';
+import { transferDecided } from '../events';
 import { firstName } from '../logic/format';
-import { hoursText } from '../logic/myTickets';
 import { closeBody, closeErrors, closeFormDirty, closeShape, distanceLine, remarksError, returnBody, type CloseErrors, type CloseForm } from '../logic/forms';
 import type { RepairsScreenProps } from '../navigation';
 import { saveDetail } from '../repositories/ticketCache';
 import { useVrmsSession } from '../session';
 import type { TicketDetail } from '../types';
 import { haptic, showToast } from '../ui/feedback';
-import { FormError, FormLabel, FormNumber, FormScreen, FormText, useFormExit } from '../ui/FormScreen';
+import { FormChips, FormError, FormLabel, FormNumber, FormScreen, FormText, useFormExit } from '../ui/FormScreen';
 import { ErrorLine, SkeletonRows } from '../ui/primitives';
 import { TOUCH, type, ui } from '../ui/tokens';
 
@@ -213,7 +216,7 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
 
 export function RejectTransferFormScreen({ navigation, route }: RepairsScreenProps<'RejectTransferForm'>) {
   const { offline } = useVrmsSession();
-  const { requestId, plate, requesterName } = route.params;
+  const { requestId, plate, requesterName, ticketId } = route.params;
   const who = requesterName ? firstName(requesterName) : 'the mechanic';
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);
@@ -230,8 +233,10 @@ export function RejectTransferFormScreen({ navigation, route }: RepairsScreenPro
     setFailure(null);
     try {
       await rejectTransfer(requestId, reason);
+      const text = declinedText(requesterName ?? null);
+      transferDecided({ requestId, ticketId: ticketId ?? '', kind: 'declined', text });
       haptic.success();
-      showToast(`Kept with ${who}. They see your reason.`);
+      showToast(text);
       done(() => navigation.goBack());
     } catch (caught) {
       const parts = failureParts(caught);
@@ -253,7 +258,7 @@ export function RejectTransferFormScreen({ navigation, route }: RepairsScreenPro
       title={`Keep it with ${who}`}
       plate={plate}
       hint={`${requesterName ? who : 'The mechanic'} sees your reason on the job.`}
-      action={{ label: 'Reject', tone: 'danger', onPress: () => void send(), disabled: busy }}
+      action={{ label: 'Decline', tone: 'danger', onPress: () => void send(), disabled: busy }}
       onCancel={cancel}
       guard={guard}
     >
@@ -264,11 +269,102 @@ export function RejectTransferFormScreen({ navigation, route }: RepairsScreenPro
   );
 }
 
+export function DueDateFormScreen({ navigation, route }: RepairsScreenProps<'DueDateForm'>) {
+  const { userId, offline } = useVrmsSession();
+  const state = useTicket(userId, route.params.ticketId, !offline);
+  const ticket = state.ticket as TicketDetail | null;
+  const [now] = useState(() => new Date());
+  const [pick, setPick] = useState<DuePick>(DEFAULT_DUE);
+  const [reason, setReason] = useState('');
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const { cancel, done, guard } = useFormExit(reason.trim().length > 0 || pick.offset !== DEFAULT_DUE.offset || pick.minutes !== DEFAULT_DUE.minutes);
+
+  if (!ticket) return <Loading title="Move due date" error={state.error} onRetry={() => void state.reload()} onCancel={cancel} />;
+
+  const quick = quickDuePicks(now);
+  const quickOn = quick.find((one) => one.pick.offset === pick.offset && one.pick.minutes === pick.minutes)?.id ?? null;
+  const at = dueAtOf(pick, now);
+  const reasonError = remarksError(reason);
+  const atError = dueDateError(at, new Date());
+  const chip = dueChip(ticket);
+
+  const send = async () => {
+    setTried(true);
+    setFailure(null);
+    if (reasonError || atError) return haptic.warning();
+    if (offline) return setFailure('Decisions need a connection');
+    setBusy(true);
+    try {
+      const detail = await moveDueDate(ticket.id, dueBody(at, reason, ticket.updatedAt));
+      await saveDetail(userId, detail).catch(() => undefined);
+      haptic.success();
+      showToast(`${ticket.vehiclePlate} now due ${dueText(at)}`);
+      done(() => navigation.goBack());
+    } catch (caught) {
+      const parts = failureParts(caught);
+      const outcome = decisionFailure(parts.status, parts.code, parts.message);
+      haptic.warning();
+      setFailure(outcome.message);
+      if (outcome.kind === 'refresh') void state.reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <FormScreen
+      title="Move due date"
+      plate={ticket.vehiclePlate}
+      hint={chip ? `${chip.text}. The mechanics see the new date and your reason.` : 'The mechanics see the new date and your reason.'}
+      action={{ label: 'Save', onPress: () => void send(), disabled: busy }}
+      onCancel={cancel}
+      guard={guard}
+    >
+      <FormChips label="Quick picks" options={quick.map((one) => ({ id: one.id, name: one.name }))} picked={quickOn} onPick={(id) => setPick(quick.find((one) => one.id === id)!.pick)} />
+      <Stepper label="Day" value={dayText(pick.offset, now)} onStep={(direction) => setPick((current) => stepDay(current, direction))} />
+      <Stepper label="Time" value={timeText(pick.minutes)} onStep={(direction) => setPick((current) => stepTime(current, direction))} />
+      <View style={styles.total}>
+        <Text style={type.body}>New due date</Text>
+        <Text style={[styles.dueValue, atError ? { color: ui.lateFg } : null]}>{dueText(at)}</Text>
+      </View>
+      {atError ? <FormError text={atError} /> : null}
+      <FormLabel text="Why" />
+      <FormChips label="Common reasons" options={DUE_REASONS.map((one) => ({ id: one, name: one }))} picked={(DUE_REASONS as readonly string[]).includes(reason) ? reason : null} onPick={setReason} />
+      <FormText value={reason} onChange={setReason} max={REMARKS_MAX} minHeight={100} error={tried ? reasonError : null} placeholder="Say why it moves" accessibilityLabel="Reason" />
+      <FormError text={failure} />
+    </FormScreen>
+  );
+}
+
+/** A label with − and + around its value (the day and the time of a new due date). */
+function Stepper({ label, value, onStep }: { label: string; value: string; onStep: (direction: 1 | -1) => void }) {
+  return (
+    <View style={styles.stepper}>
+      <Text style={[type.body, { flex: 1, fontWeight: '600' }]}>{label}</Text>
+      <Pressable onPress={() => onStep(-1)} style={styles.stepButton} accessibilityRole="button" accessibilityLabel={`Earlier ${label.toLowerCase()}`}>
+        <Minus size={18} color={ui.navy} strokeWidth={2.2} />
+      </Pressable>
+      <Text style={styles.stepValue} accessibilityLabel={`${label} ${value}`}>
+        {value}
+      </Text>
+      <Pressable onPress={() => onStep(1)} style={styles.stepButton} accessibilityRole="button" accessibilityLabel={`Later ${label.toLowerCase()}`}>
+        <Plus size={18} color={ui.navy} strokeWidth={2.2} />
+      </Pressable>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   costHead: { fontSize: 15, fontWeight: '600', color: ui.ink, marginTop: 8 },
   costs: { flexDirection: 'row', gap: 10 },
   cost: { flex: 1, minWidth: 0 },
   total: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: TOUCH, paddingHorizontal: 14, borderRadius: 12, backgroundColor: ui.soft },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: TOUCH + 4, paddingHorizontal: 14, borderRadius: 14, backgroundColor: ui.card, borderWidth: 1.5, borderColor: ui.trackerIdle },
+  stepButton: { width: TOUCH, height: TOUCH, borderRadius: 12, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
+  stepValue: { minWidth: 104, textAlign: 'center', fontSize: 16, fontWeight: '700', color: ui.ink },
+  dueValue: { fontSize: 16, fontWeight: '700', color: ui.ink },
   totalValue: { fontFamily: 'monospace', fontSize: 16, fontWeight: '700', color: ui.ink },
   segment: { flexDirection: 'row', backgroundColor: ui.chip, borderRadius: 14, padding: 4, minHeight: TOUCH },
   segmentButton: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },

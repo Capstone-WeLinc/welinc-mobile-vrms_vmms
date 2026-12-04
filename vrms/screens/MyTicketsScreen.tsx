@@ -1,9 +1,11 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Inbox as InboxIcon, RotateCcw, Search, Wrench } from 'lucide-react-native';
+
+import { AlertTriangle, ArrowLeftRight, CheckCircle2, ChevronRight, Clock, Inbox as InboxIcon, RotateCcw, Search, Wrench } from 'lucide-react-native';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { queueTransferWithdraw } from '../actions';
 import { useRepairsHome } from '../hooks/useRepairsHome';
 import { useQueueCounts } from '../hooks/useQueueCounts';
@@ -40,7 +42,7 @@ import {
   Tracker,
   UnderlineTabs,
 } from '../ui/primitives';
-import { Sheet, type SheetHandle } from '../ui/Sheet';
+import { type SheetHandle } from '../ui/Sheet';
 import { type, ui } from '../ui/tokens';
 import { ToCheckView } from './ToCheckView';
 
@@ -315,13 +317,15 @@ function Waiting({
           </View>
         </Card>
       ))}
-      <Sheet ref={confirm} title="Withdraw your request?">
-        <Text style={styles.issue}>You keep {withdrawing?.ticket.vehiclePlate}. The chief won’t see the request.</Text>
-        <View style={styles.cardActions}>
-          <Button label="Keep it" tone="line" style={{ width: 112 }} onPress={() => confirm.current?.close()} />
-          <Button label="Withdraw" style={{ flex: 1 }} onPress={() => void withdraw()} />
-        </View>
-      </Sheet>
+      <ConfirmSheet
+        ref={confirm}
+        icon={ArrowLeftRight}
+        title="Withdraw your request?"
+        body={`You keep ${withdrawing?.ticket.vehiclePlate ?? 'the truck'}. The chief won’t see the request.`}
+        confirmLabel="Withdraw"
+        onConfirm={() => void withdraw()}
+        onCancel={() => confirm.current?.close()}
+      />
     </View>
   );
 }

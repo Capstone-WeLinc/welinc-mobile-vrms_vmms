@@ -1,15 +1,19 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { ArrowLeftRight, Camera, Check, ChevronLeft, History, Lightbulb, ListChecks, MoreHorizontal, Play, Undo2, X, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, History, Lightbulb, ListChecks, MoreHorizontal, Play, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { AddPhotoSheet, HistoryTab, InfoTab, PhotosTab } from '../components/ticket/OtherTabs';
+import { ReassignSheet } from '../components/ticket/ReassignSheet';
 import { NotAppliedCard, OfflineStrip, StepsBanner, TransferCard } from '../components/ticket/TicketCards';
 import { WorkTab } from '../components/ticket/WorkTab';
+import { TicketTransferDecision } from '../components/TransferDecision';
 import { useTicket } from '../hooks/useTicket';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { markLastWorked } from '../hooks/useWorkingOn';
+import { lateBarActions } from '../logic/chiefActions';
 import { phoneMoves } from '../logic/moves';
 import { dueChip, priorityTag, stepProgress } from '../logic/myTickets';
 import { photoGroupFor } from '../logic/photos';
@@ -58,6 +62,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   const menu = useRef<SheetHandle>(null);
   const startSheet = useRef<SheetHandle>(null);
   const addSheet = useRef<SheetHandle>(null);
+  const reassignSheet = useRef<SheetHandle>(null);
 
   useEffect(() => {
     void markLastWorked(ticketId).catch(() => undefined);
@@ -107,6 +112,8 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   // A step edit that lost to someone else's shows on its issue, with Edit steps again (AC-22)
   const onIssue = new Set(ticket.issues.flatMap((issue) => staleStepEdits(state.refused, issue.id)));
   const refused = state.refused.filter((row) => !onIssue.has(row));
+  // A late job the chief only oversees: the bar holds Reassign and Move due date
+  const late = moves.length === 0 && !deciding ? lateBarActions(ticket, permissions) : null;
   const queuedPhotoRows = [...state.waiting, ...state.refused].filter((row) => row.kind === 'ticket.photo');
 
   const runMove = async (to: string) => {
@@ -121,10 +128,17 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
     }
   };
 
+  const chiefAction = (item: 'reassign' | 'moveDue') => {
+    if (offline) return showToast('Decisions need a connection');
+    if (item === 'reassign') reassignSheet.current?.open();
+    else navigation.navigate('DueDateForm', { ticketId });
+  };
+
   const pick = (item: MenuItem) => {
     menu.current?.close();
     if (item === 'history') setTab('history');
     else if (item === 'editSteps') navigation.navigate('EditSteps', { ticketId, issueId: ticket.issues[0]?.id ?? '' });
+    else if (item === 'reassign' || item === 'moveDue') chiefAction(item);
     else extras.onMenu?.(item, ticket);
   };
 
@@ -166,6 +180,12 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               </View>
             ) : null}
           </Card>
+          <TicketTransferDecision
+            ticket={ticket}
+            offline={offline}
+            onDecline={(request) => navigation.navigate('RejectTransferForm', { requestId: request.id, plate: ticket.vehiclePlate, requesterName: request.requester.name, ticketId })}
+            onDecided={() => void state.reload()}
+          />
           {offline ? <OfflineStrip waiting={state.waiting.length} /> : null}
           {refused.length > 0 ? (
             <NotAppliedCard ticket={ticket} rows={refused} onRetry={(row) => void state.retry(row)} onDismiss={(row) => {
@@ -289,7 +309,17 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
           </Text>
         </View>
       ) : null}
+      {late ? (
+        <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
+          {offline ? <Text style={styles.barNote}>Decisions need a connection</Text> : null}
+          <View style={styles.barRow}>
+            {late.reassign ? <Button label="Reassign" icon={UserRoundCog} tone={late.moveDue ? 'line' : 'navy'} disabled={offline} style={{ flex: 1 }} onPress={() => chiefAction('reassign')} /> : null}
+            {late.moveDue ? <Button label="Move due date" icon={CalendarClock} disabled={offline} style={{ flex: 1 }} onPress={() => chiefAction('moveDue')} /> : null}
+          </View>
+        </View>
+      ) : null}
       {extras.renderSheets?.(ticket, state.reload)}
+      {chiefCan(items) ? <ReassignSheet sheetRef={reassignSheet} ticket={ticket} userId={userId} offline={offline} onDone={() => void state.reload()} /> : null}
       <Sheet ref={menu}>
         <View style={styles.menuHead}>
           <Text style={styles.menuPlate}>{ticket.vehiclePlate}</Text>
@@ -327,23 +357,19 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
           })}
         </View>
       </Sheet>
-      <Sheet ref={startSheet} title={`Start work on ${ticket.vehiclePlate}?`}>
-        <Text style={type.body}>
-          Steps unlock, and photos from now on count as After. The chief sees it In progress.
-        </Text>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button label="Cancel" tone="line" style={{ width: 112 }} onPress={() => startSheet.current?.close()} />
-          <Button
-            label="Start work"
-            icon={Play}
-            style={{ flex: 1 }}
-            onPress={() => {
-              startSheet.current?.close();
-              void runMove('IN_PROGRESS');
-            }}
-          />
-        </View>
-      </Sheet>
+      <ConfirmSheet
+        ref={startSheet}
+        icon={Play}
+        title={`Start work on ${ticket.vehiclePlate}?`}
+        body="Steps unlock, and photos from now on count as After. The chief sees it In progress."
+        confirmLabel="Start work"
+        busy={state.moving}
+        onConfirm={() => {
+          startSheet.current?.close();
+          void runMove('IN_PROGRESS');
+        }}
+        onCancel={() => startSheet.current?.close()}
+      />
       <AddPhotoSheet
         sheetRef={addSheet}
         group={photoGroupFor(ticket.workStartedAt)}
@@ -361,8 +387,14 @@ const MENU: Record<MenuItem, { label: string; hint: string; Icon: LucideIcon }> 
   transfer: { label: 'Ask for a transfer', hint: 'Hand this truck to another mechanic', Icon: ArrowLeftRight },
   editSteps: { label: 'Edit steps', hint: 'Add, reword or reorder the checklist', Icon: ListChecks },
   suggest: { label: 'Suggest a known fix', hint: 'Save what worked for the next mechanic', Icon: Lightbulb },
+  reassign: { label: 'Who’s on this job', hint: 'Add a helper or swap someone', Icon: UserRoundCog },
+  moveDue: { label: 'Move due date', hint: 'Set a new date, with a reason', Icon: CalendarClock },
   history: { label: 'Full history', hint: 'Past repairs on this truck and this job’s timeline', Icon: History },
 };
+
+function chiefCan(items: MenuItem[]): boolean {
+  return items.includes('reassign');
+}
 
 function TopBar({ from, onBack, onMore, folded = null }: { from: string; onBack: () => void; onMore?: () => void; folded?: { plate: string; count: string } | null }) {
   return (

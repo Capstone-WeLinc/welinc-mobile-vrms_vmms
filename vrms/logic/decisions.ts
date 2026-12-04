@@ -1,4 +1,5 @@
 import type { TicketDetail } from '../types';
+import { firstName } from './format';
 
 // VRMS spec 0035 child 0002, the chief's decisions (AC-27 to AC-30). Online only: they never go
 // through the outbox, so a refusal answers at once.
@@ -35,6 +36,16 @@ export function pickOptional(detail: Pick<TicketDetail, 'transferRequest' | 'mec
 export function workloadText(row: Pick<RosterRow, 'total' | 'occupied'>): string {
   const jobs = row.total === 0 ? 'No open jobs' : `${row.total} open ${row.total === 1 ? 'job' : 'jobs'}`;
   return `${jobs} · ${row.occupied ? 'On a job' : 'Free now'}`;
+}
+
+/** AC-29: what an approval says: "KAB 123 handed to Ana", or "Pedro is off KAB 123" with no pick. */
+export function approvedText(plate: string, requesterName: string, replacementName: string | null): string {
+  return replacementName ? `${plate} handed to ${replacementName}` : `${firstName(requesterName)} is off ${plate}`;
+}
+
+/** AC-29: what a decline says. */
+export function declinedText(requesterName: string | null): string {
+  return `Kept with ${requesterName ? firstName(requesterName) : 'the mechanic'}. They see your reason.`;
 }
 
 export type DecisionOutcome = { kind: 'refresh'; message: string } | { kind: 'show'; message: string };

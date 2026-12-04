@@ -1,5 +1,6 @@
 import { vrmsApi } from './client';
 import type { RosterRow } from '../logic/decisions';
+import type { TicketDetail } from '../types';
 
 // VRMS spec 0035 child 0002, AC-29: the chief's transfer decisions, sent directly (online only).
 
@@ -22,4 +23,16 @@ export function failureParts(error: unknown): { status: number | null; code: str
   if (!response?.status) return { status: null, code: null, message: null };
   const message = response.data?.message;
   return { status: response.status, code: response.data?.code ?? null, message: Array.isArray(message) ? (message[0] ?? null) : (message ?? null) };
+}
+
+/** The chief's Reassign: the ticket's whole mechanic list becomes the one person picked. */
+export async function reassignTicket(ticketId: string, body: { mechanics: { id: string }[]; lastUpdatedAt: string }): Promise<TicketDetail> {
+  const { data } = await vrmsApi.put<TicketDetail>(`/vrms/repairs/${ticketId}/assignments`, body);
+  return data;
+}
+
+/** The chief's Move due date, with the reason the mechanics and the history see. */
+export async function moveDueDate(ticketId: string, body: { dueAt: string; reason: string; lastUpdatedAt: string }): Promise<TicketDetail> {
+  const { data } = await vrmsApi.put<TicketDetail>(`/vrms/repairs/${ticketId}/due-date`, body);
+  return data;
 }

@@ -1,11 +1,14 @@
+import { Trash2 } from 'lucide-react-native';
 import { useNavigation, type NavigationAction } from '@react-navigation/native';
+
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, Plate } from './primitives';
-import { Sheet, type SheetHandle } from './Sheet';
+import { ConfirmSheet } from '../../components/ConfirmSheet';
+import { Plate } from './primitives';
+import { type SheetHandle } from './Sheet';
 import { TOUCH, type, ui } from './tokens';
 
 // VRMS spec 0035 child 0002: every place a mechanic or chief types is a pushed full screen form,
@@ -50,13 +53,7 @@ export function useFormExit(dirty: boolean, title = 'Discard what you typed?', m
     if (pending.current) navigation.dispatch(pending.current);
   }, [navigation]);
   const guard = (
-    <Sheet ref={sheet} title={title}>
-      <Text style={type.row}>{message}</Text>
-      <View style={styles.guardRow}>
-        <Button label="Keep editing" tone="line" style={{ flex: 1 }} onPress={() => sheet.current?.close()} />
-        <Button label="Discard" tone="danger" style={{ flex: 1 }} onPress={discard} />
-      </View>
-    </Sheet>
+    <ConfirmSheet ref={sheet} icon={Trash2} title={title} body={message} confirmLabel="Discard" tone="danger" onConfirm={discard} onCancel={() => sheet.current?.close()} />
   );
   return { cancel, done, guard };
 }
@@ -188,7 +185,6 @@ const styles = StyleSheet.create({
   action: { minHeight: 40, minWidth: 72, paddingHorizontal: 16, borderRadius: 999, backgroundColor: ui.gold, alignItems: 'center', justifyContent: 'center', marginVertical: 4 },
   actionText: { color: ui.navyDeep, fontSize: 15, fontWeight: '700' },
   stack: { paddingHorizontal: 16, paddingTop: 16, gap: 14 },
-  guardRow: { flexDirection: 'row', gap: 10 },
   head: { gap: 6 },
   label: { fontSize: 14, fontWeight: '600', color: ui.ink },
   error: { fontSize: 14, color: ui.lateFg, fontWeight: '600', flexShrink: 1 },

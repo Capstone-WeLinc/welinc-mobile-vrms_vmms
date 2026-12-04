@@ -76,7 +76,8 @@ export function useRepairsHome(userId: string, refreshSignal: number) {
   const waiting = useMemo(() => waitingCards(mine.tickets, details, userId), [details, mine.tickets, userId]);
 
   const refreshAll = useCallback(async () => {
-    await Promise.all([mine.refresh(true), done.refresh(), refreshExtras()]);
+    // Each list keeps its own error and retry: one failing never stops the others
+    await Promise.allSettled([mine.refresh(true), done.refresh(), refreshExtras()]);
   }, [done, mine, refreshExtras]);
 
   return {

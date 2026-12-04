@@ -29,6 +29,21 @@ export function stepHours(current: number | null, direction: 1 | -1): number | n
 /** The quick hours beside the stepper: most repairs are one of these. */
 export const HOURS_QUICK = [0.5, 1, 2, 4] as const;
 
+/**
+ * The quick hours for an issue: with a known fix's typical hours, about half, typical and one and
+ * a half times (quarter hours, each once, at least 0.25); otherwise the common values.
+ */
+export function hoursQuick(typicalHours: number | null | undefined): number[] {
+  if (typicalHours == null || !Number.isFinite(typicalHours) || typicalHours <= 0) return [...HOURS_QUICK];
+  const picks = [0.5, 1, 1.5].map((factor) => Math.min(Math.max(Math.round(typicalHours * factor * 4) / 4, HOURS_MIN), HOURS_MAX));
+  return [...new Set(picks)];
+}
+
+/** The known fix's typical hours (from closed jobs), else its estimate. */
+export function typicalHoursOf(issue: Pick<TicketIssue, 'knowledgeEntry'>): number | null {
+  return issue.knowledgeEntry?.typicalHours ?? issue.knowledgeEntry?.estimatedHours ?? null;
+}
+
 /** A typed hours value, rounded to a quarter hour; null when it is empty or not a number. */
 export function parseHours(text: string): number | null {
   const value = Number(text.trim().replace(',', '.'));

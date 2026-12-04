@@ -2,6 +2,7 @@ import { AlertTriangle, ArrowLeftRight, Camera, CloudOff, ListChecks, Send, Wifi
 import { useRef } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ConfirmSheet } from '../../../components/ConfirmSheet';
 import { cancelQueuedRow, queueTransferWithdraw } from '../../actions';
 import { ago } from '../../logic/format';
 import { refusedTitle, staleStepEdits, waitingStepEdits } from '../../logic/refused';
@@ -9,7 +10,7 @@ import type { OutboxRow } from '../../sync/replayRules';
 import type { TicketDetail } from '../../types';
 import { haptic, showToast } from '../../ui/feedback';
 import { Button, Card } from '../../ui/primitives';
-import { Sheet, type SheetHandle } from '../../ui/Sheet';
+import { type SheetHandle } from '../../ui/Sheet';
 import { TOUCH, type, ui } from '../../ui/tokens';
 
 // VRMS spec 0035 child 0002: the cards between the ticket's header and its tabs (AC-13, AC-21):
@@ -167,13 +168,15 @@ export function TransferCard({ ticket, userId, waiting, offline }: { ticket: Tic
       ) : null}
       {!queued ? <Text style={type.cap}>Waiting for the chief. You stay on it until then.</Text> : null}
       {queued || mine?.canWithdraw !== false ? <Button label={queued ? 'Cancel request' : 'Withdraw request'} tone="line" style={{ minHeight: TOUCH }} onPress={() => confirm.current?.open()} /> : null}
-      <Sheet ref={confirm} title={queued ? 'Cancel your request?' : 'Withdraw your request?'}>
-        <Text style={type.row}>You keep {ticket.vehiclePlate}. The chief won’t see the request.</Text>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button label="Keep it" tone="line" style={{ width: 112 }} onPress={() => confirm.current?.close()} />
-          <Button label={queued ? 'Cancel request' : 'Withdraw'} style={{ flex: 1 }} onPress={() => void withdraw()} />
-        </View>
-      </Sheet>
+      <ConfirmSheet
+        ref={confirm}
+        icon={ArrowLeftRight}
+        title={queued ? 'Cancel your request?' : 'Withdraw your request?'}
+        body={`You keep ${ticket.vehiclePlate}. The chief won’t see the request.`}
+        confirmLabel={queued ? 'Cancel request' : 'Withdraw'}
+        onConfirm={() => void withdraw()}
+        onCancel={() => confirm.current?.close()}
+      />
     </Card>
   );
 }

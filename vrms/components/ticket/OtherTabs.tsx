@@ -1,10 +1,12 @@
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
+
 import { ArrowLeftRight, ArrowRight, Camera, Circle, History, ImagePlus, ListChecks, MoreHorizontal, Trash2, X, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Animated as RNAnimated, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ConfirmSheet } from '../../../components/ConfirmSheet';
 import { queuePhotoMove, queuePhotoRemove } from '../../actions';
 import { fetchTimeline, fetchTruckHistory, type TimelineEvent, type TruckHistoryTicket } from '../../api/ticketReads';
 import { pendingPhotos, type PendingPhoto, type TicketPhoto, type useTicketPhotos } from '../../hooks/useTicketPhotos';
@@ -269,13 +271,16 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
             ) : null}
             <Text style={type.cap}>Only the person who took a photo can move or remove it.</Text>
           </Sheet>
-          <Sheet ref={confirm} title="Remove this photo?">
-            <Text style={type.row}>The chief won’t see it. You can’t undo this.</Text>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Button label="Keep" tone="line" style={{ width: 112 }} onPress={() => confirm.current?.close()} />
-              <Button label="Remove" tone="danger" style={{ flex: 1 }} onPress={() => void remove()} />
-            </View>
-          </Sheet>
+          <ConfirmSheet
+            ref={confirm}
+            icon={Trash2}
+            title="Remove this photo?"
+            body="The chief won’t see it. You can’t undo this."
+            confirmLabel="Remove"
+            tone="danger"
+            onConfirm={() => void remove()}
+            onCancel={() => confirm.current?.close()}
+          />
         </BottomSheetModalProvider>
       </GestureHandlerRootView>
     </Modal>

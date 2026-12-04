@@ -30,10 +30,12 @@ async function readCache(userId: string): Promise<CacheView> {
   };
 }
 
-export function useVrmsToday(userId: string | undefined, enabled: boolean): VrmsTodaySource {
+/** `chiefError`: To check's part failed on its own (its cached counts still show); retry loads both. */
+export function useVrmsToday(userId: string | undefined, enabled: boolean): VrmsTodaySource & { chiefError: string | null } {
   const [cache, setCache] = useState<CacheView>(EMPTY);
   const [serverSentBack, setServerSentBack] = useState<ReadonlySet<string> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [chiefError, setChiefError] = useState<string | null>(null);
   const current = useRef(userId);
 
   const load = useCallback(async () => {
@@ -42,32 +44,34 @@ export function useVrmsToday(userId: string | undefined, enabled: boolean): Vrms
     if (view && current.current === userId) setCache(view);
   }, [userId, enabled]);
 
+  // Each part loads on its own: a failed To check never empties your own rows, and the reverse
   const fetchServer = useCallback(async () => {
     if (!userId || !enabled) return;
-    try {
-      const permissions = await cachedPermissions().catch(() => null);
-      const save = async (list: 'mine' | 'signoff') => {
-        const { data } = await vrmsApi.get<TicketPage>('/vrms/repairs', { params: { view: list, page: 1, limit: PAGE_SIZE } });
-        await saveListPage(userId, list, 1, data.data, new Date().toISOString());
-      };
-      // Outside the roster My tickets answers 403: a chief who isn't a mechanic too has only To check
-      const inRoster = permissions?.inRoster !== false;
+    const permissions = await cachedPermissions().catch(() => null);
+    const save = async (list: 'mine' | 'signoff') => {
+      const { data } = await vrmsApi.get<TicketPage>('/vrms/repairs', { params: { view: list, page: 1, limit: PAGE_SIZE } });
+      await saveListPage(userId, list, 1, data.data, new Date().toISOString());
+    };
+    // Outside the roster My tickets answers 403: a chief who isn't a mechanic too has only To check
+    const inRoster = permissions?.inRoster !== false;
+    const mine = async () => {
       const [ids] = await Promise.all([
         inRoster ? fetchSentBackIds() : Promise.resolve([] as string[]),
         // Before the keys are first saved: a 403 here means the same, so it costs only My tickets
         inRoster ? save('mine').catch((failure: unknown) => { if (!isAxiosError(failure) || failure.response?.status !== 403) throw failure; }) : Promise.resolve(),
-        showsToCheck(permissions) ? save('signoff') : Promise.resolve(),
-        showsTransferQueue(permissions) ? fetchTransferQueue(userId) : Promise.resolve(),
       ]);
-      if (current.current !== userId) return;
-      setServerSentBack(new Set(ids));
-      setError(null);
-      await load();
-    } catch (caught) {
-      if (current.current !== userId) return;
-      // Offline the cached rows stand; a real failure shows only when there is nothing to show.
-      setError(isOfflineError(caught) ? null : vrmsErrorMessage(caught, "Repairs couldn't load."));
-    }
+      return ids;
+    };
+    const check = () => Promise.all([showsToCheck(permissions) ? save('signoff') : Promise.resolve(), showsTransferQueue(permissions) ? fetchTransferQueue(userId) : Promise.resolve()]);
+    const [own, chief] = await Promise.allSettled([mine(), check()]);
+    if (current.current !== userId) return;
+    // Offline the cached rows stand; a real failure shows on its own part only
+    const failure = (result: PromiseSettledResult<unknown>, text: string) =>
+      result.status === 'rejected' && !isOfflineError(result.reason) ? vrmsErrorMessage(result.reason, text) : null;
+    if (own.status === 'fulfilled') setServerSentBack(new Set(own.value));
+    setError(failure(own, "Repairs couldn't load."));
+    setChiefError(failure(chief, "To check couldn't load."));
+    await load();
   }, [userId, enabled, load]);
 
   useEffect(() => {
@@ -77,6 +81,7 @@ export function useVrmsToday(userId: string | undefined, enabled: boolean): Vrms
     setCache(EMPTY);
     setServerSentBack(null);
     setError(null);
+    setChiefError(null);
     if (!userId || !enabled) return;
     void load();
     void fetchServer();
@@ -90,5 +95,5 @@ export function useVrmsToday(userId: string | undefined, enabled: boolean): Vrms
   );
   const retry = useCallback(() => void fetchServer(), [fetchServer]);
 
-  return { items: enabled ? items : [], chief: enabled ? chief : null, error: enabled && items.length === 0 ? error : null, retry };
+  return { items: enabled ? items : [], chief: enabled ? chief : null, error: enabled && items.length === 0 ? error : null, chiefError: enabled ? chiefError : null, retry };
 }
