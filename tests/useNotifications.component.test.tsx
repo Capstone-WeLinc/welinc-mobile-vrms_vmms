@@ -113,3 +113,20 @@ test("keeps a failed mark-read retryable and clears the error after retry succee
   expect(getCurrentState().unreadCount).toBe(0);
   expect(mockedMarkNotificationRead).toHaveBeenCalledTimes(2);
 });
+
+test("a notification reads as read at once, before the server answers", async () => {
+  const item = notification("notification-1");
+  mockedGetNotifications.mockResolvedValue(page(item.id));
+  let answer!: (value: boolean) => void;
+  mockedMarkNotificationRead.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+
+  await render(<NotificationsHookHarness userId="user-a" />);
+  await waitFor(() => expect(getCurrentState().notifications).toHaveLength(1));
+
+  let pending!: Promise<void>;
+  await act(async () => { pending = getCurrentState().markRead(item); });
+  expect(getCurrentState().notifications[0].readAt).not.toBeNull();
+  expect(getCurrentState().unreadCount).toBe(0);
+  await act(async () => { answer(true); await pending; });
+  expect(getCurrentState().notifications[0].readAt).not.toBeNull();
+});

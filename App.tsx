@@ -624,6 +624,9 @@ export default function App() {
       const focused = state.routes[state.index].state;
       const leaf = focused?.routes[focused.index ?? 0]?.name;
       const fullScreen = (FULL_SCREEN_ROUTES as string[]).includes(leaf ?? "") || ["WorkOrder", "FuelApprovals", "PersonalDetails", "ChangePassword"].includes(leaf ?? "");
+      // Row 76: the Repairs continue bar only on the Dashboard's and Repairs' main screens
+      const atTabRoot = (focused?.index ?? 0) === 0;
+      const showWorkingOn = holdsVrms && atTabRoot && (shownScreen === "dashboard" || shownScreen === "repairs");
       return (
         <ShellTabBar
           tabs={visibleScreens(audienceState.audiences)}
@@ -632,7 +635,7 @@ export default function App() {
           inboxBadge={inbox.unreadCount + vrmsGrouped.unreadGroups}
           hidden={fullScreen}
           above={
-            holdsVrms ? (
+            showWorkingOn ? (
               <WorkingOnBar
                 working={workingOn}
                 onContinue={(ticketId) => navigation.navigate("repairs", { screen: "Ticket", params: { ticketId, from: "Repairs" } })}

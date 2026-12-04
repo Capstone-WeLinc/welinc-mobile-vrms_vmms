@@ -89,24 +89,21 @@ export function useNotifications(userId: string | undefined) {
     const interval = setInterval(() => { void refresh(); }, 30_000);
     return () => clearInterval(interval);
   }, [userId, refresh]);
+  // Read at once on the phone, so the row leaves New as it opens; put back if the server refuses
   const markRead = async (notification: MaintenanceNotification) => {
+    if (notification.readAt) return;
+    const sameItem = (item: MaintenanceNotification) => item.id === notification.id && item.source === notification.source;
+    const at = new Date().toISOString();
+    setNotifications((items) => items.map((item) => (sameItem(item) ? { ...item, readAt: item.readAt ?? at } : item)));
+    setUnreadCount((count) => Math.max(0, count - 1));
     try {
-      const updated = await markNotificationRead(notification.id, notification.source);
-      if (currentUser.current === userId) {
-        setError(null);
-        setNotifications((items) =>
-          items.map((item) =>
-            item.id === notification.id && item.source === notification.source
-              ? { ...item, readAt: item.readAt ?? new Date().toISOString() }
-              : item,
-          ),
-        );
-      }
-      if (!notification.readAt && updated && currentUser.current === userId) {
-        setUnreadCount((count) => Math.max(0, count - 1));
-      }
+      await markNotificationRead(notification.id, notification.source);
+      if (currentUser.current === userId) setError(null);
     } catch {
-      if (currentUser.current === userId) setError("Unable to mark notification as read. Please retry.");
+      if (currentUser.current !== userId) return;
+      setNotifications((items) => items.map((item) => (sameItem(item) && item.readAt === at ? { ...item, readAt: null } : item)));
+      setUnreadCount((count) => count + 1);
+      setError("Unable to mark notification as read. Please retry.");
     }
   };
   const markAllRead = async () => {

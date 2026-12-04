@@ -74,6 +74,14 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
     setStickyNew((current) => (unreadNow.size && [...unreadNow].some((key) => !current.has(key)) ? new Set([...current, ...unreadNow]) : current));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unreadKey]);
+  // A row opened here leaves New at once (it is read on the phone as it opens)
+  const leaveNew = (key: string) =>
+    setStickyNew((current) => {
+      if (!current.has(key)) return current;
+      const next = new Set(current);
+      next.delete(key);
+      return next;
+    });
   const sections = useMemo(() => sectionInbox(merged.rows, new Date(), stickyNew), [merged.rows, stickyNew]);
   const [openGroups, setOpenGroups] = useState<Record<string, VrmsGroupItem[] | true>>({});
   const toggleGroup = async (group: VrmsInboxGroup) => {
@@ -151,7 +159,10 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
           style={({ pressed }) => [styles.item, pressed && styles.pressed]}
           accessibilityRole="button"
           accessibilityLabel={`${unread ? "Unread" : "Read"}. ${item.kind === "CRITICAL_ESCALATION" ? "Critical alert. " : ""}${plate ? `${plate}. ` : ""}${labels[item.kind]}. ${item.message}${item.scheduleId ? ". Open work order." : ""}`}
-          onPress={() => onOpen(item)}
+          onPress={() => {
+            leaveNew(row.key);
+            onOpen(item);
+          }}
         >
           <EventIcon look={maintenanceLook(item.kind)} unread={unread} />
           <View style={styles.flex}>
@@ -182,7 +193,10 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
           style={({ pressed }) => [styles.item, pressed && styles.pressed]}
           accessibilityRole="button"
           accessibilityLabel={`${unread ? "Unread" : "Read"}. Repairs. ${group.ticket?.plate ?? ""} ${name}. ${latest.message}`}
-          onPress={() => vrms?.onOpen(group)}
+          onPress={() => {
+            leaveNew(row.key);
+            vrms?.onOpen(group);
+          }}
         >
           <EventIcon look={repairLook(latest.type)} unread={unread} />
           <View style={styles.flex}>
@@ -205,7 +219,10 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
                 key={entry.id}
                 accessibilityRole="button"
                 style={({ pressed }) => [styles.earlier, pressed && styles.earlierPressed]}
-                onPress={() => vrms?.onOpen(group)}
+                onPress={() => {
+            leaveNew(row.key);
+            vrms?.onOpen(group);
+          }}
               >
                 <Text style={[styles.earlierEvent, !entry.isRead && styles.eventUnread]}>{vrms ? vrms.eventName(entry.type, entry.title) : entry.title}</Text>
                 <Text numberOfLines={2} style={styles.line}>{entry.message}</Text>

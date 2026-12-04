@@ -146,3 +146,14 @@ test("a chief's waiting fuel approvals are one row that opens their screen, and 
   await view.rerender(<NotificationsScreen {...props()} fuel={{ source: { ...source, pending: [] }, onOpen }} />);
   expect(view.queryByText("Fuel approvals")).toBeNull();
 });
+
+test("a row opened from New leaves New as soon as it reads as read", async () => {
+  const onOpen = jest.fn();
+  const view = await render(<NotificationsScreen {...props()} notifications={[overdue]} unreadCount={1} onOpen={onOpen} />);
+  expect(view.getByText("New")).toBeTruthy();
+
+  await fireEvent.press(view.getByRole("button", { name: /^Unread\. Overdue/ }));
+  expect(onOpen).toHaveBeenCalledWith(overdue);
+  await view.rerender(<NotificationsScreen {...props()} notifications={[{ ...overdue, readAt: "2026-12-01T09:00:00.000Z" }]} unreadCount={0} onOpen={onOpen} />);
+  expect(view.queryByText("New")).toBeNull();
+});
