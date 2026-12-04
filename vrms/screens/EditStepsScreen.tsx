@@ -7,12 +7,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { saveChecklist } from '../actions';
 import { useTicket } from '../hooks/useTicket';
-import { changeCount, checklistPayload, draftFrom, STEPS_MAX, stepError, tickedLost, type DraftStep } from '../logic/forms';
-import { staleStepEdits } from '../logic/refused';
+import { changeCount, checklistPayload, draftFrom, editBase, STEPS_MAX, stepError, tickedLost, type DraftStep, type EditBase } from '../logic/forms';
+import { staleStepEdits, waitingStepEdits } from '../logic/refused';
 import { canEditSteps } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
-import type { TicketDetail, TicketIssue, TicketStep } from '../types';
+import type { TicketDetail, TicketStep } from '../types';
 import { haptic, showToast } from '../ui/feedback';
 import { useFormExit } from '../ui/FormScreen';
 import { Button, ErrorLine, IconButton, SkeletonRows } from '../ui/primitives';
@@ -31,10 +31,11 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
   const { ticketId, issueId } = route.params;
   const state = useTicket(userId, ticketId, !offline);
   const ticket = state.ticket as TicketDetail | null;
-  const latest = ticket?.issues.find((row) => row.id === issueId) ?? null;
+  const stored = ticket?.issues.find((row) => row.id === issueId) ?? null;
+  const latest = stored && editBase(stored, waitingStepEdits(state.waiting, issueId).at(-1));
   // The steps the edit started from: a newer copy loading underneath must not lend its version to
   // an older draft, or the save would overwrite someone else's change unseen
-  const [started, setStarted] = useState<TicketIssue | null>(null);
+  const [started, setStarted] = useState<EditBase | null>(null);
   const issue = started ?? latest;
   const [draft, setDraft] = useState<DraftStep[] | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);

@@ -154,8 +154,8 @@ describe("ticket.checklist (AC-22)", () => {
   });
 
   it("the decision refuses a missing issue too", () => {
-    expect(checklistDecision(2, { checklistVersion: 2 })).toEqual({ action: "send" });
-    expect(checklistDecision(2, undefined)).toEqual({ action: "not_applied", reason: STALE_STEPS_REASON });
+    expect(checklistDecision({ issueId: "i1", checklistVersion: 2, steps: [] }, { checklistVersion: 2, steps: [] })).toMatchObject({ action: "send" });
+    expect(checklistDecision({ issueId: "i1", checklistVersion: 2, steps: [] }, undefined)).toEqual({ action: "not_applied", reason: STALE_STEPS_REASON });
   });
 });
 
