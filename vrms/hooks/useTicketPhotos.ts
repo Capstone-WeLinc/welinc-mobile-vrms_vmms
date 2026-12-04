@@ -3,6 +3,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking } from 'react-native';
 
+import type { CaptureProps, Shot } from '../camera/MultiShotCamera';
+import { hasInAppCamera } from '../camera/support';
 import { haptic, showToast } from '../ui/feedback';
 
 import { vrmsApi, vrmsErrorMessage } from '../api/client';
@@ -83,7 +85,7 @@ async function allowed(source: PhotoSource): Promise<boolean> {
 }
 
 /** AC-12: the long side down to 2048 px, JPEG 0.8. Small photos are still re-encoded once. */
-async function prepare(asset: ImagePicker.ImagePickerAsset): Promise<string> {
+async function prepare(asset: Shot): Promise<string> {
   const context = ImageManipulator.manipulate(asset.uri);
   const size = photoResize(asset.width, asset.height);
   if (size) context.resize(size);
@@ -135,6 +137,22 @@ export function useTicketPhotos(
     [reload],
   );
 
+  // The group and time are fixed when the photo is taken, before the row is written (spec 0035,
+  // child 0001 AC-8); the photo is resized and queued, then sent when online
+  const save = useCallback(
+    async (asset: Shot, takenAt: string) => {
+      const payload: PhotoPayload = { group: photoGroupFor(workStartedAt), takenAt };
+      const file = await prepare(asset);
+      await enqueue({ owner: userId, kind: 'ticket.photo', ticketId, payload, sourceFile: file });
+      outboxChanged();
+      if (online) await syncNow(userId).catch(() => undefined);
+    },
+    [online, ticketId, userId, workStartedAt],
+  );
+
+  // F-3: Take photo opens the in app camera for several shots when the APK has it (build 6)
+  const [capturing, setCapturing] = useState(false);
+
   // The failure toast's Retry runs the newest add
   const retry = useRef<((source: PhotoSource) => Promise<void>) | null>(null);
   const add = useCallback(
@@ -142,6 +160,10 @@ export function useTicketPhotos(
       try {
         if (!(await allowed(source))) {
           explainPermission(source);
+          return;
+        }
+        if (source === 'camera' && hasInAppCamera()) {
+          setCapturing(true);
           return;
         }
         const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], exif: true, quality: 1 };
@@ -152,15 +174,7 @@ export function useTicketPhotos(
         const returnedAt = new Date();
         const asset = result.canceled ? undefined : result.assets[0];
         if (!asset) return;
-        // The group and time are fixed now, before the row is written (spec 0035, child 0001 AC-8)
-        const payload: PhotoPayload = {
-          group: photoGroupFor(workStartedAt),
-          takenAt: photoTakenAt(source === 'gallery' ? asset.exif : null, returnedAt),
-        };
-        const file = await prepare(asset);
-        await enqueue({ owner: userId, kind: 'ticket.photo', ticketId, payload, sourceFile: file });
-        outboxChanged();
-        if (online) await syncNow(userId).catch(() => undefined);
+        await save(asset, photoTakenAt(source === 'gallery' ? asset.exif : null, returnedAt));
       } catch (error) {
         if (__DEV__) console.warn('[repairs] photo add failed', error);
         haptic.warning();
@@ -172,11 +186,26 @@ export function useTicketPhotos(
         });
       }
     },
-    [online, ticketId, userId, workStartedAt],
+    [save],
   );
   useEffect(() => {
     retry.current = add;
   }, [add]);
+
+  const capture: CaptureProps = {
+    visible: capturing,
+    groupLabel: photoGroupFor(workStartedAt) === 'BEFORE' ? 'Before' : 'After',
+    onClose: () => setCapturing(false),
+    onShot: async (shot) => {
+      try {
+        await save(shot, photoTakenAt(null, new Date()));
+      } catch (error) {
+        if (__DEV__) console.warn('[repairs] camera photo save failed', error);
+        haptic.warning();
+        showToast("Couldn't keep a photo", { kind: 'err', description: 'It wasn’t saved on this phone. Take it again.' });
+      }
+    },
+  };
 
   // A queued move or remove that left the queue was sent (or refused): it stays applied until the
   // server's list is read again, so the photo never flickers back to where it was
@@ -194,6 +223,8 @@ export function useTicketPhotos(
   const shown = useMemo(() => withWaitingPhotoChanges(photos, [...leaving, ...waiting]), [leaving, photos, waiting]);
 
   return {
+    /** Props for <MultiShotCamera> on the screen that uses this hook (F-3). */
+    capture,
     before: shown.filter((p) => BEFORE_KINDS.includes(p.kind)),
     after: shown.filter((p) => AFTER_KINDS.includes(p.kind)),
     progress,

@@ -9,6 +9,7 @@ import { AddPhotoSheet } from '../components/ticket/OtherTabs';
 import { FixedBox, PhotoTile } from '../components/ticket/pieces';
 import { useSendDraft } from '../hooks/useSendDraft';
 import { useTicket } from '../hooks/useTicket';
+import { MultiShotCamera } from '../camera/MultiShotCamera';
 import { pendingPhotos, useTicketPhotos } from '../hooks/useTicketPhotos';
 import { fixedFromSteps, hoursQuick, parseHours, sendBody, sendIssueError, sameSendForm, startSendForm, stepHours, typicalHoursOf, type SendIssueForm } from '../logic/forms';
 import { phoneMoves } from '../logic/moves';
@@ -220,6 +221,7 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
           </>
         )}
       </KeyboardStickyView>
+      <MultiShotCamera {...photos.capture} />
       <AddPhotoSheet
         sheetRef={addSheet}
         group={photoGroupFor(ticket.workStartedAt)}

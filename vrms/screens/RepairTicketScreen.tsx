@@ -11,6 +11,7 @@ import { NotAppliedCard, OfflineStrip, StepsBanner, TransferCard } from '../comp
 import { WorkTab } from '../components/ticket/WorkTab';
 import { TicketTransferDecision } from '../components/TransferDecision';
 import { useTicket } from '../hooks/useTicket';
+import { MultiShotCamera } from '../camera/MultiShotCamera';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { markLastWorked } from '../hooks/useWorkingOn';
 import { lateBarActions } from '../logic/chiefActions';
@@ -373,6 +374,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
         }}
         onCancel={() => startSheet.current?.close()}
       />
+      <MultiShotCamera {...photos.capture} />
       <AddPhotoSheet
         sheetRef={addSheet}
         group={photoGroupFor(ticket.workStartedAt)}
