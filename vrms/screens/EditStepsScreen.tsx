@@ -1,17 +1,18 @@
 import { ArrowDown, ArrowUp, Check, ChevronDown, GripVertical, Plus, Trash2, X } from 'lucide-react-native';
 import { useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View, type FlatList } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, TextInput, View, type FlatList } from 'react-native';
 import { KeyboardAvoidingView, KeyboardStickyView } from 'react-native-keyboard-controller';
 import ReorderableList, { reorderItems, useIsActive, useReorderableDrag } from 'react-native-reorderable-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { queueChecklist } from '../actions';
+import { saveChecklist } from '../actions';
 import { useTicket } from '../hooks/useTicket';
-import { changeCount, checklistPayload, draftFrom, STEPS_MAX, stepError, tickedLost, type DraftStep } from '../logic/forms';
+import { changeCount, checklistPayload, draftFrom, editBase, STEPS_MAX, stepError, tickedLost, type DraftStep, type EditBase } from '../logic/forms';
+import { staleStepEdits, waitingStepEdits } from '../logic/refused';
 import { canEditSteps } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
-import type { TicketDetail, TicketIssue, TicketStep } from '../types';
+import type { TicketDetail, TicketStep } from '../types';
 import { haptic, showToast } from '../ui/feedback';
 import { useFormExit } from '../ui/FormScreen';
 import { Button, ErrorLine, IconButton, SkeletonRows } from '../ui/primitives';
@@ -30,19 +31,23 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
   const { ticketId, issueId } = route.params;
   const state = useTicket(userId, ticketId, !offline);
   const ticket = state.ticket as TicketDetail | null;
-  const latest = ticket?.issues.find((row) => row.id === issueId) ?? null;
+  const stored = ticket?.issues.find((row) => row.id === issueId) ?? null;
+  const latest = stored && editBase(stored, waitingStepEdits(state.waiting, issueId).at(-1));
   // The steps the edit started from: a newer copy loading underneath must not lend its version to
   // an older draft, or the save would overwrite someone else's change unseen
-  const [started, setStarted] = useState<TicketIssue | null>(null);
+  const [started, setStarted] = useState<EditBase | null>(null);
   const issue = started ?? latest;
   const [draft, setDraft] = useState<DraftStep[] | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const confirm = useRef<SheetHandle>(null);
+  const staleSheet = useRef<SheetHandle>(null);
   const list = useRef<FlatList<DraftStep>>(null);
   const steps = useMemo(() => draft ?? (issue ? draftFrom(issue.steps) : []), [draft, issue]);
   const { cancel, done, guard } = useFormExit(
-    Boolean(issue && draft) && changeCount(issue!.steps, steps) > 0,
+    !saving && Boolean(issue && draft) && changeCount(issue!.steps, steps) > 0,
     'Discard your changes?',
     'Your step changes on this issue won’t be saved.',
   );
@@ -91,10 +96,38 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
   };
 
   const save = async () => {
-    await queueChecklist(userId, ticketId, checklistPayload(issue, steps));
-    haptic.success();
-    showToast(offline ? 'Saved. It sends when you’re back.' : 'Steps saved');
-    done(() => navigation.goBack());
+    Keyboard.dismiss();
+    setSaving(true);
+    setFailure(null);
+    try {
+      const result = await saveChecklist(userId, ticketId, checklistPayload(issue, steps), !offline);
+      // Left while it was sending: a refusal stays on the ticket (its banner or Not applied)
+      if (!navigation.isFocused()) return;
+      if (result.state === 'refused') {
+        // Said here, where the person acted, so it isn't listed on the ticket too
+        await state.dismiss(result.row);
+        haptic.warning();
+        if (staleStepEdits([result.row], issue.id).length > 0) staleSheet.current?.open();
+        else setFailure(result.row.last_error ?? 'Your changes weren’t saved.');
+        return;
+      }
+      haptic.success();
+      showToast(result.state === 'saved' ? 'Steps saved' : offline ? 'Saved. It sends when you’re back.' : 'Saved on this phone. Waiting to send.');
+      done(() => navigation.goBack());
+    } catch {
+      haptic.warning();
+      setFailure('Your changes couldn’t be saved. Try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+  const editLatest = async () => {
+    staleSheet.current?.close();
+    await state.reload();
+    setStarted(null);
+    setDraft(null);
+    setOpenKey(null);
+    setTried(false);
   };
   const trySave = () => {
     setTried(true);
@@ -106,7 +139,7 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
       <TopBar onBack={cancel} />
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }} pointerEvents={saving ? 'none' : 'auto'}>
         <ReorderableList
           ref={list}
           data={steps}
@@ -158,10 +191,23 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
       </KeyboardAvoidingView>
       {editable ? (
         <KeyboardStickyView offset={{ opened: insets.bottom }} style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
-          <Button label={changes === 0 ? 'No changes yet' : offline ? 'Save on this phone' : `Save ${changes} ${changes === 1 ? 'change' : 'changes'}`} tone="navy" disabled={changes === 0} onPress={trySave} />
+          {failure ? <Text style={styles.error}>{failure}</Text> : null}
+          <Button label={saving ? 'Saving…' : changes === 0 ? 'No changes yet' : offline ? 'Save on this phone' : `Save ${changes} ${changes === 1 ? 'change' : 'changes'}`} tone="navy" disabled={changes === 0 || saving} onPress={trySave} />
         </KeyboardStickyView>
       ) : null}
       {guard}
+      <Sheet ref={staleSheet} title="Someone changed these steps">
+        <Text style={type.row}>They were changed while you were editing, so yours weren’t saved. Load the latest steps and make your change again.</Text>
+        <Button label="Edit the latest steps" onPress={() => void editLatest()} />
+        <Button
+          label="Close"
+          tone="line"
+          onPress={() => {
+            staleSheet.current?.close();
+            done(() => navigation.goBack());
+          }}
+        />
+      </Sheet>
       <Sheet ref={confirm} title="Save these changes?">
         <Text style={type.body}>
           {lost} ticked {lost === 1 ? 'step' : 'steps'} will lose {lost === 1 ? 'its tick' : 'their ticks'}.

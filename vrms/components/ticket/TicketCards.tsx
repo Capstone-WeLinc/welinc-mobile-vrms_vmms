@@ -4,7 +4,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { cancelQueuedRow, queueTransferWithdraw } from '../../actions';
 import { ago } from '../../logic/format';
-import { refusedTitle, staleStepEdits, waitingStepEdit } from '../../logic/refused';
+import { refusedTitle, staleStepEdits, waitingStepEdits } from '../../logic/refused';
 import type { OutboxRow } from '../../sync/replayRules';
 import type { TicketDetail } from '../../types';
 import { haptic, showToast } from '../../ui/feedback';
@@ -103,7 +103,7 @@ export function StepsBanner({
       </View>
     );
   }
-  const queued = waitingStepEdit(waiting, issueId);
+  const queued = waitingStepEdits(waiting, issueId)[0];
   // Online it is sent in a moment: the banner is for a change that really waits
   if (!queued || (!offline && queued.attempts === 0)) return null;
   return (

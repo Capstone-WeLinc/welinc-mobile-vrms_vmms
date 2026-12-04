@@ -1,3 +1,4 @@
+import { cleanStep, type ChecklistPayload } from '../sync/replayRules';
 import type { TicketDetail, TicketIssue, TicketStep } from '../types';
 
 // VRMS spec 0035 child 0002: the phone's field rules and the bodies it sends, for the send flow
@@ -128,11 +129,45 @@ export function tickedLost(original: TicketStep[], draft: DraftStep[]): number {
   }).length;
 }
 
-export function checklistPayload(issue: Pick<TicketIssue, 'id' | 'checklistVersion'>, draft: DraftStep[]) {
+/** The issue as Edit steps opens it. `after` is set when it starts from an edit still on this phone. */
+export type EditBase = TicketIssue & Pick<ChecklistPayload, 'after'>;
+
+/** A step the server has no id for yet, by its place in the waiting edit. */
+const WAITING_ID = 'waiting-';
+
+/** AC-22: a new edit starts from the last one still waiting to send, not from the server's older steps. */
+export function editBase(issue: TicketIssue, waiting: { payload: string; created_at: string } | undefined): EditBase {
+  if (!waiting) return issue;
+  const queued = JSON.parse(waiting.payload) as ChecklistPayload;
+  return {
+    ...issue,
+    checklistVersion: queued.checklistVersion,
+    after: queued.steps.map(({ id, text }) => ({ ...(id ? { id } : {}), text })),
+    steps: queued.steps.map((step, index) => {
+      const stored = issue.steps.find((one) => one.id === step.id);
+      const same = Boolean(stored) && cleanStep(stored!.text) === cleanStep(step.text);
+      return {
+        id: step.id ?? `${WAITING_ID}${index}`,
+        position: index + 1,
+        text: step.text,
+        checkedAt: same ? stored!.checkedAt : null,
+        origin: stored ? stored.origin : 'ADDED',
+        editedAt: same ? stored!.editedAt : stored ? waiting.created_at : null,
+      };
+    }),
+  };
+}
+
+export function checklistPayload(issue: Pick<EditBase, 'id' | 'checklistVersion' | 'after'>, draft: DraftStep[]): ChecklistPayload {
   return {
     issueId: issue.id,
     checklistVersion: issue.checklistVersion ?? 0,
-    steps: draft.map((step) => ({ ...(step.id ? { id: step.id } : {}), text: step.text.trim() })),
+    steps: draft.map((step) => {
+      const text = step.text.trim();
+      if (step.id?.startsWith(WAITING_ID)) return { from: Number(step.id.slice(WAITING_ID.length)), text };
+      return { ...(step.id ? { id: step.id } : {}), text };
+    }),
+    ...(issue.after ? { after: issue.after } : {}),
   };
 }
 

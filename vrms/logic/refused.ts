@@ -28,9 +28,9 @@ function editedIssue(row: Pick<OutboxRow, 'kind' | 'payload'>): string | null {
   return row.kind === 'ticket.checklist' ? (JSON.parse(row.payload) as ChecklistPayload).issueId : null;
 }
 
-/** AC-22: this issue's step edits that are still on the phone. */
-export function waitingStepEdit<T extends Pick<OutboxRow, 'kind' | 'payload'>>(rows: T[], issueId: string): T | null {
-  return rows.find((row) => editedIssue(row) === issueId) ?? null;
+/** AC-22: this issue's step edits that are still on the phone, oldest first. */
+export function waitingStepEdits<T extends Pick<OutboxRow, 'kind' | 'payload'>>(rows: T[], issueId: string): T[] {
+  return rows.filter((row) => editedIssue(row) === issueId);
 }
 
 /** AC-22: this issue's step edits refused because someone changed the steps first. */

@@ -1,4 +1,4 @@
-import { refusedTitle, staleStepEdits, waitingStepEdit } from '../logic/refused';
+import { refusedTitle, staleStepEdits, waitingStepEdits } from '../logic/refused';
 
 const ticket = { issues: [{ id: 'i1', steps: [{ id: 's1', position: 1, text: 'Bleed the brakes', checkedAt: null }] }] } as never;
 
@@ -14,6 +14,6 @@ it('finds an issue’s step edits that wait, and those that lost to someone else
   const edit = (issueId: string, last_error: string | null) => ({ kind: 'ticket.checklist', payload: JSON.stringify({ issueId, checklistVersion: 1, steps: [] }), last_error }) as never;
   const stale = edit('i1', 'Not applied: Someone changed these steps');
   expect(staleStepEdits([stale, edit('i2', 'Someone changed these steps'), edit('i1', 'This ticket is finished')], 'i1')).toEqual([stale]);
-  expect(waitingStepEdit([edit('i2', null)], 'i1')).toBeNull();
-  expect(waitingStepEdit([edit('i2', null)], 'i2')).not.toBeNull();
+  expect(waitingStepEdits([edit('i2', null)], 'i1')).toEqual([]);
+  expect(waitingStepEdits([edit('i2', null)], 'i2')).toHaveLength(1);
 });

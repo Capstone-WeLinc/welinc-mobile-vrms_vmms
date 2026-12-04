@@ -49,10 +49,11 @@ export function useTicket(userId: string, ticketId: string, online = true) {
 
   const readQueue = useCallback(async () => {
     const [w, r] = await Promise.all([waitingRowsFor(userId, ticketId), notAppliedRows(userId, ticketId)]);
+    // A change the engine sent updated the cache: show the server's copy from there. Read after the
+    // queue and shown with it, so a sent change is never missing from both
+    const cached = await readTicket(userId, ticketId);
     setWaiting(w);
     setRefused(r);
-    // A change the engine sent updated the cache: show the server's copy from there
-    const cached = await readTicket(userId, ticketId);
     if (cached) {
       setServer(cached.ticket);
       setHasDetail(cached.hasDetail);

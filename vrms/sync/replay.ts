@@ -186,7 +186,7 @@ async function sendRow(
     // Child 0002, AC-38: checked against a fresh checklistVersion read just before it sends
     const current = await api.readTicket(row.target_id);
     const decision = checklistDecision(
-      payload.checklistVersion,
+      payload,
       current.issues.find((issue) => issue.id === payload.issueId),
     );
     if (decision.action === 'not_applied') {
@@ -194,7 +194,7 @@ async function sendRow(
       await store.notApplied(row.id, decision.reason);
       return 'not_applied';
     }
-    await store.saveDetail(owner, await api.saveChecklist(row.target_id, payload));
+    await store.saveDetail(owner, decision.action === 'done' ? current : await api.saveChecklist(row.target_id, decision.body));
     return 'done';
   }
   if (row.kind === 'photo.move') {

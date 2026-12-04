@@ -1,4 +1,5 @@
 import { statusLabel } from '../logic/moves';
+import type { TicketStep } from '../types';
 
 // VRMS spec 0035 child 0001: the one rule. The server's state wins; the person's intent replays
 // only if it still makes sense. Pure, so every case is unit tested.
@@ -45,7 +46,10 @@ export type PhotoPayload = { group: 'BEFORE' | 'AFTER'; takenAt: string };
 export type ChecklistPayload = {
   issueId: string;
   checklistVersion: number;
-  steps: { id?: string; text: string }[];
+  /** `from`: the place in `after` of a step the server had no id for yet. */
+  steps: { id?: string; text: string; from?: number }[];
+  /** Edited on top of a step edit still waiting on this phone: the steps that one leaves behind. */
+  after?: { id?: string; text: string }[];
 };
 /** `kind` is the server's attachment kind: `VEHICLE_PHOTO` for Before, `PROOF` for After (AC-15). */
 export type PhotoMovePayload = { attachmentId: string; kind: 'VEHICLE_PHOTO' | 'PROOF' };
@@ -79,13 +83,46 @@ const NEW_KINDS = new Set<OutboxKind>([
   'knowledge.suggestion',
 ]);
 
-/** AC-22 and AC-38: a queued checklist save sends only on the version it was edited from. */
+/** The server trims a step and joins its spaces. */
+export const cleanStep = (text: string) => text.trim().replace(/\s+/g, ' ');
+
+const inOrder = (steps: TicketStep[]) => [...steps].sort((a, b) => a.position - b.position);
+
+function holds(steps: TicketStep[], expected: { id?: string; text: string }[]): boolean {
+  const now = inOrder(steps);
+  return now.length === expected.length && expected.every((step, index) => (!step.id || step.id === now[index]!.id) && cleanStep(step.text) === cleanStep(now[index]!.text));
+}
+
+export type ChecklistDecision =
+  | { action: 'send'; body: ChecklistPayload }
+  | { action: 'done' }
+  | { action: 'not_applied'; reason: string };
+
+/**
+ * AC-22 and AC-38: a queued checklist save sends only on the steps it was edited from. The person's
+ * own earlier edit moves the version too, so an edit made on top of it sends when the server holds
+ * exactly what that one left behind; anything else means someone changed the steps.
+ */
 export function checklistDecision(
-  queuedVersion: number,
-  issue: { checklistVersion?: number } | undefined,
-): { action: 'send' } | { action: 'not_applied'; reason: string } {
-  if (!issue || issue.checklistVersion !== queuedVersion) return { action: 'not_applied', reason: STALE_STEPS_REASON };
-  return { action: 'send' };
+  payload: ChecklistPayload,
+  issue: { checklistVersion?: number; steps: TicketStep[] } | undefined,
+): ChecklistDecision {
+  if (!issue) return { action: 'not_applied', reason: STALE_STEPS_REASON };
+  const body = (ids: TicketStep[] | null, checklistVersion: number): ChecklistPayload => ({
+    issueId: payload.issueId,
+    checklistVersion,
+    steps: payload.steps.map(({ id, from, text }) => {
+      const stepId = id ?? (ids && from !== undefined ? ids[from]?.id : undefined);
+      return { ...(stepId ? { id: stepId } : {}), text };
+    }),
+  });
+  if (payload.after && holds(issue.steps, payload.after)) {
+    return { action: 'send', body: body(inOrder(issue.steps), issue.checklistVersion ?? payload.checklistVersion) };
+  }
+  if (issue.checklistVersion === payload.checklistVersion) return { action: 'send', body: body(null, payload.checklistVersion) };
+  // Already there: the server took it and its answer was lost on the way
+  if (holds(issue.steps, payload.steps)) return { action: 'done' };
+  return { action: 'not_applied', reason: STALE_STEPS_REASON };
 }
 
 /** AC-9: 5 s, 30 s, 2 min, then every 10 min, by how many tries already failed. */
