@@ -311,14 +311,26 @@ export function closeBody(form: CloseForm, shape: CloseShape, updatedAt: string)
 
 // --- AC-21: the Suggest someone picker (type to search, likely people first) ---
 
-export type PickPerson = { id: string; name: string; email?: string | null; openCount: number; busy: boolean };
+/**
+ * A row of `GET /vrms/mechanics/available`. For callers who can't assign (mechanics) the server
+ * sends email, authUserId and openCount as null; id, name, isAvailable and busy always come.
+ */
+export type PickPerson = { id: string; name: string; email?: string | null; authUserId?: string | null; openCount: number | null; busy: boolean; isAvailable?: boolean };
 
 /**
  * "On a job" or "Free now": the line under a person in a mechanic's picker. A mechanic sees only
- * whether a coworker is free, never their open job count (R9 privacy); the chief's pickers show counts.
+ * whether a coworker is free, never their open job count (R9 privacy); the chief's pickers show
+ * counts. It reads busy (isAvailable when busy is missing), never openCount, so a null count is
+ * never taken as free.
  */
-export function personLoad(person: Pick<PickPerson, 'busy'>): string {
-  return person.busy ? 'On a job' : 'Free now';
+export function personLoad(person: Pick<PickPerson, 'busy' | 'isAvailable'>): string {
+  const busy = typeof person.busy === 'boolean' ? person.busy : person.isAvailable === false;
+  return busy ? 'On a job' : 'Free now';
+}
+
+/** Fewer open jobs first; an unknown (null) count never counts as 0, so it ties with everyone. */
+function byOpenCount(a: PickPerson, b: PickPerson): number {
+  return a.openCount === null || b.openCount === null ? 0 : a.openCount - b.openCount;
 }
 
 /** Lower case without accents, so "jose" finds "José". */
@@ -372,7 +384,7 @@ export function rankPeople(
       (a, b) =>
         rank(a) - rank(b) ||
         Number(a.busy) - Number(b.busy) ||
-        a.openCount - b.openCount ||
+        byOpenCount(a, b) ||
         a.name.localeCompare(b.name),
     );
   return { searching, rows: searching ? rows.slice(0, 30) : rows.slice(0, limit) };

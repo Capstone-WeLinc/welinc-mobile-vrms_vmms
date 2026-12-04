@@ -338,6 +338,14 @@ describe("Suggest someone picker (AC-21)", () => {
     expect(rememberPerson(["a", "b", "c", "d", "e"], "f")).toEqual(["f", "a", "b", "c", "d"]);
     expect(people.map(personLoad)).toEqual(["On a job", "Free now", "Free now", "Free now"]);
   });
+
+  it("works with the mechanic's view of the list, where the server hides open counts", () => {
+    const hidden = people.map((one) => ({ ...one, email: null, authUserId: null, openCount: null }));
+    expect(hidden.map(personLoad)).toEqual(["On a job", "Free now", "Free now", "Free now"]);
+    // Busy still sorts last; a null count is a tie, so names decide (never read as 0 open jobs)
+    expect(rankPeople(hidden, "", [], new Set()).rows.map((one) => one.id)).toEqual(["b", "c", "d", "a"]);
+    expect(personLoad({ busy: undefined as unknown as boolean, isAvailable: false })).toBe("On a job");
+  });
 });
 
 describe("mechanic search (R9)", () => {
