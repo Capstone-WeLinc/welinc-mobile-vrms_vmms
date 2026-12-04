@@ -72,6 +72,9 @@ export type WorkOrder = {
   dateCreated: string;
   createdAtTimestamp: number;
   startDate: string | null;
+  scheduleTriggerType?: MaintenanceSchedule["triggerType"];
+  scheduleDueAt?: string | null;
+  scheduleDueOdometer?: number | null;
   status: WorkOrderStatus;
   priority: "HIGH" | "MEDIUM" | "LOW";
   partsCost: number | null;
@@ -95,6 +98,41 @@ export type WorkOrder = {
   workOrderProgress: string | null;
   repairReferral: MobileRepairReferral | null;
 };
+
+function scheduleDueDateForSorting(schedule: MaintenanceSchedule): string | null {
+  if (schedule.triggerType !== "TIME" || !schedule.startReferenceDate) return null;
+  let dueAt = new Date(schedule.startReferenceDate);
+  if (!Number.isFinite(dueAt.getTime())) return null;
+
+  switch (schedule.intervalType) {
+    case "DAILY": dueAt.setUTCDate(dueAt.getUTCDate() + 1); break;
+    case "WEEKLY": dueAt.setUTCDate(dueAt.getUTCDate() + 7); break;
+    case "MONTHLY": dueAt = addUtcMonths(dueAt, 1); break;
+    case "QUARTERLY": dueAt = addUtcMonths(dueAt, 3); break;
+    case "SEMI_ANNUALLY": dueAt = addUtcMonths(dueAt, 6); break;
+    case "ANNUALLY": dueAt = addUtcMonths(dueAt, 12); break;
+    default: return schedule.startReferenceDate;
+  }
+
+  return dueAt.toISOString();
+}
+
+function addUtcMonths(date: Date, months: number): Date {
+  const day = date.getUTCDate();
+  const result = new Date(date);
+  result.setUTCDate(1);
+  result.setUTCMonth(result.getUTCMonth() + months);
+  const lastDay = new Date(Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0)).getUTCDate();
+  result.setUTCDate(Math.min(day, lastDay));
+  return result;
+}
+
+function scheduleDueOdometerForSorting(schedule: MaintenanceSchedule): number | null {
+  if (schedule.triggerType !== "ODOMETER") return null;
+  const reference = schedule.startingReferenceReadingKm ?? schedule.odometerReading;
+  if (reference === null || reference === undefined) return null;
+  return reference + (schedule.intervalKm ?? 0);
+}
 
 export const calculateWorkOrderPartsCost = (order: Pick<WorkOrder, "executionItems" | "partDetails">) =>
   Math.round(
@@ -398,9 +436,23 @@ export const buildExecutionItems = (
     return [];
   }
 
+  const seenItems = new Set<string>();
   return templateItems
     .slice()
     .sort((left, right) => (left.order ?? 0) - (right.order ?? 0))
+    .filter((item) => {
+      // Collapse exact duplicate imported rows while keeping rows with different guidance.
+      const fingerprint = JSON.stringify([
+        item.text.trim().toLocaleLowerCase(),
+        item.instruction?.trim().toLocaleLowerCase() ?? "",
+        item.expectedResult?.trim().toLocaleLowerCase() ?? "",
+        Boolean(item.requiresNote),
+        Boolean(item.requiresPhoto),
+      ]);
+      if (seenItems.has(fingerprint)) return false;
+      seenItems.add(fingerprint);
+      return true;
+    })
     .map((item) => ({
       id: item.id,
       label: item.text,
@@ -513,48 +565,6 @@ export const resolveChecklistTemplate = async (
   };
 };
 
-export const parseAiExecutionSections = (text: string) => {
-  if (!text) return [];
-
-  const lines = text.split(/\r?\n/);
-  const result: { title: string; items: string[] }[] = [];
-  let current: { title: string; items: string[] } | null = null;
-
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (!line) continue;
-
-    const isHeading =
-      /^(?:\#+\s*|\*\*\d+[\.\)]|\d+[\.\)])\s*/.test(line) ||
-      (line.endsWith(":") && line.length < 80 && !line.includes("•"));
-
-    if (isHeading) {
-      if (current && current.items.length > 0) {
-        result.push(current);
-      }
-      const cleanTitle = line
-        .replace(/^[#*\d\.\)\s]+/, "")
-        .replace(/[:*]+$/, "")
-        .trim();
-      current = { title: cleanTitle || line, items: [] };
-    } else if (current) {
-      current.items.push(line.replace(/^[-*•]\s*/, ""));
-    } else {
-      current = {
-        title: "Execution advisory",
-        items: [line.replace(/^[-*•]\s*/, "")],
-      };
-    }
-  }
-
-  if (current && current.items.length > 0) {
-    result.push(current);
-  }
-
-  return result;
-};
-
-
 /** Every cached maintenance schedule as a work order (no network). */
 export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
         const db = await getDatabase();
@@ -605,14 +615,21 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
               number: getPersistedWorkOrderNumber(schedule.workOrderNumber),
               plate: vehicle?.plateNumber ?? schedule.vehicleId,
               maintenanceType: schedule.title,
-              maintenanceClass: savedProgress.maintenanceClass ?? "",
-              serviceOdometerReading: savedProgress.serviceOdometerReading ?? schedule.odometerReading,
+              // Only a failed chief inspection classifies this as a repair.
+              maintenanceClass:
+                getAutomaticInspectionRemark(savedInspectionItems) === "For Repair"
+                  ? "REPAIR"
+                  : "PREVENTIVE",
+              serviceOdometerReading: savedProgress.serviceOdometerReading ?? null,
               mechanic: schedule.assignedMechanic || "Unassigned",
               assignedMechanicId: schedule.assignedMechanicId,
               chiefMechanicId: schedule.chiefMechanicId,
               dateCreated: formatReadableDate(schedule.createdAt),
               createdAtTimestamp: Date.parse(schedule.createdAt) || 0,
               startDate: schedule.startDate,
+              scheduleTriggerType: schedule.triggerType,
+              scheduleDueAt: scheduleDueDateForSorting(schedule),
+              scheduleDueOdometer: scheduleDueOdometerForSorting(schedule),
               status: schedule.status === "PENDING"
                 ? "Pending"
                 : schedule.status === "DUE"
@@ -717,12 +734,8 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
               inspectorRemarks: savedProgress.inspectorRemarks ?? "",
               rejectionRemarks: savedProgress.rejectionRemarks ?? "",
               inspectionResultsPending: 0,
-              approvalStatus:
-                savedProgress.approvalStatus === "For Repair"
-                  ? "For Repair"
-                  : savedProgress.approvalStatus === "Rejected"
-                    ? "Rejected"
-                    : getAutomaticInspectionRemark(savedInspectionItems),
+              // Inspection item states stay authoritative after a reviewer changes a decision.
+              approvalStatus: getAutomaticInspectionRemark(savedInspectionItems),
               mechanicSubmitted:
                 savedProgress.mechanicSubmitted ??
                 savedProgress.status === "For Verification",

@@ -67,6 +67,8 @@ interface ServerMaintenanceSchedule {
   startDate?: string | null;
   assignedMechanic?: string | null;
   assignedDriver?: string | null;
+  chiefMechanic?: string | null;
+  chiefMechanicName?: string | null;
   accountType?: string | null;
   checklistTemplateId?: string | null;
   odometerReading?: number | null;
@@ -339,8 +341,7 @@ export class SyncService {
         );
       } catch (error) {
         console.warn(
-          `[Sync] Work order ${schedule.id} progress remains queued for retry`,
-          error,
+          `[Sync] Work order ${schedule.id} progress remains queued for retry: ${getWorkOrderProgressSyncError(error)}`,
         );
       }
     }
@@ -434,6 +435,20 @@ function mapMaintenanceSchedule(
   const scheduleRecord = record as unknown as Record<string, unknown>;
   const rawPriority = extractStringValue(scheduleRecord, ["priority"]);
   const repairReferral = getValue(scheduleRecord, ["repairReferral"]);
+  const chiefMechanic = extractStringValue(scheduleRecord, [
+    "chiefMechanic",
+    "chiefMechanicName",
+    "chief_mechanic",
+    "chief_mechanic_name",
+  ]);
+  const rawWorkOrderProgress = serializeOptionalText(
+    findFirstValue(scheduleRecord, [
+      "workOrderProgress",
+      "work_order_progress",
+      "WorkOrderProgress",
+      "workorderprogress",
+    ]),
+  );
 
   return {
     id: requireText(getValue(scheduleRecord, ["id"]), "maintenanceSchedule.id"),
@@ -578,15 +593,10 @@ function mapMaintenanceSchedule(
           "previous_schedule",
         ]),
       ) ?? null,
-    workOrderProgress:
-      serializeOptionalText(
-        findFirstValue(scheduleRecord, [
-          "workOrderProgress",
-          "work_order_progress",
-          "WorkOrderProgress",
-          "workorderprogress",
-        ]),
-      ) ?? null,
+    workOrderProgress: withAssignedChiefMechanicName(
+      rawWorkOrderProgress,
+      chiefMechanic,
+    ),
     ...(repairReferral === undefined
       ? {}
       : { repairReferral: serializeOptionalText(repairReferral) }),
@@ -608,6 +618,27 @@ function mapMaintenanceSchedule(
       fallbackTimestamp,
     ),
   };
+}
+
+function withAssignedChiefMechanicName(
+  progressJson: string | null,
+  chiefMechanic: string | null,
+): string | null {
+  if (!chiefMechanic) return progressJson;
+  let progress: Record<string, unknown> = {};
+  if (progressJson) {
+    try {
+      const parsed: unknown = JSON.parse(progressJson);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return progressJson;
+      }
+      progress = parsed as Record<string, unknown>;
+    } catch {
+      return progressJson;
+    }
+  }
+  if (progress.chiefMechanic === chiefMechanic) return progressJson;
+  return JSON.stringify({ ...progress, chiefMechanic });
 }
 
 function mapChecklists(
@@ -1003,6 +1034,25 @@ function getSyncErrorMessage(error: unknown): string {
     if (error.response)
       return `API request failed with status ${error.response.status}`;
     if (error.code === "ECONNABORTED") return "API request timed out";
+    return error.message || "Network request failed";
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+function getWorkOrderProgressSyncError(error: unknown): string {
+  if (isAxiosError(error)) {
+    const responseData: unknown = error.response?.data;
+    const serverMessage =
+      responseData && typeof responseData === "object" && !Array.isArray(responseData)
+        ? (responseData as Record<string, unknown>).message
+        : undefined;
+    const detail = Array.isArray(serverMessage)
+      ? serverMessage.filter((value): value is string => typeof value === "string").join("; ")
+      : typeof serverMessage === "string"
+        ? serverMessage
+        : null;
+    if (detail) return `${error.response?.status ?? "HTTP error"}: ${detail}`;
+    if (error.response) return `API request failed with status ${error.response.status}`;
     return error.message || "Network request failed";
   }
   return error instanceof Error ? error.message : String(error);
