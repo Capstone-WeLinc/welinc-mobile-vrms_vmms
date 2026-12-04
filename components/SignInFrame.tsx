@@ -1,6 +1,6 @@
 import { ChevronLeft } from "lucide-react-native";
-import type { ComponentProps, ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
+import { BackHandler, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Path, Polygon } from "react-native-svg";
@@ -21,10 +21,31 @@ type Props = {
   error?: string | null;
   notice?: string | null;
   back?: { label: string; onPress: () => void; disabled?: boolean };
+  /** Android's own Back, when it should differ from the back link (a step back inside a flow). */
+  onHardwareBack?: () => void;
   children: ReactNode;
 };
 
-export function SignInFrame({ title, subtitle, error, notice, back, children }: Props) {
+export function SignInFrame({ title, subtitle, error, notice, back, onHardwareBack, children }: Props) {
+  // U-1: these steps are state swaps, not screens, so Android's Back would close the app and lose
+  // what was typed. It follows the back link instead, and waits while a request is running.
+  const hardwareBack = useRef<{ run: () => void; busy: boolean } | null>(null);
+  const run = onHardwareBack ?? back?.onPress;
+  const busy = Boolean(back?.disabled);
+  useEffect(() => {
+    hardwareBack.current = run ? { run, busy } : null;
+  });
+  const handlesBack = Boolean(run);
+  useEffect(() => {
+    if (!handlesBack) return;
+    const listener = BackHandler.addEventListener("hardwareBackPress", () => {
+      const current = hardwareBack.current;
+      if (!current) return false;
+      if (!current.busy) current.run();
+      return true;
+    });
+    return () => listener.remove();
+  }, [handlesBack]);
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   return (
