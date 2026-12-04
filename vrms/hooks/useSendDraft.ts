@@ -28,20 +28,27 @@ export function useSendDraft(ticketId: string) {
       active = false;
       if (timer.current) {
         clearTimeout(timer.current);
-        void save(ticketId, latest.current);
+        void save(ticketId, Object.keys(latest.current).length > 0 ? latest.current : null);
       }
     };
   }, [ticketId]);
 
+  /**
+   * Keeps an issue's form; `atStart` drops it instead, so changing a value and changing it back
+   * leaves no draft. Returns whether anything is left to keep.
+   */
   const setForm = useCallback(
-    (issueId: string, form: SendIssueForm) => {
-      latest.current = { ...latest.current, [issueId]: form };
+    (issueId: string, form: SendIssueForm, atStart = false): boolean => {
+      const { [issueId]: _dropped, ...rest } = latest.current;
+      latest.current = atStart ? rest : { ...rest, [issueId]: form };
       setForms(latest.current);
+      const left = Object.keys(latest.current).length > 0;
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
         timer.current = null;
-        void save(ticketId, latest.current);
+        void save(ticketId, left ? latest.current : null);
       }, 300);
+      return left;
     },
     [ticketId],
   );

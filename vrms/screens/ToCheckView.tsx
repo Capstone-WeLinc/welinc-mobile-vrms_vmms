@@ -12,6 +12,7 @@ import { FreshnessCaption } from '../components/FreshnessCaption';
 import { decisionFailure, withoutDecided } from '../logic/decisions';
 import { ago, firstName } from '../logic/format';
 import { duePill, hoursText } from '../logic/myTickets';
+import { keepSignedLink } from '../logic/photos';
 import { showsTransferQueue } from '../logic/permissions';
 import type { RepairsScreenProps } from '../navigation';
 import { dropTransferRequest, readTransferQueue } from '../repositories/ticketCache';
@@ -102,12 +103,12 @@ export function ToCheckView({ onCount, navigation }: Props) {
       <FreshnessCaption fetchedAt={signoff.fetchedAt} failed={Boolean(signoff.error)} offline={offline || signoff.offline} onRetry={() => void signoff.refresh()} />
       {rows.length > 0 ? (
         <>
-          <SectionHead title="Verify" count={signoff.total ?? rows.length} note="Oldest first" />
+          <SectionHead title="Verify" count={signoff.total ?? rows.length} />
           <Card style={styles.inset}>
             {rows.map((ticket, index) => (
               <View key={ticket.id}>
                 {index > 0 ? <Divider inset={82} /> : null}
-                <VerifyRow ticket={ticket} onPress={() => navigation.navigate('Review', { ticketId: ticket.id })} />
+                <VerifyRow ticket={ticket} readAt={signoff.fetchedAt ? Date.parse(signoff.fetchedAt) : NaN} onPress={() => navigation.navigate('Review', { ticketId: ticket.id })} />
               </View>
             ))}
           </Card>
@@ -159,7 +160,7 @@ export function ToCheckView({ onCount, navigation }: Props) {
   );
 }
 
-function VerifyRow({ ticket, onPress }: { ticket: TicketView; onPress: () => void }) {
+function VerifyRow({ ticket, readAt, onPress }: { ticket: TicketView; readAt: number; onPress: () => void }) {
   const hours = ticket.issues.reduce((sum, issue) => sum + (issue.hoursSpent ?? 0), 0);
   const facts = [
     ticket.mechanics.map((mechanic) => firstName(mechanic.name)).join(', ') || 'No mechanic',
@@ -170,7 +171,7 @@ function VerifyRow({ ticket, onPress }: { ticket: TicketView; onPress: () => voi
     <Row label={`Check ${ticket.vehiclePlate}, ${ticket.issueDescription}`} onPress={onPress} style={{ alignItems: 'flex-start' }}>
       <View>
         {ticket.afterPhotoThumbUrl ? (
-          <Image source={{ uri: ticket.afterPhotoThumbUrl }} style={styles.thumb} />
+          <SignedThumb uri={ticket.afterPhotoThumbUrl} readAt={readAt} />
         ) : (
           <View style={[styles.thumb, styles.thumbEmpty]}>
             <ImageIcon size={18} color={ui.faint} />
@@ -179,22 +180,40 @@ function VerifyRow({ ticket, onPress }: { ticket: TicketView; onPress: () => voi
         {ticket.afterPhotoCount ? <Text style={styles.thumbCount}>{ticket.afterPhotoCount}</Text> : null}
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Plate plate={ticket.vehiclePlate} />
+        {/* The due pill shares the plate's line, so the facts below keep the row's full width (R5) */}
+        <View style={styles.top}>
+          <Plate plate={ticket.vehiclePlate} />
+          <DueTag pill={duePill(ticket)} />
+        </View>
         <Text style={styles.line} numberOfLines={1}>
           {ticket.issueDescription}
         </Text>
-        <Text style={[type.cap, { marginTop: 2 }]}>
+        <Text style={[type.cap, { marginTop: 2 }]} numberOfLines={1}>
           {facts.join(' · ')}
           {ticket.sendBackCount ? <Text style={styles.again}> · sent again</Text> : null}
         </Text>
       </View>
-      <DueTag pill={duePill(ticket)} />
     </Row>
   );
 }
 
+/**
+ * Keeps the photo it shows across list reads while its signed link is still valid (R4). `readAt`
+ * is when the list was read, which is when a new link arrives.
+ */
+function SignedThumb({ uri, readAt }: { uri: string; readAt: number }) {
+  const [shown, setShown] = useState(uri);
+  const [given, setGiven] = useState(uri);
+  if (given !== uri) {
+    setGiven(uri);
+    setShown(keepSignedLink(shown, uri, readAt));
+  }
+  return <Image source={{ uri: shown }} style={styles.thumb} onError={() => setShown(uri)} />;
+}
+
 const styles = StyleSheet.create({
   inset: { marginHorizontal: 16 },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   line: { fontSize: 14, color: ui.body, marginTop: 2 },
   again: { fontWeight: '600', color: ui.soonFg },
   thumbCount: { position: 'absolute', right: 4, bottom: 4, fontSize: 11, fontWeight: '700', color: '#ffffff', backgroundColor: 'rgba(15,20,69,0.7)', borderRadius: 999, paddingHorizontal: 6, overflow: 'hidden' },

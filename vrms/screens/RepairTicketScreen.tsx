@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, History, Lightbulb, ListChecks, MoreHorizontal, Play, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, Lightbulb, ListChecks, MoreHorizontal, Play, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -140,8 +140,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
 
   const pick = (item: MenuItem) => {
     menu.current?.close();
-    if (item === 'history') setTab('history');
-    else if (item === 'editSteps') navigation.navigate('EditSteps', { ticketId, issueId: ticket.issues[0]?.id ?? '' });
+    if (item === 'editSteps') navigation.navigate('EditSteps', { ticketId, issueId: ticket.issues[0]?.id ?? '' });
     else if (item === 'reassign' || item === 'moveDue') chiefAction(item);
     else extras.onMenu?.(item, ticket);
   };
@@ -151,7 +150,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
       <TopBar
         from={from}
         onBack={() => navigation.goBack()}
-        onMore={() => menu.current?.open()}
+        onMore={items.length > 0 ? () => menu.current?.open() : undefined}
         folded={folded ? { plate: ticket.vehiclePlate, count: `${progress.ticked}/${progress.total}` } : null}
       />
       <ScrollView onScroll={onScroll} scrollEventThrottle={32} stickyHeaderIndices={[1]} contentContainerStyle={{ paddingBottom: 24 }}>
@@ -271,7 +270,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                 <Camera size={22} color={ui.navy} />
               </Pressable>
             ) : null}
-            {moves.map((move) => {
+            {(deciding ? chiefBarOrder(moves) : moves).map((move) => {
               const reason = effectiveBlock(move, state.waiting);
               // The one thing in the way is a photo: the button takes it instead of going grey
               if (reason === 'beforePhoto' && photos.canAdd) {
@@ -292,7 +291,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                   icon={move.to === 'CLOSED' ? Check : deciding ? Undo2 : ticket.status === 'ASSIGNED' ? Play : undefined}
                   tone={deciding && move.to === 'IN_PROGRESS' ? 'line' : 'navy'}
                   disabled={blocked}
-                  style={{ flex: 1 }}
+                  style={deciding && move.to === 'IN_PROGRESS' && moves.length > 1 ? { width: 128 } : { flex: 1 }}
                   onPress={() => {
                     if (extras.onMove?.(move.to, ticket)) return;
                     if (move.to === 'IN_PROGRESS' && ticket.status === 'ASSIGNED') startSheet.current?.open();
@@ -393,7 +392,6 @@ const MENU: Record<MenuItem, { label: string; hint: string; Icon: LucideIcon }> 
   suggest: { label: 'Suggest a known fix', hint: 'Save what worked for the next mechanic', Icon: Lightbulb },
   reassign: { label: 'Who’s on this job', hint: 'Add a helper or swap someone', Icon: UserRoundCog },
   moveDue: { label: 'Move due date', hint: 'Set a new date, with a reason', Icon: CalendarClock },
-  history: { label: 'Full history', hint: 'Past repairs on this truck and this job’s timeline', Icon: History },
 };
 
 function chiefCan(items: MenuItem[]): boolean {
@@ -417,6 +415,11 @@ function TopBar({ from, onBack, onMore, folded = null }: { from: string; onBack:
       {onMore ? <IconButton icon={MoreHorizontal} label="More" tone="plain" onPress={onMore} /> : null}
     </View>
   );
+}
+
+/** The chief's bar reads like the quick review: Return on the left, Verify and close (primary) on the right. */
+function chiefBarOrder<M extends { to: string }>(moves: M[]): M[] {
+  return [...moves].sort((a, b) => Number(a.to === 'CLOSED') - Number(b.to === 'CLOSED'));
 }
 
 const styles = StyleSheet.create({
@@ -445,7 +448,7 @@ const styles = StyleSheet.create({
   menuHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: -6, paddingBottom: 4 },
   menuPlate: { ...type.plate, fontSize: 17 },
   menuNumber: { flex: 1, fontFamily: 'monospace', fontSize: 12, color: ui.muted },
-  menuClose: { width: 36, height: 36, borderRadius: 18, backgroundColor: ui.page, alignItems: 'center', justifyContent: 'center' },
+  menuClose: { width: TOUCH, height: TOUCH, borderRadius: TOUCH / 2, backgroundColor: ui.page, alignItems: 'center', justifyContent: 'center' },
   menuRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 14, marginHorizontal: -12, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14 },
   menuIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
   menuLabel: { fontSize: 16, fontWeight: '600', color: ui.ink },

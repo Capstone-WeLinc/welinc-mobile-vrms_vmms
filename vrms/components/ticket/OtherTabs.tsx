@@ -269,7 +269,6 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
                 <Text style={[styles.sheetLabel, { color: ui.lateFg }]}>Remove photo</Text>
               </Pressable>
             ) : null}
-            <Text style={type.cap}>Only the person who took a photo can move or remove it.</Text>
           </Sheet>
           <ConfirmSheet
             ref={confirm}

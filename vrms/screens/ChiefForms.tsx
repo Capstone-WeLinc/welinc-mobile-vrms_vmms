@@ -1,10 +1,9 @@
-import { Minus, Plus } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { vrmsApi } from '../api/client';
 import { failureParts, moveDueDate, rejectTransfer } from '../api/decisions';
-import { dayText, DEFAULT_DUE, dueAtOf, dueBody, dueDateError, DUE_REASONS, dueText, quickDuePicks, stepDay, stepTime, timeText, type DuePick } from '../logic/chiefActions';
+import { DEFAULT_DUE, dueAtOf, dueBody, dueDateError, DUE_REASONS, dueText, quickDuePicks, type DuePick } from '../logic/chiefActions';
 import { dueChip, hoursText } from '../logic/myTickets';
 import { useTicket } from '../hooks/useTicket';
 import { closeFieldOf, decisionFailure, declinedText } from '../logic/decisions';
@@ -17,6 +16,7 @@ import { useVrmsSession } from '../session';
 import type { TicketDetail } from '../types';
 import { haptic, showDecisionFailure, showToast } from '../ui/feedback';
 import { FormChips, FormError, FormLabel, FormNumber, FormScreen, FormText, useFormExit } from '../ui/FormScreen';
+import { DayTimePicker } from '../ui/DayTimePicker';
 import { ErrorLine, SkeletonRows } from '../ui/primitives';
 import { TOUCH, type, ui } from '../ui/tokens';
 
@@ -323,8 +323,7 @@ export function DueDateFormScreen({ navigation, route }: RepairsScreenProps<'Due
       guard={guard}
     >
       <FormChips label="Quick picks" options={quick.map((one) => ({ id: one.id, name: one.name }))} picked={quickOn} onPick={(id) => setPick(quick.find((one) => one.id === id)!.pick)} />
-      <Stepper label="Day" value={dayText(pick.offset, now)} onStep={(direction) => setPick((current) => stepDay(current, direction))} />
-      <Stepper label="Time" value={timeText(pick.minutes)} onStep={(direction) => setPick((current) => stepTime(current, direction))} />
+      <DayTimePicker pick={pick} now={now} onPick={setPick} />
       <View style={styles.total}>
         <Text style={type.body}>New due date</Text>
         <Text style={[styles.dueValue, atError ? { color: ui.lateFg } : null]}>{dueText(at)}</Text>
@@ -338,32 +337,11 @@ export function DueDateFormScreen({ navigation, route }: RepairsScreenProps<'Due
   );
 }
 
-/** A label with − and + around its value (the day and the time of a new due date). */
-function Stepper({ label, value, onStep }: { label: string; value: string; onStep: (direction: 1 | -1) => void }) {
-  return (
-    <View style={styles.stepper}>
-      <Text style={[type.body, { flex: 1, fontWeight: '600' }]}>{label}</Text>
-      <Pressable onPress={() => onStep(-1)} style={styles.stepButton} accessibilityRole="button" accessibilityLabel={`Earlier ${label.toLowerCase()}`}>
-        <Minus size={18} color={ui.navy} strokeWidth={2.2} />
-      </Pressable>
-      <Text style={styles.stepValue} accessibilityLabel={`${label} ${value}`}>
-        {value}
-      </Text>
-      <Pressable onPress={() => onStep(1)} style={styles.stepButton} accessibilityRole="button" accessibilityLabel={`Later ${label.toLowerCase()}`}>
-        <Plus size={18} color={ui.navy} strokeWidth={2.2} />
-      </Pressable>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   costHead: { fontSize: 15, fontWeight: '600', color: ui.ink, marginTop: 8 },
   costs: { flexDirection: 'row', gap: 10 },
   cost: { flex: 1, minWidth: 0 },
   total: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: TOUCH, paddingHorizontal: 14, borderRadius: 12, backgroundColor: ui.soft },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: TOUCH + 4, paddingHorizontal: 14, borderRadius: 14, backgroundColor: ui.card, borderWidth: 1.5, borderColor: ui.trackerIdle },
-  stepButton: { width: TOUCH, height: TOUCH, borderRadius: 12, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
-  stepValue: { minWidth: 104, textAlign: 'center', fontSize: 16, fontWeight: '700', color: ui.ink },
   dueValue: { fontSize: 16, fontWeight: '700', color: ui.ink },
   totalValue: { fontFamily: 'monospace', fontSize: 16, fontWeight: '700', color: ui.ink },
   segment: { flexDirection: 'row', backgroundColor: ui.chip, borderRadius: 14, padding: 4, minHeight: TOUCH },

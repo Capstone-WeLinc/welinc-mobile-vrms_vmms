@@ -10,7 +10,7 @@ import { FixedBox, PhotoTile } from '../components/ticket/pieces';
 import { useSendDraft } from '../hooks/useSendDraft';
 import { useTicket } from '../hooks/useTicket';
 import { pendingPhotos, useTicketPhotos } from '../hooks/useTicketPhotos';
-import { fixedFromSteps, hoursQuick, parseHours, sendBody, sendIssueError, startSendForm, stepHours, typicalHoursOf, type SendIssueForm } from '../logic/forms';
+import { fixedFromSteps, hoursQuick, parseHours, sendBody, sendIssueError, sameSendForm, startSendForm, stepHours, typicalHoursOf, type SendIssueForm } from '../logic/forms';
 import { phoneMoves } from '../logic/moves';
 import { hoursText, stepProgress } from '../logic/myTickets';
 import { photoGroupFor } from '../logic/photos';
@@ -141,8 +141,8 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
           form={forms[issue.id]!}
           error={tried[issue.id] ? errorOf(issue) : null}
           onChange={(form) => {
-            typed.current = true;
-            draft.setForm(issue.id, form);
+            // A form back at its start values is no draft (R15): it is dropped, not saved
+            typed.current = draft.setForm(issue.id, form, sameSendForm(form, startSendForm(issue)));
           }}
         />
       ) : (
@@ -406,7 +406,7 @@ const styles = StyleSheet.create({
   answer: { paddingHorizontal: 16, paddingVertical: 14, gap: 8 },
   answerHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   answerTitle: { flex: 1, fontSize: 16, fontWeight: '600', lineHeight: 21, color: ui.ink },
-  edit: { minHeight: 32, minWidth: 40, alignItems: 'flex-end' },
+  edit: { minHeight: TOUCH, minWidth: TOUCH, alignItems: 'flex-end', justifyContent: 'center' },
   link: { color: ui.navy, fontWeight: '600', fontSize: 14, lineHeight: 21 },
   photos: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   bar: { paddingHorizontal: 16, paddingTop: 10, backgroundColor: ui.card, borderTopWidth: 1, borderTopColor: ui.chip, gap: 8 },

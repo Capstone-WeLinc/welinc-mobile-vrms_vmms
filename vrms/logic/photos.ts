@@ -81,3 +81,19 @@ export function withWaitingPhotoChanges<T extends { id: string; kind: string }>(
   }
   return result;
 }
+
+/**
+ * A signed photo link changes on every list read (a new signature), and swapping an Image's
+ * source on Android blanks it while the new one loads, sometimes for good (R4). The link already
+ * shown is kept while it points at the same file and stays valid for another minute; `se` is the
+ * expiry of an Azure SAS link. A link without an expiry, or a new file, is taken as given.
+ */
+export function keepSignedLink(shown: string | null | undefined, next: string, now: number): string {
+  if (!shown || shown === next) return next;
+  const [shownPath, shownQuery = ''] = shown.split('?');
+  const [nextPath] = next.split('?');
+  if (shownPath !== nextPath) return next;
+  const expiry = new URLSearchParams(shownQuery).get('se');
+  const until = expiry ? Date.parse(expiry) : NaN;
+  return Number.isFinite(until) && until - now > 60_000 ? shown : next;
+}

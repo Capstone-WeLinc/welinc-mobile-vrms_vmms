@@ -1,11 +1,12 @@
-import { Search, ThumbsDown, ThumbsUp, X } from 'lucide-react-native';
+import { ThumbsDown, ThumbsUp, X } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { queueSuggestion, queueTransferRequest } from '../actions';
 import { isOfflineError, vrmsErrorMessage } from '../api/client';
 import { fetchTransferOptions, readTransferOptions, type TransferOptions } from '../api/endpoints';
 import { rateDiagnosis } from '../api/ticketReads';
+import { MechanicSearch } from '../components/MechanicSearch';
 import { useTicket } from '../hooks/useTicket';
 import { NOTE_MAX, isOtherReason, personLoad, rankPeople, rememberPerson, transferBody, transferNoteError, type PickPerson } from '../logic/forms';
 import type { LocalRatings } from '../logic/aiRating';
@@ -185,24 +186,7 @@ function PersonPicker({
   return (
     <>
       <FormLabel text="Suggest someone (optional)" />
-      <View style={styles.search}>
-        <Search size={18} color={ui.muted} strokeWidth={2.2} />
-        <TextInput
-          value={query}
-          onChangeText={onQuery}
-          placeholder="Search by name or email"
-          placeholderTextColor={ui.faint}
-          autoCapitalize="none"
-          autoCorrect={false}
-          style={styles.searchInput}
-          accessibilityLabel="Search mechanics by name or email"
-        />
-        {query ? (
-          <Pressable onPress={() => onQuery('')} style={styles.clearSmall} accessibilityRole="button" accessibilityLabel="Clear search">
-            <X size={16} color={ui.muted} strokeWidth={2.2} />
-          </Pressable>
-        ) : null}
-      </View>
+      <MechanicSearch query={query} onQuery={onQuery} />
       <Text style={styles.pickerHead}>{searching ? (rows.length ? 'Matches' : `No one matches “${query.trim()}”`) : 'Suggested'}</Text>
       {rows.length > 0 ? (
         <View style={styles.personList}>
@@ -221,13 +205,8 @@ function PersonPicker({
                 <Text style={styles.personName} numberOfLines={1}>
                   {person.name}
                 </Text>
-                {person.email ? (
-                  <Text style={styles.personMeta} numberOfLines={1}>
-                    {person.email}
-                  </Text>
-                ) : null}
               </View>
-              <Text style={[styles.loadPill, person.openCount === 0 && !person.busy ? styles.loadFree : null]}>{personLoad(person)}</Text>
+              <Text style={[styles.loadPill, person.busy ? null : styles.loadFree]}>{personLoad(person)}</Text>
             </Pressable>
           ))}
         </View>
@@ -339,9 +318,6 @@ export function AiRatingFormScreen({ navigation, route }: RepairsScreenProps<'Ai
 
 const styles = StyleSheet.create({
   star: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: TOUCH + 4, borderRadius: 14, backgroundColor: ui.card, paddingLeft: 14, paddingRight: 4 },
-  searchInput: { flex: 1, fontSize: 16, color: ui.ink, paddingVertical: 12 },
-  clearSmall: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
   pickerHead: { fontSize: 13, fontWeight: '600', color: ui.muted, marginTop: 4 },
   personList: { borderRadius: 16, backgroundColor: ui.card, overflow: 'hidden' },
   personRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingHorizontal: 14, paddingVertical: 8 },

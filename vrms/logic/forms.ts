@@ -73,6 +73,11 @@ export function startSendForm(issue: Pick<TicketIssue, 'steps' | 'resolutionNote
   };
 }
 
+/** Same values as far as the person can tell: the text compares trimmed. */
+export function sameSendForm(a: SendIssueForm, b: SendIssueForm): boolean {
+  return a.followedKnownFix === b.followedKnownFix && a.hours === b.hours && a.whatFixedIt.trim() === b.whatFixedIt.trim();
+}
+
 /** "What fixed it" is 5 to 500, required unless the known fix was followed (linked issues only). */
 export function sendIssueError(issue: Pick<TicketIssue, 'knowledgeEntry'>, form: SendIssueForm): string | null {
   const followed = Boolean(issue.knowledgeEntry) && form.followedKnownFix;
@@ -308,18 +313,37 @@ export function closeBody(form: CloseForm, shape: CloseShape, updatedAt: string)
 
 export type PickPerson = { id: string; name: string; email?: string | null; openCount: number; busy: boolean };
 
-/** "Free now", "On a job" or "3 open jobs": the line under a person in the picker. */
-export function personLoad(person: Pick<PickPerson, 'openCount' | 'busy'>): string {
-  if (person.busy) return 'On a job';
-  if (person.openCount === 0) return 'Free now';
-  return person.openCount === 1 ? '1 open job' : `${person.openCount} open jobs`;
+/**
+ * "On a job" or "Free now": the line under a person in a mechanic's picker. A mechanic sees only
+ * whether a coworker is free, never their open job count (R9 privacy); the chief's pickers show counts.
+ */
+export function personLoad(person: Pick<PickPerson, 'busy'>): string {
+  return person.busy ? 'On a job' : 'Free now';
+}
+
+/** Lower case without accents, so "jose" finds "José". */
+function folded(text: string): string {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/** A name search: every typed word is in the name, in any order. Names only, never contact details. */
+export function nameMatches(name: string, query: string): boolean {
+  const words = folded(query).split(/\s+/).filter(Boolean);
+  const target = folded(name);
+  return words.every((word) => target.includes(word));
+}
+
+/**
+ * The rows a picker shows for a search (R9): the matches, plus the rows kept on screen whatever is
+ * typed (those picked or on the job now, so a search never hides a tick), in the given order.
+ */
+export function searchByName<T extends { name: string }>(rows: readonly T[], query: string, keep: (row: T) => boolean = () => false): T[] {
+  if (!query.trim()) return [...rows];
+  return rows.filter((row) => keep(row) || nameMatches(row.name, query));
 }
 
 function matches(person: PickPerson, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  const name = person.name.toLowerCase();
-  return name.includes(q) || (person.email ?? '').toLowerCase().includes(q);
+  return nameMatches(person.name, query);
 }
 
 /**

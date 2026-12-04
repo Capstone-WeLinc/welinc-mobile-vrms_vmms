@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
   fold: { minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   foldText: { fontSize: 14, fontWeight: '600', color: ui.body },
   step: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingBottom: 10 },
-  box: { width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: '#c3c9d6', alignItems: 'center', justifyContent: 'center' },
+  box: { width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: ui.muted, alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: ui.navy, borderColor: ui.navy },
   full: { minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
   bar: { paddingHorizontal: 16, paddingTop: 10, backgroundColor: ui.card, borderTopWidth: 1, borderTopColor: ui.chip, gap: 8 },

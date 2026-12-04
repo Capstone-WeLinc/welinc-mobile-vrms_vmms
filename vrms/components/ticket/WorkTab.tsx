@@ -555,7 +555,7 @@ const styles = StyleSheet.create({
   safety: { flexDirection: 'row', gap: 8, alignItems: 'flex-start', marginHorizontal: 12, marginTop: 2, marginBottom: 6, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, backgroundColor: ui.soonBg },
   safetyText: { flex: 1, color: '#4a3000', fontSize: 14, lineHeight: 19 },
   step: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 16, paddingVertical: 11, minHeight: TOUCH },
-  box: { width: 26, height: 26, borderRadius: 8, borderWidth: 2, borderColor: '#c3c9d6', alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff' },
+  box: { width: 26, height: 26, borderRadius: 8, borderWidth: 2, borderColor: ui.muted, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff' },
   boxOn: { backgroundColor: ui.navy, borderColor: ui.navy },
   stepText: { fontSize: 15, lineHeight: 20, color: ui.ink },
   boxLocked: { backgroundColor: ui.page, borderColor: '#dde2ea' },

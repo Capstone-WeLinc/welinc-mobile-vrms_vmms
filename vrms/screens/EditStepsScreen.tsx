@@ -323,7 +323,7 @@ const styles = StyleSheet.create({
   doneButton: { marginLeft: 'auto', minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 12 },
   doneText: { fontSize: 14, fontWeight: '600', color: ui.navy },
   closed: { minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', gap: 10, paddingRight: 8 },
-  box: { width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: '#c3c9d6', alignItems: 'center', justifyContent: 'center' },
+  box: { width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: ui.muted, alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: ui.navy, borderColor: ui.navy },
   tag: { fontSize: 11, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   error: { fontSize: 13, color: ui.lateFg, fontWeight: '600' },

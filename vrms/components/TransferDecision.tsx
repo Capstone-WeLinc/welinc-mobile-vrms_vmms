@@ -6,10 +6,12 @@ import { approveTransfer, failureParts, fetchRoster } from '../api/decisions';
 import { decidedTransfer, onTransferDecided, transferDecided } from '../events';
 import { approvedText, decisionFailure, pickOptional, replacementChoices, type RosterRow } from '../logic/decisions';
 import { ago, firstName, initials } from '../logic/format';
+import { searchByName } from '../logic/forms';
 import type { TicketDetail, TransferRequestView } from '../types';
 import { haptic, showDecisionFailure, showToast } from '../ui/feedback';
 import { Button, Card, SkeletonRows } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
+import { MechanicSearch } from './MechanicSearch';
 import { TOUCH, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, AC-29: the chief's transfer decision, shared by To check's cards and
@@ -49,6 +51,7 @@ export function ApproveSheet({
   const [roster, setRoster] = useState<RosterRow[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState('');
   const detail = deciding?.detail ?? null;
   const choices = detail && roster ? replacementChoices(roster, detail) : [];
   const optional = detail ? pickOptional(detail) : false;
@@ -56,6 +59,8 @@ export function ApproveSheet({
   const chosen = picked ?? (suggestedId && choices.some((row) => row.mechanicId === suggestedId) ? suggestedId : null);
   const chosenName = choices.find((row) => row.mechanicId === chosen)?.name ?? null;
   const asker = firstName(deciding?.requesterName ?? '');
+  // The pick and the asker's suggestion stay on screen whatever is typed
+  const shown = searchByName(choices, query, (row) => row.mechanicId === chosen || row.mechanicId === suggestedId);
 
   return (
     <Sheet
@@ -64,6 +69,7 @@ export function ApproveSheet({
       title={`Who takes over ${deciding?.plate ?? ''}?`}
       onOpened={() => {
         setPicked(null);
+        setQuery('');
         void fetchRoster()
           .then(setRoster)
           .catch(() => setRoster([]));
@@ -74,7 +80,9 @@ export function ApproveSheet({
       </Text>
       {!detail || !roster ? <SkeletonRows count={3} /> : null}
       {detail && roster && choices.length === 0 ? <Text style={type.body}>No one else can take repairs right now.</Text> : null}
-      <MechanicPicks rows={choices} chosen={chosen} onPick={(id) => setPicked(chosen === id ? null : id)} badge={(row) => (row.mechanicId === suggestedId ? `Suggested by ${asker}` : null)} />
+      {detail && roster && choices.length > 1 ? <MechanicSearch query={query} onQuery={setQuery} /> : null}
+      {query && shown.length === 0 ? <Text style={type.cap}>No one matches “{query.trim()}”</Text> : null}
+      <MechanicPicks rows={shown} chosen={chosen} onPick={(id) => setPicked(chosen === id ? null : id)} badge={(row) => (row.mechanicId === suggestedId ? `Suggested by ${asker}` : null)} />
       <Button
         label={chosenName ? `Hand to ${chosenName}` : 'Approve'}
         tone="navy"
@@ -253,8 +261,8 @@ const styles = StyleSheet.create({
   avatarText: { fontSize: 11, fontWeight: '700', color: ui.navy },
   reason: { paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14, backgroundColor: ui.softPress, gap: 2 },
   reasonName: { fontSize: 13, fontWeight: '600', color: ui.body },
-  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: '#c3c9d6', alignItems: 'center', justifyContent: 'center' },
-  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: '#c3c9d6', alignItems: 'center', justifyContent: 'center' },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: ui.muted, alignItems: 'center', justifyContent: 'center' },
+  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: ui.muted, alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: ui.navy, borderColor: ui.navy },
   radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: ui.navy },
   pickName: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
