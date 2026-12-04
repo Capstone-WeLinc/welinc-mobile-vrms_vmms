@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Check, X } from 'lucide-react-native';
+import { ArrowLeftRight, Check, ChevronRight, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -9,17 +9,26 @@ import { ago, firstName, initials } from '../logic/format';
 import { searchByName } from '../logic/forms';
 import type { TicketDetail, TransferRequestView } from '../types';
 import { haptic, showDecisionFailure, showToast } from '../ui/feedback';
-import { Button, Card, SkeletonRows } from '../ui/primitives';
+import { Button, Card, Plate, SkeletonRows } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
 import { MechanicSearch } from './MechanicSearch';
 import { TOUCH, type, ui } from '../ui/tokens';
 
-// VRMS spec 0035 child 0002, AC-29: the chief's transfer decision, shared by To check's cards and
+// VRMS spec 0035 child 0002, AC-29: the chief's transfer decision, shared by To check's rows and
 // the ticket (a "transfer asked" push opens the ticket, so the decision sits on it too). Decisions
 // go straight to the server, never queued; an outcome is told to both places at once.
 
-/** The request being approved: the ticket's detail comes later when the sheet opens from To check. */
-export type Deciding = { requestId: string; ticketId: string; plate: string; requesterName: string; detail: TicketDetail | null };
+/** The request being decided: the ticket's detail comes later when the sheet opens from To check. */
+export type Deciding = {
+  requestId: string;
+  ticketId: string;
+  plate: string;
+  requesterName: string;
+  reason: string;
+  note: string | null;
+  createdAt: string;
+  detail: TicketDetail | null;
+};
 
 /** Sends the approval, tells To check and the ticket, and says it. Throws what the server refused. */
 export async function sendApproval(deciding: Deciding, replacementId: string | null, replacementName: string | null): Promise<void> {
@@ -39,14 +48,25 @@ export function decisionRefused(error: unknown): boolean {
   return outcome.kind === 'refresh';
 }
 
-export function ApproveSheet({
+/**
+ * D3 X2: the one sheet that decides a transfer request, from To check's row or the ticket's
+ * banner. It shows the request (who, why, the note), who takes over (the asker's suggestion
+ * picked first) and Decline / Hand to <name>. `onOpenTicket` adds the Open ticket link (To check).
+ */
+export function DecideSheet({
   sheetRef,
   deciding,
+  offline,
   onApprove,
+  onDecline,
+  onOpenTicket,
 }: {
   sheetRef: React.RefObject<SheetHandle | null>;
   deciding: Deciding | null;
+  offline: boolean;
   onApprove: (replacementMechanicId: string | null, name: string | null) => Promise<void>;
+  onDecline: (deciding: Deciding) => void;
+  onOpenTicket?: (deciding: Deciding) => void;
 }) {
   const [roster, setRoster] = useState<RosterRow[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -58,7 +78,6 @@ export function ApproveSheet({
   const suggestedId = detail?.transferRequest?.suggestedMechanic?.id ?? null;
   const chosen = picked ?? (suggestedId && choices.some((row) => row.mechanicId === suggestedId) ? suggestedId : null);
   const chosenName = choices.find((row) => row.mechanicId === chosen)?.name ?? null;
-  const asker = firstName(deciding?.requesterName ?? '');
   // The pick and the asker's suggestion stay on screen whatever is typed
   const shown = searchByName(choices, query, (row) => row.mechanicId === chosen || row.mechanicId === suggestedId);
 
@@ -66,7 +85,6 @@ export function ApproveSheet({
     <Sheet
       ref={sheetRef}
       snap="85%"
-      title={`Who takes over ${deciding?.plate ?? ''}?`}
       onOpened={() => {
         setPicked(null);
         setQuery('');
@@ -74,24 +92,53 @@ export function ApproveSheet({
           .then(setRoster)
           .catch(() => setRoster([]));
       }}
+      footer={
+        deciding ? (
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Button label="Decline" tone="line" style={{ width: 120, minHeight: TOUCH }} disabled={busy || offline} onPress={() => onDecline(deciding)} />
+            <Button
+              label={chosenName ? `Hand to ${firstName(chosenName)}` : 'Approve'}
+              tone="navy"
+              icon={Check}
+              style={{ flex: 1, minHeight: TOUCH }}
+              disabled={busy || offline || !detail || (!optional && !chosen)}
+              onPress={() => {
+                setBusy(true);
+                void onApprove(chosen, chosenName).finally(() => setBusy(false));
+              }}
+            />
+          </View>
+        ) : null
+      }
     >
-      <Text style={type.cap}>
-        {asker} comes off this job. {optional ? 'Pick who takes it, or leave it with the others on it.' : 'Pick who takes it.'}
-      </Text>
-      {!detail || !roster ? <SkeletonRows count={3} /> : null}
-      {detail && roster && choices.length === 0 ? <Text style={type.body}>No one else can take repairs right now.</Text> : null}
-      {detail && roster && choices.length > 1 ? <MechanicSearch query={query} onQuery={setQuery} /> : null}
-      {query && shown.length === 0 ? <Text style={type.cap}>No one matches “{query.trim()}”</Text> : null}
-      <MechanicPicks rows={shown} chosen={chosen} onPick={(id) => setPicked(chosen === id ? null : id)} badge={(row) => (row.mechanicId === suggestedId ? `Suggested by ${asker}` : null)} />
-      <Button
-        label={chosenName ? `Hand to ${chosenName}` : 'Approve'}
-        tone="navy"
-        disabled={busy || !detail || (!optional && !chosen)}
-        onPress={() => {
-          setBusy(true);
-          void onApprove(chosen, chosenName).finally(() => setBusy(false));
-        }}
-      />
+      {deciding ? (
+        <>
+          <View style={styles.sheetTop}>
+            <Plate plate={deciding.plate} size={20} />
+            <Text style={[type.cap, { marginLeft: 'auto' }]}>{ago(deciding.createdAt)}</Text>
+          </View>
+          <View style={styles.jobLine}>
+            <Text style={[type.body, { flex: 1, color: ui.body }]} numberOfLines={1}>
+              {detail?.issueDescription ?? ' '}
+            </Text>
+            {onOpenTicket ? (
+              <Pressable onPress={() => onOpenTicket(deciding)} hitSlop={8} style={styles.openLink} accessibilityRole="link" accessibilityLabel={`Open ticket ${deciding.plate}`}>
+                <Text style={styles.openText}>Open ticket</Text>
+                <ChevronRight size={16} color={ui.navy} strokeWidth={2.2} />
+              </Pressable>
+            ) : null}
+          </View>
+          <AskerBlock requesterName={deciding.requesterName} reason={deciding.reason} note={deciding.note} />
+          <Text style={styles.label}>Who takes over</Text>
+          {!detail || !roster ? <SkeletonRows count={3} /> : null}
+          {detail && roster && choices.length === 0 ? <Text style={type.body}>No one else can take repairs right now.</Text> : null}
+          {detail && roster && optional && choices.length > 0 ? <Text style={type.cap}>Pick who takes it, or leave it with the others on it.</Text> : null}
+          {detail && roster && choices.length > 1 ? <MechanicSearch query={query} onQuery={setQuery} /> : null}
+          {query && shown.length === 0 ? <Text style={type.cap}>No one matches “{query.trim()}”</Text> : null}
+          <MechanicPicks rows={shown} chosen={chosen} onPick={(id) => setPicked(chosen === id ? null : id)} badge={(row) => (row.mechanicId === suggestedId ? 'Suggested' : null)} />
+          {offline ? <Text style={type.cap}>Decisions need a connection</Text> : null}
+        </>
+      ) : null}
     </Sheet>
   );
 }
@@ -143,23 +190,21 @@ export function MechanicPicks({
   );
 }
 
-/** Who asked and why: the same block on To check's card and the ticket's. */
-export function AskerBlock({ requesterName, reason, note, to }: { requesterName: string; reason: string; note: string | null; to?: string | null }) {
+/** Who asked and why, in the decide sheet. */
+export function AskerBlock({ requesterName, reason, note }: { requesterName: string; reason: string; note: string | null }) {
   return (
-    <>
-      <View style={styles.asker}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{initials(requesterName)}</Text>
+    <View style={styles.asker}>
+      <View style={styles.avatar}>
+        <Text style={styles.avatarText}>{initials(requesterName)}</Text>
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+        <Text style={[type.body, { fontWeight: '700' }]}>{requesterName}</Text>
+        <View style={{ flexDirection: 'row' }}>
+          <Text style={styles.reasonChip}>{reason}</Text>
         </View>
-        <Text style={[type.body, { flex: 1 }]}>
-          <Text style={{ fontWeight: '700' }}>{requesterName}</Text> asks to hand it over{to ? <Text> to <Text style={{ fontWeight: '700' }}>{to}</Text></Text> : null}
-        </Text>
+        {note ? <Text style={[type.body, { color: ui.body }]}>{note}</Text> : null}
       </View>
-      <View style={styles.reason}>
-        <Text style={styles.reasonName}>{reason}</Text>
-        {note ? <Text style={type.body}>{note}</Text> : null}
-      </View>
-    </>
+    </View>
   );
 }
 
@@ -215,25 +260,42 @@ export function TicketTransferDecision({
   }
   if (!request) return null;
 
-  const deciding: Deciding = { requestId: request.id, ticketId: ticket.id, plate: ticket.vehiclePlate, requesterName: request.requester.name, detail: ticket };
+  const deciding: Deciding = {
+    requestId: request.id,
+    ticketId: ticket.id,
+    plate: ticket.vehiclePlate,
+    requesterName: request.requester.name,
+    reason: request.reason.name,
+    note: request.note,
+    createdAt: request.createdAt,
+    detail: ticket,
+  };
+  // D3 X2: a one line banner; the decision happens in the same sheet as To check's
   return (
-    <Card style={styles.card}>
-      <View style={styles.head}>
-        <View style={styles.icon}>
-          <ArrowLeftRight size={18} color={ui.navy} strokeWidth={2.2} />
+    <>
+      <Pressable
+        onPress={() => sheet.current?.open()}
+        style={({ pressed }) => [styles.banner, pressed && { backgroundColor: ui.softPress }]}
+        accessibilityRole="button"
+        accessibilityLabel={`Transfer asked by ${request.requester.name}, ${request.reason.name}. Decide`}
+      >
+        <View style={styles.lead}>
+          <ArrowLeftRight size={18} color={ui.soonFg} strokeWidth={2.2} />
         </View>
-        <Text style={[styles.title, { flex: 1 }]}>Transfer asked</Text>
-        <Text style={type.cap}>{ago(request.createdAt)}</Text>
-      </View>
-      <AskerBlock requesterName={request.requester.name} reason={request.reason.name} note={request.note} to={request.suggestedMechanic?.name ?? null} />
-      {offline ? <Text style={type.cap}>Decisions need a connection</Text> : null}
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Button label="Decline" tone="line" style={{ flex: 1, minHeight: TOUCH }} disabled={offline} onPress={() => onDecline(request)} />
-        <Button label="Approve" tone="navy" style={{ flex: 1, minHeight: TOUCH }} disabled={offline} onPress={() => sheet.current?.open()} />
-      </View>
-      <ApproveSheet
+        <Text style={[type.body, { flex: 1 }]} numberOfLines={1}>
+          <Text style={{ fontWeight: '700' }}>{firstName(request.requester.name)} asks to hand over</Text>
+          <Text style={{ color: ui.muted }}> · {request.reason.name}</Text>
+        </Text>
+        <ChevronRight size={18} color={ui.faint} strokeWidth={2.2} />
+      </Pressable>
+      <DecideSheet
         sheetRef={sheet}
         deciding={deciding}
+        offline={offline}
+        onDecline={() => {
+          sheet.current?.close();
+          onDecline(request);
+        }}
         onApprove={async (replacement, name) => {
           try {
             await sendApproval(deciding, replacement, name);
@@ -247,7 +309,7 @@ export function TicketTransferDecision({
           }
         }}
       />
-    </Card>
+    </>
   );
 }
 
@@ -256,11 +318,17 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   icon: { width: 36, height: 36, borderRadius: 12, backgroundColor: ui.navyTint, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 15, fontWeight: '600', color: ui.ink },
-  asker: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  avatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: ui.navyTint, alignItems: 'center', justifyContent: 'center' },
+  asker: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: 14, backgroundColor: ui.softPress },
+  avatar: { width: 32, height: 32, borderRadius: 16, backgroundColor: ui.navyTint, alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontSize: 11, fontWeight: '700', color: ui.navy },
-  reason: { paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14, backgroundColor: ui.softPress, gap: 2 },
-  reasonName: { fontSize: 13, fontWeight: '600', color: ui.body },
+  reasonChip: { fontSize: 12, fontWeight: '600', color: ui.navy, backgroundColor: ui.navyTint, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden' },
+  sheetTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  jobLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  openLink: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: TOUCH, paddingLeft: 10 },
+  openText: { fontSize: 14, fontWeight: '600', color: ui.navy },
+  label: { fontSize: 13, fontWeight: '600', color: ui.muted, textTransform: 'uppercase', letterSpacing: 0.3, marginTop: 6 },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: TOUCH + 8, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, backgroundColor: ui.card, borderWidth: 1, borderColor: ui.tabLine },
+  lead: { width: 34, height: 34, borderRadius: 17, backgroundColor: ui.soonBg, alignItems: 'center', justifyContent: 'center' },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: ui.muted, alignItems: 'center', justifyContent: 'center' },
   box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: ui.muted, alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: ui.navy, borderColor: ui.navy },

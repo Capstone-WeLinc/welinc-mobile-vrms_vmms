@@ -1,11 +1,11 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { ClipboardCheck, ImageIcon } from 'lucide-react-native';
+import { ArrowLeftRight, ChevronRight, ClipboardCheck, ImageIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { vrmsApi } from '../api/client';
 import { failureParts } from '../api/decisions';
-import { ApproveSheet, AskerBlock, decisionRefused, sendApproval, type Deciding } from '../components/TransferDecision';
+import { DecideSheet, decisionRefused, sendApproval, type Deciding } from '../components/TransferDecision';
 import { fetchTransferQueue } from '../api/endpoints';
 import { useTicketList } from '../hooks/useTicketList';
 import { FreshnessCaption } from '../components/FreshnessCaption';
@@ -20,12 +20,13 @@ import { decidedTransfer, onTransferDecided } from '../events';
 import { useVrmsSession } from '../session';
 import type { TicketDetail, TicketView, TransferQueue, TransferQueueItem } from '../types';
 import { showNeedsConnection, showToast } from '../ui/feedback';
-import { Button, Card, Divider, DueTag, EmptyState, ErrorLine, Plate, Row, SectionHead, SkeletonRows } from '../ui/primitives';
+import { Card, Divider, DueTag, EmptyState, ErrorLine, Plate, Row, SectionHead, SkeletonRows } from '../ui/primitives';
 import { type SheetHandle } from '../ui/Sheet';
 import { type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, Q1 (AC-25, AC-29, AC-30): the chief's To check list. Verify rows
-// oldest first, then the transfer cards with Reject and Approve. Decisions need a connection.
+// oldest first, then the transfer requests as rows like Verify's (D3 X2): a tap opens the one
+// decide sheet. Decisions need a connection.
 
 type Props = { onCount: (count: number) => void; navigation: RepairsScreenProps<'MyTickets'>['navigation'] };
 
@@ -34,7 +35,7 @@ export function ToCheckView({ onCount, navigation }: Props) {
   const signoff = useTicketList(userId, 'signoff');
   const [queue, setQueue] = useState<TransferQueue | null>(null);
   const [deciding, setDeciding] = useState<Deciding | null>(null);
-  const approveSheet = useRef<SheetHandle>(null);
+  const decideSheet = useRef<SheetHandle>(null);
   const rows = [...signoff.tickets].sort((a, b) => (a.statusChangedAt ?? a.updatedAt).localeCompare(b.statusChangedAt ?? b.updatedAt));
 
   const loadQueue = useCallback(async () => {
@@ -74,24 +75,19 @@ export function ToCheckView({ onCount, navigation }: Props) {
     onCount((signoff.total ?? rows.length) + waiting);
   }, [onCount, rows.length, signoff.total, waiting]);
 
-  const startDecision = async (item: TransferQueueItem, kind: 'approve' | 'reject') => {
+  const startDecision = async (item: TransferQueueItem) => {
     if (offline) return showNeedsConnection();
-    if (kind === 'reject') {
-      navigation.navigate('RejectTransferForm', { requestId: item.id, plate: item.vehiclePlate, requesterName: item.requesterName, ticketId: item.repairTicketId });
-      return;
-    }
-    const base = { requestId: item.id, ticketId: item.repairTicketId, plate: item.vehiclePlate, requesterName: item.requesterName };
+    const base = { requestId: item.id, ticketId: item.repairTicketId, plate: item.vehiclePlate, requesterName: item.requesterName, reason: item.reason, note: item.note, createdAt: item.createdAt };
     setDeciding({ ...base, detail: null });
-    approveSheet.current?.open();
+    decideSheet.current?.open();
     try {
       const { data } = await vrmsApi.get<TicketDetail>(`/vrms/repairs/${item.repairTicketId}`);
       setDeciding({ ...base, detail: data });
     } catch (error) {
-      approveSheet.current?.close();
+      decideSheet.current?.close();
       showToast(decisionFailure(failureParts(error).status, null, null).message, { kind: 'err' });
     }
   };
-
 
   const transfers = canAssign ? (queue?.items ?? []) : [];
   if (signoff.loading && rows.length === 0 && transfers.length === 0) return <SkeletonRows />;
@@ -117,39 +113,40 @@ export function ToCheckView({ onCount, navigation }: Props) {
       {transfers.length > 0 ? (
         <>
           <SectionHead title="Transfer requests" count={waiting} />
-          <View style={[styles.inset, { gap: 10 }]}>
-            {transfers.map((item) => (
-              <Card key={item.id} style={styles.transfer}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <Plate plate={item.vehiclePlate} />
-                  <Text style={[type.cap, { marginLeft: 'auto' }]}>{ago(item.createdAt)}</Text>
-                </View>
-                <AskerBlock requesterName={item.requesterName} reason={item.reason} note={item.note} />
-                {offline ? <Text style={type.cap}>Decisions need a connection</Text> : null}
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <Button label="Decline" tone="line" style={{ flex: 1 }} disabled={offline} onPress={() => void startDecision(item, 'reject')} />
-                  <Button label="Approve" tone="navy" style={{ flex: 1 }} disabled={offline} onPress={() => void startDecision(item, 'approve')} />
-                </View>
-              </Card>
+          <Card style={styles.inset}>
+            {transfers.map((item, index) => (
+              <View key={item.id}>
+                {index > 0 ? <Divider inset={82} /> : null}
+                <TransferRow item={item} onPress={() => void startDecision(item)} />
+              </View>
             ))}
-          </View>
+          </Card>
         </>
       ) : null}
-      <ApproveSheet
-        sheetRef={approveSheet}
+      <DecideSheet
+        sheetRef={decideSheet}
         deciding={deciding}
+        offline={offline}
+        onOpenTicket={(request) => {
+          decideSheet.current?.close();
+          navigation.navigate('Ticket', { ticketId: request.ticketId, from: 'Repairs' });
+        }}
+        onDecline={(request) => {
+          decideSheet.current?.close();
+          navigation.navigate('RejectTransferForm', { requestId: request.requestId, plate: request.plate, requesterName: request.requesterName, ticketId: request.ticketId });
+        }}
         onApprove={async (replacement, name) => {
           if (!deciding) return;
           try {
             await sendApproval(deciding, replacement, name);
-            approveSheet.current?.close();
+            decideSheet.current?.close();
             setDeciding(null);
             void signoff.refresh();
           } catch (error) {
             if (decisionRefused(error)) {
-              // Someone else decided first: the card goes, and the queue is read again
+              // Someone else decided first: the row goes, and the queue is read again
               const gone = deciding.requestId;
-              approveSheet.current?.close();
+              decideSheet.current?.close();
               setQueue((current) => (current ? withoutDecided(current, (id) => id === gone) : current));
               void loadQueue();
             }
@@ -157,6 +154,30 @@ export function ToCheckView({ onCount, navigation }: Props) {
         }}
       />
     </>
+  );
+}
+
+/** A transfer request, laid out like the Verify rows: plate and age, the reason, who asks. */
+function TransferRow({ item, onPress }: { item: TransferQueueItem; onPress: () => void }) {
+  return (
+    <Row label={`Transfer request for ${item.vehiclePlate} from ${item.requesterName}, ${item.reason}`} onPress={onPress}>
+      <View style={styles.swap}>
+        <ArrowLeftRight size={20} color={ui.soonFg} strokeWidth={2.2} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={styles.top}>
+          <Plate plate={item.vehiclePlate} />
+          <Text style={type.cap}>{ago(item.createdAt)}</Text>
+        </View>
+        <Text style={styles.line} numberOfLines={1}>
+          {item.reason}
+        </Text>
+        <Text style={[type.cap, { marginTop: 2 }]} numberOfLines={1}>
+          From {item.requesterName}
+        </Text>
+      </View>
+      <ChevronRight size={18} color={ui.faint} strokeWidth={2.2} />
+    </Row>
   );
 }
 
@@ -219,5 +240,5 @@ const styles = StyleSheet.create({
   thumbCount: { position: 'absolute', right: 4, bottom: 4, fontSize: 11, fontWeight: '700', color: '#ffffff', backgroundColor: 'rgba(15,20,69,0.7)', borderRadius: 999, paddingHorizontal: 6, overflow: 'hidden' },
   thumb: { width: 52, height: 52, borderRadius: 12, backgroundColor: ui.chip },
   thumbEmpty: { alignItems: 'center', justifyContent: 'center' },
-  transfer: { padding: 16, gap: 10 },
+  swap: { width: 52, height: 52, borderRadius: 26, backgroundColor: ui.soonBg, alignItems: 'center', justifyContent: 'center' },
 });
