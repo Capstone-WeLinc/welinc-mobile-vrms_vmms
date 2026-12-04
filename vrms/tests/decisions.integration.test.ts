@@ -1,5 +1,5 @@
 import { approvedText, closeFieldOf, decisionFailure, declinedText, pickOptional, replacementChoices, workloadText, type RosterRow } from '../logic/decisions';
-import { decidedTransfer, onTransferDecided, transferDecided } from '../events';
+import { decidedTransfer, onTransferDecided, onVrmsDataCleared, transferDecided, vrmsDataCleared } from '../events';
 import { nextPermissions } from '../logic/permissions';
 import type { TicketDetail } from '../types';
 
@@ -89,5 +89,17 @@ describe('transfer outcomes (AC-29, decided on the ticket or To check)', () => {
     expect(heard).toEqual(['r1']);
     expect(decidedTransfer('r1')?.kind).toBe('declined');
     expect(decidedTransfer('nope')).toBeNull();
+  });
+});
+
+describe('vrmsDataCleared (sign out, or someone else signs in)', () => {
+  it('forgets the last person’s decided transfers and tells in-memory copies to start over', () => {
+    transferDecided({ requestId: 'r9', ticketId: 't9', kind: 'approved', text: 'x' });
+    const heard = jest.fn();
+    const stop = onVrmsDataCleared(heard);
+    vrmsDataCleared();
+    stop();
+    expect(decidedTransfer('r9')).toBeNull();
+    expect(heard).toHaveBeenCalledTimes(1);
   });
 });

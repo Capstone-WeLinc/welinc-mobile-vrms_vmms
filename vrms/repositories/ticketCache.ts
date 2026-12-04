@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { getDatabase } from '../../database/database';
-import { ticketsChanged } from '../events';
+import { ticketsChanged, vrmsDataCleared } from '../events';
 import {
   LIST_FLAG,
   PAGE_SIZE,
@@ -460,4 +460,5 @@ export async function clearVrmsData(): Promise<void> {
     await database.runAsync('DELETE FROM vrms_knowledge_entries');
     await deletePersonKeys(database);
   });
+  vrmsDataCleared();
 }

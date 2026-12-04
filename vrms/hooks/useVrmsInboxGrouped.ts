@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { unreadVrmsItemIds, undoMarkAllLocally, type VrmsGroupedInbox, type VrmsGroupItem, type VrmsInboxGroup } from '../../services/inboxRows';
 import { isOfflineError, vrmsApi } from '../api/client';
-import { onTicketOpened, onTicketsChanged } from '../events';
+import { onTicketOpened, onTicketsChanged, onVrmsDataCleared } from '../events';
 import { appendGroups, cachedPageFor, keepLocalReads, nowTagFor, readAllLocally, readTicketLocally, refreshFirstPage, type CachedInboxPage } from '../logic/inboxGroups';
 import { readCachedTickets, readMeta, writeMeta } from '../repositories/ticketCache';
 
@@ -19,9 +19,20 @@ const POLL_MS = 30_000;
 // --- "What is true now" (vrmsNowTag): an in-memory copy of the cached tickets' status ---
 
 const statusById = new Map<string, { status: string; statusChangedAt?: string | null }>();
+/** Whose statuses the map holds: a slow read for the last person never fills it for the next. */
+let statusOwner: string | null = null;
+
+/** Empties the map for a new owner (or none, signed out). */
+export function resetVrmsStatuses(owner: string | null): void {
+  statusOwner = owner;
+  statusById.clear();
+}
+onVrmsDataCleared(() => resetVrmsStatuses(null));
 
 async function primeStatuses(userId: string): Promise<void> {
+  if (statusOwner !== userId) resetVrmsStatuses(userId);
   const rows = await readCachedTickets(userId).catch(() => []);
+  if (statusOwner !== userId) return;
   statusById.clear();
   for (const { ticket } of rows) statusById.set(ticket.id, { status: ticket.status, statusChangedAt: ticket.statusChangedAt ?? null });
 }
@@ -145,6 +156,7 @@ export function useVrmsInboxGrouped(userId: string | undefined, enabled: boolean
     setUnreadGroups(0);
     setFromCache(false);
     setError(null);
+    if (userId !== statusOwner) resetVrmsStatuses(userId && enabled ? userId : null);
     if (!userId || !enabled) return;
     const prime = () => void primeStatuses(userId).then(() => current.current === userId && setStatusVersion((v) => v + 1));
     prime();

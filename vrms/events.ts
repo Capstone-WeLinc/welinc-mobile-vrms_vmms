@@ -53,3 +53,20 @@ export function transferDecided(outcome: TransferOutcome): void {
 export function decidedTransfer(requestId: string): TransferOutcome | null {
   return decided.get(requestId) ?? null;
 }
+
+// Sign out, or a different person signing in, cleared the VRMS data (services/userData.ts calls
+// clearVrmsData): in-memory copies of the last person's data start over too.
+type ClearedListener = () => void;
+const clearedListeners = new Set<ClearedListener>();
+
+export function onVrmsDataCleared(listener: ClearedListener): () => void {
+  clearedListeners.add(listener);
+  return () => {
+    clearedListeners.delete(listener);
+  };
+}
+
+export function vrmsDataCleared(): void {
+  decided.clear();
+  for (const listener of clearedListeners) listener();
+}
