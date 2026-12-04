@@ -14,6 +14,7 @@ import type {
 } from "../database/tables";
 import type { MobileRepairReferral } from "./AuthService";
 import { ChecklistRepository } from "../repositories/ChecklistRepository";
+import { sendPhotoRemovals } from "./photoRemovals";
 import { MaintenanceRepository } from "../repositories/MaintenanceRepository";
 import { VehicleRepository } from "../repositories/VehicleRepository";
 import { withWriteTransaction } from "../database/writeTransaction";
@@ -231,6 +232,8 @@ export class SyncService {
       // Push offline progress first so the schedule snapshot below includes any
       // changes the backend accepted during this synchronization.
       await this.syncPendingWorkOrderProgress(maintenanceRepository);
+      // B5: part photos removed on this phone, once their Undo time has passed
+      await sendPhotoRemovals(db, (orderId, photo) => this.api.delete(`/maintenance-schedules/${orderId}/attachments/${photo}`));
 
       const [vehicleResponse, scheduleResponse, checklistResponse] =
         await Promise.all([
