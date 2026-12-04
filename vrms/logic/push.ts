@@ -4,6 +4,18 @@
 /** What a VRMS push carries (AC-19): ids only. */
 export type VrmsPushData = { notificationId: string; ticketId: string | null };
 
+/** A push tapped before anyone was signed in: the ticket and whose phone session it came to. */
+export type PendingTap = { ticketId: string; ownerId: string | null };
+
+/**
+ * AC-21 and build 5 B3: a tap kept while signed out opens only for the person it was sent to (the
+ * last one signed in to Repairs on this phone). Anyone else signing in, or an unknown owner, drops it.
+ */
+export function pendingTicketFor(pending: PendingTap | null, signedInUserId: string | null): string | null {
+  if (!pending || !pending.ownerId || !signedInUserId) return null;
+  return pending.ownerId === signedInUserId ? pending.ticketId : null;
+}
+
 /** The text Profile shows when the phone blocks this app's notifications (AC-18). */
 export const PUSH_BLOCKED_TEXT = "Push is off for this app in your phone's settings";
 
