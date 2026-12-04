@@ -179,3 +179,8 @@ test("a ticket's earlier updates open as a timeline under it and close with Hide
   await fireEvent.press(view.getByRole("button", { name: "Hide earlier updates" }));
   expect(view.queryByText("Assigned")).toBeNull();
 });
+
+test("a person without Maintenance never sees Maintenance rows, even ones left from an earlier session", async () => {
+  const view = await render(<NotificationsScreen {...props()} notifications={[overdue]} showVmms={false} />);
+  expect(view.queryByText("Oil change is overdue.")).toBeNull();
+});

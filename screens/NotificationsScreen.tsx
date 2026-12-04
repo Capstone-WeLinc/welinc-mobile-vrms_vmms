@@ -62,7 +62,8 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
 }) {
   const [pullRefreshing, setPullRefreshing] = useState(false);
   const merged = buildInboxRows(
-    { system: "VMMS", items: notifications, hasMore },
+    // A person without Maintenance never gets its rows, even ones left from an earlier session
+    { system: "VMMS", items: showVmms ? notifications : [], hasMore: showVmms && hasMore },
     { system: "VRMS", items: vrms?.inbox.groups ?? [], hasMore: vrms?.inbox.hasMore ?? false },
   );
   // AC-32: a row read elsewhere stays in New until the next refresh; one opened here leaves it (leaveNew)

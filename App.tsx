@@ -407,7 +407,8 @@ export default function App() {
   // Row 76 (qa 2, 21): a work order is a stack screen, pushed onto the tab it is opened from, so
   // back returns there; from search it opens in Maintenance above the list
   const openWorkOrder = (scheduleId: string, tab: "dashboard" | "work-orders" | "notifications" = "work-orders") => {
-    if (!navigationRef.isReady()) return;
+    // Only a Maintenance person has work orders on this phone
+    if (!holdsVmms || !navigationRef.isReady()) return;
     const from = tab === "dashboard" ? "Dashboard" : tab === "notifications" ? "Inbox" : undefined;
     navigationRef.navigate(tab, { screen: "WorkOrder", params: { workOrderId: scheduleId, from }, initial: false });
   };
@@ -574,7 +575,7 @@ export default function App() {
                 : undefined
             }
             onOpen={openNotification}
-            unreadCount={inbox.unreadCount + vrmsGrouped.unreadGroups}
+            unreadCount={(holdsVmms ? inbox.unreadCount : 0) + vrmsGrouped.unreadGroups}
             hasMore={inbox.hasMore}
             loadingMore={inbox.loadingMore || vrmsGrouped.loadingMore}
             onLoadMore={loadMoreNotifications}
@@ -632,7 +633,7 @@ export default function App() {
           tabs={visibleScreens(audienceState.audiences)}
           current={shownScreen}
           onPress={pressTab}
-          inboxBadge={inbox.unreadCount + vrmsGrouped.unreadGroups}
+          inboxBadge={(holdsVmms ? inbox.unreadCount : 0) + vrmsGrouped.unreadGroups}
           hidden={fullScreen}
           above={
             showWorkingOn ? (
