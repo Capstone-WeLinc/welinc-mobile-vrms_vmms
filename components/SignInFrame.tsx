@@ -68,10 +68,26 @@ export function SignInButton(props: Omit<ComponentProps<typeof Button>, "tone" |
   return <Button {...props} tone="gold" style={styles.button} />;
 }
 
-/** A quiet text button under the main one. */
-export function TextLink({ label, onPress, disabled = false }: { label: string; onPress: () => void; disabled?: boolean }) {
+/** A quiet text button. Centred by default; `align="end"` sits it flush with the right edge of the fields above. */
+export function TextLink({
+  label,
+  onPress,
+  disabled = false,
+  align = "center",
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  align?: "center" | "end";
+}) {
   return (
-    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }} style={styles.link}>
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      style={[styles.link, align === "end" && styles.linkEnd]}
+    >
       <Text style={[styles.linkText, disabled && { color: ui.muted }]}>{label}</Text>
     </Pressable>
   );
@@ -98,15 +114,19 @@ function RouteLines() {
       importantForAccessibility="no-hide-descendants"
     >
       <Path d="M-10 70 C 60 60, 90 120, 150 110 S 260 40, 330 70 S 400 120, 420 100" stroke="#252c7a" strokeWidth={1.5} fill="none" />
-      <Path d="M-10 210 C 50 190, 110 240, 170 220 S 280 170, 340 200 S 400 250, 420 240" stroke="#252c7a" strokeWidth={1.5} fill="none" />
-      <Path d="M60 -10 C 70 60, 40 140, 80 200 S 120 280, 110 300" stroke="#252c7a" strokeWidth={1.5} fill="none" />
-      <Path d="M330 -10 C 320 50, 360 120, 330 190 S 300 270, 320 300" stroke="#252c7a" strokeWidth={1.5} fill="none" />
+      <Path
+        d="M-10 210 C 50 190, 110 240, 170 220 S 280 170, 340 200 S 400 250, 420 240"
+        stroke="#252c7a"
+        strokeWidth={1.5}
+        strokeDasharray="4 6"
+        fill="none"
+      />
+      <Path d="M60 -10 C 70 60, 40 140, 80 200 S 120 280, 110 300" stroke="#252c7a" strokeWidth={1.5} strokeDasharray="4 6" fill="none" />
       {[
         [150, 110],
         [330, 70],
         [80, 200],
         [340, 200],
-        [62, 64],
       ].map(([cx, cy]) => (
         <Circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={4.5} stroke="#3a4296" strokeWidth={2} fill={NAVY} />
       ))}
@@ -138,5 +158,6 @@ const styles = StyleSheet.create({
   error: { backgroundColor: ui.lateBg, color: ui.lateFg },
   button: { minHeight: 54, borderRadius: 14, borderWidth: 0 },
   link: { alignSelf: "center", minHeight: TOUCH, paddingHorizontal: 12, justifyContent: "center" },
+  linkEnd: { alignSelf: "flex-end", paddingRight: 0 },
   linkText: { fontSize: 15, fontWeight: "600", color: ui.navy },
 });

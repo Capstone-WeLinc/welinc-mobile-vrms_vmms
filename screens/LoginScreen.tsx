@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 
 import { CODE_LENGTH, CodeField } from "../components/CodeField";
 import { FormField } from "../components/FormField";
@@ -98,7 +98,7 @@ export function LoginScreen({ authService, onAuthenticated, onForgotPassword }: 
   }
 
   return (
-    <SignInFrame title="Sign in" subtitle="Your WeLinc account" error={error}>
+    <SignInFrame title="Sign in" subtitle="Use your WeLinc work account." error={error}>
       <FormField variant="signin"
         label="Email or username"
         value={email}
@@ -121,15 +121,9 @@ export function LoginScreen({ authService, onAuthenticated, onForgotPassword }: 
           returnKeyType="go"
           onSubmitEditing={() => void login()}
         />
-        <View style={styles.forgot}>
-          <TextLink label="Forgot password?" onPress={onForgotPassword} disabled={loading} />
-        </View>
+        <TextLink label="Forgot password?" onPress={onForgotPassword} disabled={loading} align="end" />
       </View>
       <SignInButton label={loading ? "Signing in…" : "Sign in"} disabled={loading} onPress={() => void login()} />
     </SignInFrame>
   );
 }
-
-const styles = StyleSheet.create({
-  forgot: { alignItems: "flex-end" },
-});
