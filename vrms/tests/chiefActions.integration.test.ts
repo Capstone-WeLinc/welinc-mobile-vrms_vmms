@@ -1,4 +1,4 @@
-import { chiefActions, dueAtFrom, dueBody, dueDateError, dueDays, isoWithOffset, lateBarActions, openTimes, reassignBody, reassignChoices } from '../logic/chiefActions';
+import { chiefActions, dayText, dueAtOf, dueBody, dueDateError, isoWithOffset, lateBarActions, nowOnIt, quickDuePicks, reassignBody, reassignChoices, stepDay, stepTime, timeText } from '../logic/chiefActions';
 import type { RosterRow } from '../logic/decisions';
 import { menuItems } from '../logic/ticketRules';
 import type { TicketDetail, VrmsPermissions } from '../types';
@@ -48,20 +48,22 @@ describe('reassign', () => {
 });
 
 describe('move due date', () => {
-  it('offers today to a week out', () => {
-    const days = dueDays(NOW);
-    expect(days).toHaveLength(8);
-    expect(days.map((day) => day.name).slice(0, 2)).toEqual(['Today', 'Tomorrow']);
-    expect(days[7]!.name).toBe('In a week');
+  it('hides quick picks already past (Today 17:00 after five)', () => {
+    expect(quickDuePicks(NOW).map((one) => one.id)).toEqual(['today', 'tomorrow', 'two', 'week']);
+    expect(quickDuePicks(new Date(2026, 11, 4, 17, 5)).map((one) => one.id)).toEqual(['tomorrow', 'two', 'week']);
   });
 
-  it('drops today’s times that have passed', () => {
-    expect(openTimes(0, NOW)).toEqual(['15:00', '17:00']);
-    expect(openTimes(1, NOW)).toHaveLength(5);
+  it('steps days from today to 90 out and times by half hours within the day', () => {
+    expect(stepDay({ offset: 0, minutes: 600 }, -1)).toEqual({ offset: 0, minutes: 600 });
+    expect(stepDay({ offset: 90, minutes: 600 }, 1).offset).toBe(90);
+    expect(stepTime({ offset: 1, minutes: 0 }, -1).minutes).toBe(0);
+    expect(stepTime({ offset: 1, minutes: 1410 }, 1).minutes).toBe(1410);
+    expect(stepTime({ offset: 1, minutes: 1020 }, 1).minutes).toBe(1050);
+    expect([dayText(0, NOW), dayText(1, NOW), timeText(1050)]).toEqual(['Today', 'Tomorrow', '17:30']);
   });
 
   it('builds the local moment and sends it with the phone’s offset', () => {
-    const at = dueAtFrom(1, '17:00', NOW);
+    const at = dueAtOf({ offset: 1, minutes: 17 * 60 }, NOW);
     expect([at.getDate(), at.getHours(), at.getMinutes()]).toEqual([5, 17, 0]);
     expect(isoWithOffset(at)).toMatch(/^2026-12-05T17:00:00[+-]\d{2}:\d{2}$/);
     expect(new Date(isoWithOffset(at)).getTime()).toBe(at.getTime());
@@ -71,6 +73,13 @@ describe('move due date', () => {
   it('takes a time after now and at most 90 days out, as the server does', () => {
     expect(dueDateError(new Date(2026, 11, 4, 14, 0), NOW)).toBe('Pick a time after now');
     expect(dueDateError(new Date(2027, 3, 1), NOW)).toMatch(/90 days/);
-    expect(dueDateError(dueAtFrom(1, '17:00', NOW), NOW)).toBeNull();
+    expect(dueDateError(dueAtOf({ offset: 1, minutes: 600 }, NOW), NOW)).toBeNull();
+  });
+});
+
+describe('nowOnIt (the Reassign header)', () => {
+  it('names who has it now, short', () => {
+    expect(nowOnIt([{ name: 'Juan Dela Cruz' }, { name: 'Ana' }])).toBe('Now: Juan C., Ana');
+    expect(nowOnIt([])).toBeNull();
   });
 });

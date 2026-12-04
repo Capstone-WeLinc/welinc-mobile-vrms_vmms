@@ -1,9 +1,10 @@
+import { Minus, Plus } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { vrmsApi } from '../api/client';
 import { failureParts, moveDueDate, rejectTransfer } from '../api/decisions';
-import { DEFAULT_DUE, dueAtFrom, dueBody, dueDateError, dueDays, DUE_REASONS, dueText, openTimes, type DueTime } from '../logic/chiefActions';
+import { dayText, DEFAULT_DUE, dueAtOf, dueBody, dueDateError, DUE_REASONS, dueText, quickDuePicks, stepDay, stepTime, timeText, type DuePick } from '../logic/chiefActions';
 import { dueChip, hoursText } from '../logic/myTickets';
 import { useTicket } from '../hooks/useTicket';
 import { closeFieldOf, decisionFailure, declinedText } from '../logic/decisions';
@@ -273,28 +274,26 @@ export function DueDateFormScreen({ navigation, route }: RepairsScreenProps<'Due
   const state = useTicket(userId, route.params.ticketId, !offline);
   const ticket = state.ticket as TicketDetail | null;
   const [now] = useState(() => new Date());
-  const [offset, setOffset] = useState(DEFAULT_DUE.offset);
-  const [time, setTime] = useState<DueTime>(DEFAULT_DUE.time);
+  const [pick, setPick] = useState<DuePick>(DEFAULT_DUE);
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const { cancel, done, guard } = useFormExit(reason.trim().length > 0 || offset !== DEFAULT_DUE.offset || time !== DEFAULT_DUE.time);
+  const { cancel, done, guard } = useFormExit(reason.trim().length > 0 || pick.offset !== DEFAULT_DUE.offset || pick.minutes !== DEFAULT_DUE.minutes);
 
   if (!ticket) return <Loading title="Move due date" error={state.error} onRetry={() => void state.reload()} onCancel={cancel} />;
 
-  const times = openTimes(offset, now);
-  // Today's past times drop out: the pick moves to the first one still ahead
-  const pickedTime = times.includes(time) ? time : (times[0] ?? null);
-  const at = pickedTime ? dueAtFrom(offset, pickedTime, now) : null;
+  const quick = quickDuePicks(now);
+  const quickOn = quick.find((one) => one.pick.offset === pick.offset && one.pick.minutes === pick.minutes)?.id ?? null;
+  const at = dueAtOf(pick, now);
   const reasonError = remarksError(reason);
-  const atError = at ? dueDateError(at, new Date()) : 'Pick a time after now';
+  const atError = dueDateError(at, new Date());
   const chip = dueChip(ticket);
 
   const send = async () => {
     setTried(true);
     setFailure(null);
-    if (reasonError || atError || !at) return haptic.warning();
+    if (reasonError || atError) return haptic.warning();
     if (offline) return setFailure('Decisions need a connection');
     setBusy(true);
     try {
@@ -323,21 +322,14 @@ export function DueDateFormScreen({ navigation, route }: RepairsScreenProps<'Due
       onCancel={cancel}
       guard={guard}
     >
-      <FormLabel text="Day" />
-      <FormChips label="Day" options={dueDays(now).map((day) => ({ id: day.id, name: day.name }))} picked={String(offset)} onPick={(id) => setOffset(Number(id))} />
-      <FormLabel text="Time" />
-      {times.length > 0 ? (
-        <FormChips label="Time" options={times.map((one) => ({ id: one, name: one }))} picked={pickedTime} onPick={setTime} />
-      ) : (
-        <Text style={type.cap}>The day is over. Pick another.</Text>
-      )}
-      {at ? (
-        <View style={styles.total}>
-          <Text style={type.body}>New due date</Text>
-          <Text style={styles.dueValue}>{dueText(at)}</Text>
-        </View>
-      ) : null}
-      {tried && atError ? <FormError text={atError} /> : null}
+      <FormChips label="Quick picks" options={quick.map((one) => ({ id: one.id, name: one.name }))} picked={quickOn} onPick={(id) => setPick(quick.find((one) => one.id === id)!.pick)} />
+      <Stepper label="Day" value={dayText(pick.offset, now)} onStep={(direction) => setPick((current) => stepDay(current, direction))} />
+      <Stepper label="Time" value={timeText(pick.minutes)} onStep={(direction) => setPick((current) => stepTime(current, direction))} />
+      <View style={styles.total}>
+        <Text style={type.body}>New due date</Text>
+        <Text style={[styles.dueValue, atError ? { color: ui.lateFg } : null]}>{dueText(at)}</Text>
+      </View>
+      {atError ? <FormError text={atError} /> : null}
       <FormLabel text="Why" />
       <FormChips label="Common reasons" options={DUE_REASONS.map((one) => ({ id: one, name: one }))} picked={(DUE_REASONS as readonly string[]).includes(reason) ? reason : null} onPick={setReason} />
       <FormText value={reason} onChange={setReason} max={REMARKS_MAX} minHeight={100} error={tried ? reasonError : null} placeholder="Say why it moves" accessibilityLabel="Reason" />
@@ -346,11 +338,32 @@ export function DueDateFormScreen({ navigation, route }: RepairsScreenProps<'Due
   );
 }
 
+/** A label with − and + around its value (the day and the time of a new due date). */
+function Stepper({ label, value, onStep }: { label: string; value: string; onStep: (direction: 1 | -1) => void }) {
+  return (
+    <View style={styles.stepper}>
+      <Text style={[type.body, { flex: 1, fontWeight: '600' }]}>{label}</Text>
+      <Pressable onPress={() => onStep(-1)} style={styles.stepButton} accessibilityRole="button" accessibilityLabel={`Earlier ${label.toLowerCase()}`}>
+        <Minus size={18} color={ui.navy} strokeWidth={2.2} />
+      </Pressable>
+      <Text style={styles.stepValue} accessibilityLabel={`${label} ${value}`}>
+        {value}
+      </Text>
+      <Pressable onPress={() => onStep(1)} style={styles.stepButton} accessibilityRole="button" accessibilityLabel={`Later ${label.toLowerCase()}`}>
+        <Plus size={18} color={ui.navy} strokeWidth={2.2} />
+      </Pressable>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   costHead: { fontSize: 15, fontWeight: '600', color: ui.ink, marginTop: 8 },
   costs: { flexDirection: 'row', gap: 10 },
   cost: { flex: 1, minWidth: 0 },
   total: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: TOUCH, paddingHorizontal: 14, borderRadius: 12, backgroundColor: ui.soft },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: TOUCH + 4, paddingHorizontal: 14, borderRadius: 14, backgroundColor: ui.card, borderWidth: 1.5, borderColor: ui.trackerIdle },
+  stepButton: { width: TOUCH, height: TOUCH, borderRadius: 12, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
+  stepValue: { minWidth: 104, textAlign: 'center', fontSize: 16, fontWeight: '700', color: ui.ink },
   dueValue: { fontSize: 16, fontWeight: '700', color: ui.ink },
   totalValue: { fontFamily: 'monospace', fontSize: 16, fontWeight: '700', color: ui.ink },
   segment: { flexDirection: 'row', backgroundColor: ui.chip, borderRadius: 14, padding: 4, minHeight: TOUCH },

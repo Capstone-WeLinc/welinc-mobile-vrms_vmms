@@ -2,9 +2,8 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 
 import { failureParts, fetchRoster, reassignTicket } from '../../api/decisions';
-import { reassignBody, reassignChoices, reassignedText } from '../../logic/chiefActions';
+import { nowOnIt, reassignBody, reassignChoices, reassignedText } from '../../logic/chiefActions';
 import { decisionFailure, type RosterRow } from '../../logic/decisions';
-import { firstName } from '../../logic/format';
 import { saveDetail } from '../../repositories/ticketCache';
 import type { TicketDetail } from '../../types';
 import { haptic, showToast } from '../../ui/feedback';
@@ -37,7 +36,7 @@ export function ReassignSheet({
   const pickedName = choices.find((row) => row.mechanicId === picked)?.name ?? null;
   // Picking only the one already on it alone changes nothing
   const same = picked !== null && onIt.size === 1 && onIt.has(picked);
-  const who = ticket.mechanics.map((one) => firstName(one.name)).join(', ');
+  const now = nowOnIt(ticket.mechanics);
 
   const send = async () => {
     if (!picked || !pickedName) return;
@@ -68,7 +67,7 @@ export function ReassignSheet({
     <Sheet
       ref={sheetRef}
       snap="85%"
-      title={`Who takes ${ticket.vehiclePlate}?`}
+      title={`Reassign ${ticket.vehiclePlate} to`}
       onOpened={() => {
         setPicked(null);
         void fetchRoster()
@@ -76,11 +75,12 @@ export function ReassignSheet({
           .catch(() => setRoster([]));
       }}
     >
-      <Text style={type.cap}>{who ? `${who} ${ticket.mechanics.length === 1 ? 'comes' : 'come'} off this job. ` : ''}The one you pick gets it and a note.</Text>
+      {now ? <Text style={[type.body, { fontWeight: '600' }]}>{now}</Text> : null}
+      <Text style={type.cap}>The one you pick takes the whole job{now ? ' and the others come off it' : ''}. They get a note.</Text>
       {!roster ? <SkeletonRows count={3} /> : null}
       {roster && choices.length === 0 ? <Text style={type.body}>No one can take repairs right now.</Text> : null}
       <MechanicPicks rows={choices} chosen={picked} onPick={(id) => setPicked(picked === id ? null : id)} badge={(row) => (onIt.has(row.mechanicId) ? 'On it now' : null)} />
-      <Button label={pickedName && !same ? `Hand to ${pickedName}` : 'Reassign'} tone="navy" disabled={busy || offline || !picked || same} onPress={() => void send()} />
+      <Button label={pickedName && !same ? `Reassign to ${pickedName}` : 'Reassign'} tone="navy" disabled={busy || offline || !picked || same} onPress={() => void send()} />
     </Sheet>
   );
 }
