@@ -1566,10 +1566,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                 <Card style={styles.card}>
                   <Text style={styles.label}>Type of work</Text>
                   <Text style={styles.rowBody}>
-                    {selectedOrder.maintenanceClass === "REPAIR" ? "Repair" : "Preventive"}
-                    {selectedOrder.maintenanceClass === "REPAIR"
-                      ? " · Chief inspection failed"
-                      : " · Scheduled maintenance"}
+                    {selectedOrder.maintenanceClass === "REPAIR" ? "For Repair" : "Preventive"}
                   </Text>
                   <Text style={[styles.label, styles.labelGap]}>
                     Odometer at service (km) <Text style={styles.requiredMark}>*</Text>
