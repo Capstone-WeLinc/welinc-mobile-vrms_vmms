@@ -23,6 +23,7 @@ export interface WorkOrderPdfData {
     label: string;
     status: "checked" | "changed" | "notChecked" | "pending";
     note: string;
+    requiresPhoto?: boolean;
   }[];
   partDetails: Record<string, {
     partsUsed?: string;
@@ -96,21 +97,33 @@ export function buildWorkOrderPdfHtml(
   });
 
   const partRows = workOrder.executionItems
-    .filter((item) => item.status === "changed")
+    .filter((item) => item.status === "changed" ||
+      Boolean(item.requiresPhoto && workOrder.partDetails[item.id]?.attachments?.length))
     .flatMap((item) => {
       const details = workOrder.partDetails[item.id];
       if (!details || (!details.partsUsed?.trim() && !details.attachments?.length)) {
         return [];
       }
+      const isChanged = item.status === "changed";
       const attachments = details.attachments?.map((attachment) => attachment.name).join(", ");
       const unitPrice = Number(details.materialCost);
       const lineTotal = calculatePartLineTotal(details.quantity, details.materialCost);
+      const unitPriceLabel = isChanged
+        ? details.materialCost?.trim() && Number.isFinite(unitPrice)
+          ? `PHP ${unitPrice.toFixed(2)}`
+          : "Not recorded"
+        : "Not applicable";
+      const lineTotalLabel = isChanged
+        ? lineTotal > 0 || unitPrice === 0
+          ? `PHP ${lineTotal.toFixed(2)}`
+          : "Not recorded"
+        : "Not applicable";
       return [
         `<tr class="keep-together"><td>${escapeHtml(item.label)}</td>` +
-          `<td>${escapeHtml(displayValue(details.partsUsed))}</td>` +
-          `<td>${escapeHtml(displayValue(details.quantity))}</td>` +
-          `<td>${escapeHtml(details.materialCost?.trim() && Number.isFinite(unitPrice) ? `PHP ${unitPrice.toFixed(2)}` : "Not recorded")}</td>` +
-          `<td>${escapeHtml(lineTotal > 0 || unitPrice === 0 ? `PHP ${lineTotal.toFixed(2)}` : "Not recorded")}</td>` +
+          `<td>${escapeHtml(isChanged ? displayValue(details.partsUsed) : "Not applicable")}</td>` +
+          `<td>${escapeHtml(isChanged ? displayValue(details.quantity) : "Not applicable")}</td>` +
+          `<td>${escapeHtml(unitPriceLabel)}</td>` +
+          `<td>${escapeHtml(lineTotalLabel)}</td>` +
           `<td>${escapeHtml(displayValue(attachments))}</td></tr>`,
       ];
     })
