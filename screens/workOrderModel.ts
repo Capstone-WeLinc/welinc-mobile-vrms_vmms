@@ -712,7 +712,7 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
               number: getPersistedWorkOrderNumber(schedule.workOrderNumber),
               plate: vehicle?.plateNumber ?? schedule.vehicleId,
               maintenanceType: schedule.title,
-              // A failed chief inspection classifies this work order as repair.
+              // Only a failed chief inspection classifies this as a repair.
               maintenanceClass:
                 getAutomaticInspectionRemark(savedInspectionItems) === "For Repair"
                   ? "REPAIR"
