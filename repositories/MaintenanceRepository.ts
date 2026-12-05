@@ -169,6 +169,20 @@ export class MaintenanceRepository {
 
     try {
       for (const schedule of schedules) {
+        // Work-order numbers are server-owned identifiers. Refresh them even
+        // when this snapshot's updatedAt is older than a locally cached row;
+        // otherwise a prior seeded number can survive a valid server refresh.
+        if (schedule.workOrderNumber?.trim()) {
+          await this.db.runAsync(
+            `UPDATE maintenance_schedules
+             SET workOrderNumber = ?
+             WHERE id = ? AND workOrderNumber != ?`,
+            schedule.workOrderNumber,
+            schedule.id,
+            schedule.workOrderNumber,
+          );
+        }
+
         const current = await this.db.getFirstAsync<{
           workOrderProgress: string | null;
           status: string | null;
