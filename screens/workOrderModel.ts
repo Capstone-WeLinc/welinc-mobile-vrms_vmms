@@ -103,6 +103,7 @@ export type WorkOrder = {
   partDetails: Record<string, PartDetailEntry>;
   inspectionItems: InspectionItem[];
   inspectionHistory: InspectionReview[];
+  mechanicReturnedItemIds?: string[];
   maintenanceRemarks: string;
   chiefMechanic: string;
   inspectorRemarks: string;
@@ -302,6 +303,8 @@ export type PersistedWorkOrderProgress = Omit<
   "approvalStatus"
 > & {
   inspectionHistory?: InspectionReview[];
+  mechanicReturnedItemIds?: string[];
+  mechanicReturned?: boolean;
   maintenanceClass?: "REPAIR" | "PREVENTIVE" | "";
   laborCost?: number | null;
   serviceOdometerReading?: number | null;
@@ -362,6 +365,25 @@ export const parseWorkOrderProgress = (
 
   try {
     const parsed = JSON.parse(value) as Partial<PersistedWorkOrderProgress>;
+    const inspectionHistory = parseInspectionHistory(parsed.inspectionHistory);
+    const storedReturnedItemIds = Array.isArray(parsed.mechanicReturnedItemIds)
+      ? parsed.mechanicReturnedItemIds.filter(
+          (id): id is string => typeof id === "string",
+        )
+      : [];
+    let returnedItemIds =
+      storedReturnedItemIds.length > 0 ? storedReturnedItemIds : undefined;
+    if (
+      !returnedItemIds &&
+      (parsed.mechanicReturned === true || parsed.workflowStatus === "Returned")
+    ) {
+      const latestReview = inspectionHistory[inspectionHistory.length - 1];
+      if (latestReview && latestReview.outcome !== "PASS") {
+        returnedItemIds = latestReview.items
+          .filter((item) => item.status === "fail" || item.status === "notChecked")
+          .map((item) => item.id);
+      }
+    }
     return {
       executionItems: Array.isArray(parsed.executionItems)
         ? parsed.executionItems
@@ -370,7 +392,8 @@ export const parseWorkOrderProgress = (
       inspectionItems: Array.isArray(parsed.inspectionItems)
         ? parsed.inspectionItems
         : [],
-      inspectionHistory: parseInspectionHistory(parsed.inspectionHistory),
+      inspectionHistory,
+      mechanicReturnedItemIds: returnedItemIds,
       maintenanceRemarks:
         typeof parsed.maintenanceRemarks === "string"
           ? parsed.maintenanceRemarks
@@ -647,10 +670,33 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
             );
             const vehicle = vehiclesById.get(schedule.vehicleId);
 
-            const executionItems: ExecutionItem[] = buildExecutionItems(
+            const assignedExecutionItems: ExecutionItem[] = buildExecutionItems(
               resolvedTemplate.templateItems,
             );
-
+            const savedProgress = parseWorkOrderProgress(
+              schedule.workOrderProgress,
+              assignedExecutionItems,
+            );
+            const returnedItemIds = Array.isArray(
+              savedProgress.mechanicReturnedItemIds,
+            ) && savedProgress.mechanicReturnedItemIds.length > 0
+              ? new Set(savedProgress.mechanicReturnedItemIds)
+              : null;
+            const executionItems = returnedItemIds
+              ? assignedExecutionItems.filter((item) => returnedItemIds.has(item.id))
+              : assignedExecutionItems;
+            const savedExecutionItems = reconcileExecutionItems(
+              executionItems,
+              savedProgress.executionItems,
+            ).map((item) =>
+              returnedItemIds ? { ...item, status: "pending" as const, note: "" } : item,
+            );
+            const savedInspectionItems = returnedItemIds
+              ? buildInspectionItems(savedExecutionItems)
+              : reconcileInspectionItems(
+                  savedExecutionItems,
+                  savedProgress.inspectionItems,
+                );
             const partDetails = executionItems.reduce<
               Record<string, PartDetailEntry>
             >(
@@ -659,18 +705,6 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
                 [item.id]: createDefaultPartDetailEntry(),
               }),
               {},
-            );
-            const savedProgress = parseWorkOrderProgress(
-              schedule.workOrderProgress,
-              executionItems,
-            );
-            const savedExecutionItems = reconcileExecutionItems(
-              executionItems,
-              savedProgress.executionItems,
-            );
-            const savedInspectionItems = reconcileInspectionItems(
-              savedExecutionItems,
-              savedProgress.inspectionItems,
             );
 
             return {
@@ -787,10 +821,12 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
                 },
               ],
               executionItems: savedExecutionItems,
-              partDetails: {
-                ...partDetails,
-                ...normalizePartDetailEntries(savedProgress.partDetails),
-              },
+              partDetails: returnedItemIds
+                ? partDetails
+                : {
+                    ...partDetails,
+                    ...normalizePartDetailEntries(savedProgress.partDetails),
+                  },
               inspectionItems: savedInspectionItems,
               inspectionHistory: savedProgress.inspectionHistory ?? [],
               maintenanceRemarks: savedProgress.maintenanceRemarks ?? "",

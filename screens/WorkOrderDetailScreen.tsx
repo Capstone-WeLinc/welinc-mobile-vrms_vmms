@@ -328,6 +328,10 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessRole, user.id, reloadVersion]);
 
+  const checklistOrder = workOrders.find(
+    (order) => order.id === selectedOrderId,
+  );
+
   useEffect(() => {
     if (!selectedOrderId) {
       return;
@@ -339,9 +343,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       try {
         const db = await getDatabase();
         const checklistRepo = new ChecklistRepository(db);
-        const currentOrder = workOrders.find(
-          (order) => order.id === selectedOrderId,
-        );
+        const currentOrder = checklistOrder;
 
         if (!currentOrder) {
           return;
@@ -357,13 +359,21 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
           return;
         }
 
-        const executionItems = buildExecutionItems(
+        const assignedExecutionItems = buildExecutionItems(
           resolvedTemplate.templateItems,
         );
         const savedProgress = parseWorkOrderProgress(
           currentOrder.workOrderProgress,
-          executionItems,
+          assignedExecutionItems,
         );
+        const returnedItemIds = Array.isArray(
+          savedProgress.mechanicReturnedItemIds,
+        )
+          ? new Set(savedProgress.mechanicReturnedItemIds)
+          : null;
+        const executionItems = returnedItemIds
+          ? assignedExecutionItems.filter((item) => returnedItemIds.has(item.id))
+          : assignedExecutionItems;
 
         setWorkOrders((current) =>
           current.map((order) => {
@@ -378,7 +388,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
               (accumulator, item) => ({
                 ...accumulator,
                 [item.id]:
-                  savedPartDetails[item.id] ?? createDefaultPartDetailEntry(),
+                  returnedItemIds
+                    ? createDefaultPartDetailEntry()
+                    : savedPartDetails[item.id] ?? createDefaultPartDetailEntry(),
               }),
               {},
             );
@@ -411,10 +423,15 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     return () => {
       mounted = false;
     };
-    // The loader updates workOrders, so including it here would rerun the loader
-    // after its own update. A new order selection triggers the required reload.
+    // Depend on the order data used to build the checklist, not the full order
+    // list; applying the loaded checklist also updates workOrders.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedOrderId]);
+  }, [
+    selectedOrderId,
+    checklistOrder?.workOrderProgress,
+    checklistOrder?.checklistTemplateId,
+    checklistOrder?.maintenanceType,
+  ]);
 
   const selectedOrderRecord =
     workOrders.find((order) => order.id === selectedOrderId) ?? null;
