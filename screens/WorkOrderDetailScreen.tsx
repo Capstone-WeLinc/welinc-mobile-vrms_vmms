@@ -557,6 +557,21 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
           : "It has no scheduled start date. Ask Operations to update its schedule." });
       return;
     }
+    if (
+      action === "SUBMIT" &&
+      (!Number.isSafeInteger(selectedOrder.serviceOdometerReading) ||
+        selectedOrder.serviceOdometerReading == null ||
+        selectedOrder.serviceOdometerReading <= 0)
+    ) {
+      setActiveStep("details");
+      haptic.warning();
+      notify({
+        kind: "refused",
+        title: "Service odometer required",
+        sub: "Enter a positive whole-number reading before sending this work order for review.",
+      });
+      return;
+    }
     if (action === "START" || action === "SUBMIT") {
       const error =
         action === "START"
@@ -943,7 +958,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         }
         return uploaded;
       } catch (error) {
-        notify({ kind: "err", title: "Couldn't upload the photo", sub: error instanceof Error ? error.message : "Try again when you're online." });
+        notify({
+          kind: "err",
+          title: "Couldn't upload the photo",
+          sub: getApiErrorMessage(error, "Try again when you're online."),
+        });
         return null;
       }
     };
@@ -1139,8 +1158,10 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     ...(isMechanicRole
       ? [
           { key: "execution" as StepKey, label: "Checklist" },
-          ...(selectedOrder && getChangedExecutionItems(selectedOrder.executionItems).length > 0
-            ? [{ key: "parts" as StepKey, label: "Parts" }]
+          ...(selectedOrder && selectedOrder.executionItems.some((item) =>
+            item.status === "changed" || item.requiresPhoto,
+          )
+            ? [{ key: "parts" as StepKey, label: "Parts & photos" }]
             : []),
         ]
       : selectedOrder
@@ -1289,6 +1310,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       case "Verified":
         return "Mark as completed";
       case "Rejected":
+      case "Returned":
         return "Return to the mechanic";
       case "For Repair":
         return "Send to repair";
@@ -1301,17 +1323,28 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     if (!selectedOrder || !isChiefMechanicRole) return;
     const remark = getAutomaticInspectionRemark(selectedOrder.inspectionItems);
     if (remark === "Unverified") return;
-    if (remark === "Rejected" && !selectedOrder.inspectorRemarks.trim()) {
+    if (
+      ["Rejected", "For Repair", "Returned"].includes(remark) &&
+      !selectedOrder.inspectorRemarks.trim()
+    ) {
       haptic.warning();
       notify({ kind: "refused", title: "Add remarks first", sub: "Say what needs fixing before it goes back to the mechanic." });
       return;
     }
-    void performWorkflowAction(remark === "Verified" ? "APPROVE" : remark === "Rejected" ? "REJECT" : "REPAIR");
+    void performWorkflowAction(
+      remark === "Verified"
+        ? "APPROVE"
+        : remark === "Returned"
+          ? "RETURN"
+          : remark === "Rejected"
+            ? "REJECT"
+            : "REPAIR",
+    );
   };
 
   const inspectionDecisionLabel = (remark: InspectionRemark): string => {
     if (remark === "Verified") return "Inspection approved";
-    if (remark === "Rejected" || remark === "For Repair") {
+    if (remark === "Rejected" || remark === "For Repair" || remark === "Returned") {
       return "Inspection not approved";
     }
     return "";
@@ -1323,7 +1356,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   };
 
   if (selectedOrder) {
-    const canManuallyStart = ["Pending", "Due", "Overdue", "Rejected"].includes(selectedOrder.status) &&
+    const canManuallyStart = ["Pending", "Due", "Overdue", "Rejected", "Returned", "For Repair"].includes(selectedOrder.status) &&
       !selectedOrder.mechanicSubmitted;
     const startDateReached = isWorkOrderStartDateReached(selectedOrder.startDate);
     const mechanicOrderLocked =
@@ -1332,14 +1365,20 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         (selectedOrder.mechanicSubmitted ||
           selectedOrder.approvalStatus === "Verified" ||
           selectedOrder.status !== "In Progress") &&
-        selectedOrder.approvalStatus !== "Rejected"
+        selectedOrder.approvalStatus !== "Rejected" &&
+        !(selectedOrder.approvalStatus === "For Repair" && !selectedOrder.mechanicSubmitted)
       ));
     const canRemovePhotos = isMechanicRole && selectedOrder.assignedMechanicId === user.id && !mechanicOrderLocked;
     const executionReadOnly = isChiefMechanicRole || mechanicOrderLocked;
     const canEditDetails = isMechanicRole && !selectedOrder.mechanicSubmitted && !mechanicOrderLocked;
-    const recordedParts = getChangedExecutionItems(selectedOrder.executionItems).flatMap((item) => {
+    const recordedParts = selectedOrder.executionItems.flatMap((item) => {
       const entry = selectedOrder.partDetails[item.id];
-      return (typeof entry?.partsUsed === "string" && entry.partsUsed.trim()) || entry?.attachments?.length
+      const hasPartDetails = (item.status === "changed" && (
+        (typeof entry?.partsUsed === "string" && entry.partsUsed.trim()) ||
+        Boolean(entry?.attachments?.length)
+      )) ||
+        (item.requiresPhoto && Boolean(entry?.attachments?.length));
+      return hasPartDetails
         ? [{ item, entry }]
         : [];
     });
@@ -1401,6 +1440,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         if (startsWork) startSheet.current?.open();
         else handleCompleteOrder();
       } else if (inspectionRemark === "For Repair") {
+        if (!selectedOrder.inspectorRemarks.trim()) {
+          haptic.warning();
+          notify({ kind: "refused", title: "Add remarks first", sub: "Describe the repair required before sending this work order for repair." });
+          return;
+        }
         repairSheet.current?.open();
       } else {
         handleInspectionAction();
@@ -1510,7 +1554,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                       ? " · Chief inspection failed"
                       : " · Scheduled maintenance"}
                   </Text>
-                  <Text style={[styles.label, styles.labelGap]}>Odometer at service (km) · Optional</Text>
+                  <Text style={[styles.label, styles.labelGap]}>
+                    Odometer at service (km) <Text style={styles.requiredMark}>*</Text>
+                  </Text>
                   <TextInput
                     style={[styles.input, !canEditDetails && styles.inputReadOnly]}
                     editable={canEditDetails}
@@ -1548,6 +1594,36 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                   <Card style={styles.card}>
                     <Text style={styles.label}>Mechanic’s remarks</Text>
                     <Text style={styles.rowBody}>{selectedOrder.maintenanceRemarks}</Text>
+                  </Card>
+                ) : null}
+
+                {selectedOrder.inspectionHistory.length > 0 ? (
+                  <Card style={styles.card}>
+                    <Text style={styles.label}>Inspection history</Text>
+                    {selectedOrder.inspectionHistory.map((review, index) => (
+                      <View key={`${review.reviewedAt}-${index}`} style={[styles.itemBlock, index > 0 && styles.line]}>
+                        <Text style={styles.rowTitle}>
+                          Review {index + 1} · {review.outcome === "NOT_CHECKED"
+                            ? "Not Checked"
+                            : review.outcome === "FAILED"
+                              ? "Failed"
+                              : review.outcome === "PASS"
+                                ? "Pass"
+                                : "Returned"}
+                        </Text>
+                        <Text style={styles.rowHint}>{formatManilaTimestamp(review.reviewedAt)}</Text>
+                        <Text style={styles.rowBody}>{review.remarks}</Text>
+                        {review.items.map((item) => (
+                          <Text key={item.id} style={styles.rowHint}>
+                            {item.label}: {item.status === "notChecked"
+                              ? "Not Checked"
+                              : item.status === "fail"
+                                ? "Failed"
+                                : "Pass"}{item.note ? ` · ${item.note}` : ""}
+                          </Text>
+                        ))}
+                      </View>
+                    ))}
                   </Card>
                 ) : null}
 
@@ -1726,11 +1802,15 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                     recordedParts.map(({ item, entry }, index) => (
                       <View key={item.id} style={[styles.partBlock, index > 0 && styles.line]}>
                         <Text style={styles.rowTitle}>{item.label}</Text>
-                        <Text style={styles.rowBody}>
-                          {entry.partsUsed || "No part name"} · {entry.quantity || "–"} ×{" "}
-                          {formatPeso(Number.parseFloat(entry.materialCost || "0") || 0)}
-                        </Text>
-                        <Text style={styles.money}>{formatPeso(calculatePartLineTotal(entry.quantity, entry.materialCost))}</Text>
+                        {item.status === "changed" ? (
+                          <>
+                            <Text style={styles.rowBody}>
+                              {entry.partsUsed || "No part name"} · {entry.quantity || "–"} ×{" "}
+                              {formatPeso(Number.parseFloat(entry.materialCost || "0") || 0)}
+                            </Text>
+                            <Text style={styles.money}>{formatPeso(calculatePartLineTotal(entry.quantity, entry.materialCost))}</Text>
+                          </>
+                        ) : <Text style={styles.rowHint}>Photo evidence for checked item</Text>}
                         {Array.isArray(entry.attachments) && entry.attachments.length > 0
                           ? entry.attachments.map((file) => (
                               <View key={file.id} style={styles.fileRow}>
@@ -1791,7 +1871,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                           {[
                             { key: "checked" as const, label: "Checked" },
                             { key: "changed" as const, label: "Changed" },
-                            { key: "notChecked" as const, label: "Not checked" },
                           ].map((option) => (
                             <Choice
                               key={option.key}
@@ -1805,43 +1884,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                             />
                           ))}
                         </View>
-                        {item.requiresPhoto ? (
-                          <View style={styles.requiredPhoto}>
-                            <View style={styles.cardHead}>
-                              <Text style={styles.rowHint}>
-                                Photo required - {(selectedOrder.partDetails[item.id]?.attachments ?? []).length}/5 uploaded
-                              </Text>
-                              {!executionReadOnly ? (
-                                <Pressable
-                                  onPress={() => openAttachSheet(selectedOrder.id, item.id)}
-                                  style={styles.addPhoto}
-                                  accessibilityRole="button"
-                                  accessibilityLabel={"Upload a photo for " + item.label}
-                                >
-                                  <Camera size={18} color={ui.navy} />
-                                  <Text style={styles.link}>
-                                    {(selectedOrder.partDetails[item.id]?.attachments ?? []).length > 0 ? "Add photo" : "Upload photo"}
-                                  </Text>
-                                </Pressable>
-                              ) : null}
-                            </View>
-                            {(selectedOrder.partDetails[item.id]?.attachments ?? []).map((attachment) => (
-                              <View key={attachment.id} style={styles.fileRow}>
-                                {attachment.storageName && isImageAttachment(attachment) ? (
-                                  <PhotoPreview
-                                    scheduleId={selectedOrder.id}
-                                    attachment={attachment}
-                                    onPress={() => void viewAttachment(selectedOrder.id, attachment, canRemovePhotos ? () => void removeAttachment(selectedOrder.id, item.id, attachment) : undefined)}
-                                  />
-                                ) : (
-                                  <Text style={[styles.rowHint, styles.flex]}>
-                                    {attachment.name || "Photo not available"}
-                                  </Text>
-                                )}
-                              </View>
-                            ))}
-                          </View>
-                        ) : null}
                         {executionReadOnly && item.status === "pending" ? <Text style={styles.rowHint}>Not marked yet</Text> : null}
                         {!executionReadOnly || item.note ? (
                           <TextInput
@@ -1882,7 +1924,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
 
             {activeStep === "parts" ? (
               <View style={styles.section}>
-                {selectedOrder.executionItems.filter((item) => item.status === "changed" || item.requiresPhoto).map((item) => {
+                {selectedOrder.executionItems.filter((item) =>
+                  item.status === "changed" || item.requiresPhoto,
+                ).map((item) => {
                   const partEntry = selectedOrder.partDetails[item.id] ?? createDefaultPartDetailEntry();
                   const partsQuery = partEntry.partsUsed.trim().toLowerCase();
                   const suggestions = partsQuery
@@ -1891,7 +1935,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                   return (
                     <Card key={item.id} style={styles.card}>
                       <Text style={type.h2}>{item.label}</Text>
-                      {item.requiresPhoto ? <Text style={styles.rowHint}>Needs a photo</Text> : null}
+                      {item.requiresPhoto ? (
+                        <Text style={styles.rowHint}>
+                          Photo required - {partEntry.attachments.length}/5 uploaded
+                        </Text>
+                      ) : null}
                       {item.status === "changed" ? (
                         <>
                           <Text style={[styles.label, styles.labelGap]}>Part used</Text>
@@ -1967,10 +2015,12 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                             onPress={() => openAttachSheet(selectedOrder.id, item.id)}
                             style={styles.addPhoto}
                             accessibilityRole="button"
-                            accessibilityLabel={`Add a photo for ${item.label}`}
+                            accessibilityLabel={`${partEntry.attachments.length > 0 ? "Add" : "Upload"} a photo for ${item.label}`}
                           >
                             <Camera size={18} color={ui.navy} />
-                            <Text style={styles.link}>Add</Text>
+                            <Text style={styles.link}>
+                              {partEntry.attachments.length > 0 ? "Add photo" : "Upload photo"}
+                            </Text>
                           </Pressable>
                         ) : null}
                       </View>
@@ -2001,7 +2051,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
 
                 {getChangedExecutionItems(selectedOrder.executionItems).length > 0 ? renderCosts() : null}
 
-                {selectedOrder.executionItems.every((item) => item.status !== "changed" && !item.requiresPhoto) ? (
+                {selectedOrder.executionItems.every((item) =>
+                  item.status !== "changed" && !item.requiresPhoto,
+                ) ? (
                   <Text style={[styles.muted, styles.listNote]}>No changed items and no photos needed for this work order.</Text>
                 ) : null}
               </View>
@@ -2029,17 +2081,27 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                 {canChiefReviewSelectedOrder ? (
                   <Card style={styles.card}>
                     <Text style={type.h2}>Parts and photos</Text>
-                    {getChangedExecutionItems(selectedOrder.executionItems).length === 0 ? (
+                    {selectedOrder.executionItems.every((item) =>
+                      item.status !== "changed" &&
+                        !(item.requiresPhoto && selectedOrder.partDetails[item.id]?.attachments.length),
+                    ) ? (
                       <Text style={[styles.muted, styles.topGap]}>No parts or photos were recorded.</Text>
-                    ) : getChangedExecutionItems(selectedOrder.executionItems).map((item, index) => {
+                    ) : selectedOrder.executionItems.filter((item) =>
+                      item.status === "changed" ||
+                        Boolean(item.requiresPhoto && selectedOrder.partDetails[item.id]?.attachments.length),
+                    ).map((item, index) => {
                       const entry = selectedOrder.partDetails[item.id] ?? createDefaultPartDetailEntry();
                       return (
                         <View key={item.id} style={[styles.partBlock, index > 0 && styles.line]}>
                           <Text style={styles.rowTitle}>{item.label}</Text>
-                          <Text style={styles.rowBody}>
-                            {entry.partsUsed || "Part name missing"} · {entry.quantity || "–"} × {formatPeso(Number.parseFloat(entry.materialCost || "0") || 0)}
-                          </Text>
-                          <Text style={styles.money}>{formatPeso(calculatePartLineTotal(entry.quantity, entry.materialCost))}</Text>
+                          {item.status === "changed" ? (
+                            <>
+                              <Text style={styles.rowBody}>
+                                {entry.partsUsed || "Part name missing"} · {entry.quantity || "–"} × {formatPeso(Number.parseFloat(entry.materialCost || "0") || 0)}
+                              </Text>
+                              <Text style={styles.money}>{formatPeso(calculatePartLineTotal(entry.quantity, entry.materialCost))}</Text>
+                            </>
+                          ) : <Text style={styles.rowHint}>Photo evidence for checked item</Text>}
                           {entry.attachments.map((attachment) => isImageAttachment(attachment) ? (
                             <PhotoPreview
                               key={attachment.id}
@@ -2070,7 +2132,8 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                       <View style={styles.choices}>
                         {[
                           { key: "pass" as const, label: "Pass" },
-                          { key: "fail" as const, label: "Fail" },
+                          { key: "fail" as const, label: "Failed" },
+                          { key: "notChecked" as const, label: "Not Checked" },
                         ].map((option) => (
                           <Choice
                             key={option.key}
@@ -2304,6 +2367,7 @@ const styles = StyleSheet.create({
   topGap: { marginTop: 8 },
   muted: { fontSize: 14, color: ui.muted, marginTop: 4 },
   label: { fontSize: 13, fontWeight: "600", color: ui.mutedStrong, marginBottom: 6 },
+  requiredMark: { color: "#dc2626" },
   labelGap: { marginTop: 14 },
   rowTitle: { fontSize: 15, fontWeight: "600", color: ui.ink },
   rowBody: { fontSize: 14, color: ui.body, marginTop: 2, lineHeight: 20 },
@@ -2327,7 +2391,6 @@ const styles = StyleSheet.create({
   suggestion: { minHeight: TOUCH, justifyContent: "center", paddingHorizontal: 14, borderTopWidth: 1, borderTopColor: ui.hairline },
   suggestionEmpty: { padding: 12, marginTop: 0 },
   addPhoto: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: TOUCH, paddingHorizontal: 8 },
-  requiredPhoto: { marginTop: 8, gap: 6 },
   fileRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: TOUCH },
   photoPreview: { width: 128, height: 88, borderRadius: radius.field, overflow: "hidden", backgroundColor: ui.soft, marginVertical: 4 },
   photoPreviewImage: { width: "100%", height: "100%" },

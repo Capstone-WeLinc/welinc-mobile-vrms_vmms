@@ -1,6 +1,11 @@
-export type InspectionRemark = "Verified" | "Rejected" | "For Repair" | "Unverified";
+export type InspectionRemark =
+  | "Verified"
+  | "Rejected"
+  | "For Repair"
+  | "Returned"
+  | "Unverified";
 
-type InspectionStatus = "pass" | "fail" | "pending";
+type InspectionStatus = "pass" | "fail" | "notChecked" | "pending";
 
 export const getAutomaticInspectionRemark = (
   inspectionItems: readonly { status: InspectionStatus }[],
@@ -10,6 +15,10 @@ export const getAutomaticInspectionRemark = (
     inspectionItems.some((item) => item.status === "pending")
   ) {
     return "Unverified";
+  }
+
+  if (inspectionItems.some((item) => item.status === "notChecked")) {
+    return "Returned";
   }
 
   if (inspectionItems.some((item) => item.status === "fail")) {

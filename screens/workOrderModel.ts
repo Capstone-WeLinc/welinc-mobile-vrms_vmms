@@ -28,7 +28,8 @@ export type WorkOrderStatus =
   | "Cancelled"
   | "Done"
   | "Rejected"
-  | "For Repair";
+  | "For Repair"
+  | "Returned";
 export type StepKey = "details" | "execution" | "parts" | "inspection";
 export type PdfExportModalState =
   | { status: "preparing" | "saving" | "cancelled" | "print" }
@@ -50,8 +51,21 @@ export type ExecutionItem = {
 export type InspectionItem = {
   id: string;
   label: string;
-  status: "pass" | "fail" | "pending";
+  status: "pass" | "fail" | "notChecked" | "pending";
   note: string;
+};
+
+export type InspectionReview = {
+  outcome: "PASS" | "FAILED" | "NOT_CHECKED" | "REJECTED";
+  items: Array<{
+    id: string;
+    label: string;
+    status: Exclude<InspectionItem["status"], "pending">;
+    note: string;
+  }>;
+  remarks: string;
+  actorId: string;
+  reviewedAt: string;
 };
 
 export type ScheduleDetail = {
@@ -88,6 +102,7 @@ export type WorkOrder = {
   executionItems: ExecutionItem[];
   partDetails: Record<string, PartDetailEntry>;
   inspectionItems: InspectionItem[];
+  inspectionHistory: InspectionReview[];
   maintenanceRemarks: string;
   chiefMechanic: string;
   inspectorRemarks: string;
@@ -286,6 +301,7 @@ export type PersistedWorkOrderProgress = Omit<
   >,
   "approvalStatus"
 > & {
+  inspectionHistory?: InspectionReview[];
   maintenanceClass?: "REPAIR" | "PREVENTIVE" | "";
   laborCost?: number | null;
   serviceOdometerReading?: number | null;
@@ -293,6 +309,50 @@ export type PersistedWorkOrderProgress = Omit<
   workflowStatus?: WorkOrderStatus;
   approvalStatus?: InspectionRemark | "Incomplete" | "Unverified Remarks";
 };
+
+function parseInspectionHistory(value: unknown): InspectionReview[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): InspectionReview[] => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+    const review = entry as Record<string, unknown>;
+    if (
+      review.outcome !== "PASS" &&
+      review.outcome !== "FAILED" &&
+      review.outcome !== "NOT_CHECKED" &&
+      review.outcome !== "REJECTED"
+    ) return [];
+    const items = Array.isArray(review.items)
+      ? review.items.flatMap((rawItem) => {
+          if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem)) return [];
+          const item = rawItem as Record<string, unknown>;
+          if (
+            typeof item.id !== "string" ||
+            typeof item.label !== "string" ||
+            (item.status !== "pass" && item.status !== "fail" && item.status !== "notChecked")
+          ) return [];
+          const status: InspectionReview["items"][number]["status"] = item.status;
+          return [{
+            id: item.id,
+            label: item.label,
+            status,
+            note: typeof item.note === "string" ? item.note : "",
+          }];
+        })
+      : [];
+    if (
+      typeof review.remarks !== "string" ||
+      typeof review.actorId !== "string" ||
+      typeof review.reviewedAt !== "string"
+    ) return [];
+    return [{
+      outcome: review.outcome,
+      items,
+      remarks: review.remarks,
+      actorId: review.actorId,
+      reviewedAt: review.reviewedAt,
+    }];
+  });
+}
 
 export const parseWorkOrderProgress = (
   value: string | null,
@@ -310,6 +370,7 @@ export const parseWorkOrderProgress = (
       inspectionItems: Array.isArray(parsed.inspectionItems)
         ? parsed.inspectionItems
         : [],
+      inspectionHistory: parseInspectionHistory(parsed.inspectionHistory),
       maintenanceRemarks:
         typeof parsed.maintenanceRemarks === "string"
           ? parsed.maintenanceRemarks
@@ -508,7 +569,9 @@ export const reconcileInspectionItems = (
       id: item.id,
       label: item.label,
       status:
-        saved?.status === "pass" || saved?.status === "fail"
+        saved?.status === "pass" ||
+        saved?.status === "fail" ||
+        saved?.status === "notChecked"
           ? saved.status
           : "pending",
       note: typeof saved?.note === "string" ? saved.note : "",
@@ -729,6 +792,7 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
                 ...normalizePartDetailEntries(savedProgress.partDetails),
               },
               inspectionItems: savedInspectionItems,
+              inspectionHistory: savedProgress.inspectionHistory ?? [],
               maintenanceRemarks: savedProgress.maintenanceRemarks ?? "",
               chiefMechanic: savedProgress.chiefMechanic ?? "",
               inspectorRemarks: savedProgress.inspectorRemarks ?? "",

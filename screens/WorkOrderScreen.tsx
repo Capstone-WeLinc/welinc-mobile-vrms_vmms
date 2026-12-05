@@ -366,6 +366,7 @@ function workOrderStatusColors(status: WorkOrder["status"]): { backgroundColor: 
     case "Completed":
       return { backgroundColor: "#dcfce7", color: "#166534" };
     case "Rejected":
+    case "Returned":
     case "For Repair":
       return { backgroundColor: ui.soonBg, color: ui.soonFg };
     case "Pending":

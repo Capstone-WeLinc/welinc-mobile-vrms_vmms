@@ -66,10 +66,12 @@ export function sortWorkOrdersForQueue<T extends PrioritizedWorkOrder>(
       const byDue = positions
         .map((index) => sorted[index]!)
         .sort((left, right) => {
+          const priorityOrder =
+            priorityRank[left.priority] - priorityRank[right.priority];
           const dueOrder = triggerType === "TIME"
             ? compareNewestDate(left.scheduleDueAt, right.scheduleDueAt)
             : compareNewestNumber(left.scheduleDueOdometer, right.scheduleDueOdometer);
-          return dueOrder ||
+          return priorityOrder || dueOrder ||
             timestampRank(left.createdAtTimestamp) - timestampRank(right.createdAtTimestamp) ||
             left.number.localeCompare(right.number, undefined, { numeric: true }) ||
             left.id.localeCompare(right.id);

@@ -55,6 +55,7 @@ export function matchesWorkOrderDashboardFilter(
         ![
           "Completed",
           "Rejected",
+          "Returned",
           "For Repair",
           "Done",
           "For Verification",
@@ -80,13 +81,17 @@ export function matchesWorkOrderDashboardFilter(
     case "Done":
     case "Awaiting Review":
       return (
-        !["Completed", "Rejected", "For Repair"].includes(order.status) &&
+        !["Completed", "Rejected", "Returned", "For Repair"].includes(order.status) &&
         (order.status === "Done" ||
           order.status === "For Verification" ||
           order.mechanicSubmitted)
       );
     case "Returned":
-      return order.status === "Rejected" || order.status === "For Repair";
+      return (
+        order.status === "Rejected" ||
+        order.status === "Returned" ||
+        order.status === "For Repair"
+      );
     default:
       return order.status === statusFilter;
   }
