@@ -4,7 +4,7 @@ import type { RepairsStackParamList } from '../navigation';
 import { ChiefReviewRoute } from './ChiefReviewRoute';
 import { DueDateFormScreen, RejectTransferFormScreen, ReturnFormScreen, VerifyCloseFormScreen } from './ChiefForms';
 import { EditStepsScreen } from './EditStepsScreen';
-import { AiRatingFormScreen, SuggestFixFormScreen, TransferFormScreen } from './MechanicForms';
+import { SuggestFixFormScreen, TransferFormScreen } from './MechanicForms';
 import { MechanicTicketRoute } from './MechanicTicketRoute';
 import { MyTicketsScreen } from './MyTicketsScreen';
 import { SearchScreen } from './SearchScreen';
@@ -29,7 +29,6 @@ export const repairsScreens: Partial<Record<keyof RepairsStackParamList, AnyScre
   TransferForm: TransferFormScreen,
   DueDateForm: DueDateFormScreen,
   SuggestFixForm: SuggestFixFormScreen,
-  AiRatingForm: AiRatingFormScreen,
 };
 
 export { WorkingOnBar } from '../components/WorkingOnBar';

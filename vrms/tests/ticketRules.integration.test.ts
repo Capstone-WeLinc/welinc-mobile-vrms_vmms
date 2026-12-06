@@ -37,7 +37,6 @@ import {
   changedStepsLine,
   headerLine,
   menuItems,
-  showsAi,
   showsTruckHistory,
   stepsMode,
   suggestReason,
@@ -90,12 +89,6 @@ describe("the … menu (AC-13)", () => {
     expect(menuItems(ticket(), 1, perms(["knowledge.suggest"]))).toEqual(["transfer", "editSteps", "suggest"]);
     expect(menuItems(ticket({ canRequestTransfer: false, status: "FOR_VERIFICATION" }), 1, perms([]))).toEqual([]);
     expect(menuItems(ticket(), 0, perms(["knowledge.suggest"]))).toEqual(["transfer", "editSteps"]);
-  });
-
-  it("shows the AI only with ai.use and never on the review (AC-17)", () => {
-    expect(showsAi(perms(["ai.use"]), false)).toBe(true);
-    expect(showsAi(perms(["ai.use"]), true)).toBe(false);
-    expect(showsAi(perms([]), false)).toBe(false);
   });
 
   it("shows This truck only on an open ticket you're on (AC-16)", () => {
