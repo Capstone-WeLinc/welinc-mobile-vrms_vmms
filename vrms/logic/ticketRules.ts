@@ -174,11 +174,6 @@ export function menuItems(
   return items;
 }
 
-/** AC-17: the AI row needs `ai.use` and never shows on the chief's review. */
-export function showsAi(permissions: VrmsPermissions | null, review: boolean): boolean {
-  return !review && hasKey(permissions, 'ai.use');
-}
-
 /** AC-16: This truck shows on an open ticket assigned to you (spec 0036's gate); closed shows This repair only. */
 export function showsTruckHistory(ticket: Pick<TicketView, 'status' | 'mechanics'>, userId: string): boolean {
   if (ticket.status === 'CLOSED' || ticket.status === 'CANCELLED') return false;

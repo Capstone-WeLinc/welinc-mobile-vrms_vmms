@@ -1,16 +1,13 @@
-import { ThumbsDown, ThumbsUp, X } from 'lucide-react-native';
+import { X } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { issueText } from '../logic/issueText';
 import { queueSuggestion, queueTransferRequest } from '../actions';
-import { isOfflineError, vrmsErrorMessage } from '../api/client';
 import { fetchTransferOptions, readTransferOptions, type TransferOptions } from '../api/endpoints';
-import { rateDiagnosis } from '../api/ticketReads';
 import { MechanicSearch } from '../components/MechanicSearch';
 import { useTicket } from '../hooks/useTicket';
 import { NOTE_MAX, isOtherReason, personLoad, rankPeople, rememberPerson, transferBody, transferNoteError, type PickPerson } from '../logic/forms';
-import type { LocalRatings } from '../logic/aiRating';
 import { initials } from '../logic/format';
 import { composerReason, suggestionDraft, SUGGESTION_MAX, SUGGESTION_MIN, type LocalSuggestions } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
@@ -19,12 +16,12 @@ import { useVrmsSession } from '../session';
 import type { TicketDetail } from '../types';
 import { haptic, showQueued, showToast } from '../ui/feedback';
 import { FormChips, FormError, FormLabel, FormScreen, FormText, useFormExit } from '../ui/FormScreen';
-import { Button, ErrorLine, SkeletonRows } from '../ui/primitives';
+import { ErrorLine, SkeletonRows } from '../ui/primitives';
 import { TOUCH, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, the mechanic's typed actions as full screen forms (AC-5, AC-21, AC-23):
-// Ask for a transfer (the server's reasons as chips; text only for Other), Suggest a known fix,
-// and the AI rating comment. Transfer and suggestion go through the outbox like before.
+// Ask for a transfer (the server's reasons as chips; text only for Other), Suggest a known fix.
+// Transfer and suggestion go through the outbox like before.
 
 type Mechanic = PickPerson;
 
@@ -266,59 +263,7 @@ function SuggestFixForm({ navigation, offline, userId, ticket, issueId, permissi
   );
 }
 
-export function AiRatingFormScreen({ navigation, route }: RepairsScreenProps<'AiRatingForm'>) {
-  const { diagnosisId } = route.params;
-  const [helpful, setHelpful] = useState<boolean | null>(route.params.helpful ?? null);
-  const [rating, setRating] = useState(route.params.rating ?? 0);
-  const [comment, setComment] = useState(route.params.comment ?? '');
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  const { cancel, done, guard } = useFormExit(comment.trim() !== (route.params.comment ?? '').trim());
-
-  const send = async () => {
-    if (helpful === null) return haptic.warning();
-    setBusy(true);
-    setFailure(null);
-    try {
-      await rateDiagnosis(diagnosisId, { helpful, ...(rating ? { rating } : {}), ...(comment.trim() ? { comment: comment.trim() } : {}) });
-      const local = (await readMeta<LocalRatings>('vrms_ai_ratings').catch(() => null)) ?? {};
-      const mine = { helpful, rating: rating || null, comment: comment.trim() || null, updatedAt: new Date().toISOString() };
-      await writeMeta('vrms_ai_ratings', { ...local, [diagnosisId]: mine }).catch(() => undefined);
-      haptic.success();
-      showToast('Thanks, that helps the next answer');
-      done(() => navigation.goBack());
-    } catch (caught) {
-      haptic.warning();
-      setFailure(isOfflineError(caught) ? 'Rating needs a connection' : vrmsErrorMessage(caught, "The rating wasn't saved"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <FormScreen title="Your rating" hint="Your rating and comment help the next answer." action={{ label: 'Send', onPress: () => void send(), disabled: busy || helpful === null }} onCancel={cancel} guard={guard}>
-      <FormLabel text="Was it right?" />
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Button label="Yes" icon={ThumbsUp} tone={helpful === true ? 'navy' : 'soft'} style={{ flex: 1 }} onPress={() => setHelpful(true)} />
-        <Button label="No" icon={ThumbsDown} tone={helpful === false ? 'navy' : 'soft'} style={{ flex: 1 }} onPress={() => setHelpful(false)} />
-      </View>
-      <FormLabel text="How useful was it? (optional)" />
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }} accessibilityLabel="Rating out of 5">
-        {[1, 2, 3, 4, 5].map((value) => (
-          <Pressable key={value} onPress={() => setRating(value)} style={styles.star} accessibilityRole="button" accessibilityLabel={`${value} of 5`}>
-            <Text style={{ fontSize: 26, color: value <= rating ? ui.gold : ui.trackerIdle }}>★</Text>
-          </Pressable>
-        ))}
-      </View>
-      <FormLabel text="Comment (optional)" />
-      <FormText value={comment} onChange={setComment} max={500} placeholder="What was right or missing?" accessibilityLabel="Comment" />
-      <FormError text={failure} />
-    </FormScreen>
-  );
-}
-
 const styles = StyleSheet.create({
-  star: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
   pickerHead: { fontSize: 13, fontWeight: '600', color: ui.muted, marginTop: 4 },
   personList: { borderRadius: 16, backgroundColor: ui.card, overflow: 'hidden' },
   personRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingHorizontal: 14, paddingVertical: 8 },

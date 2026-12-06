@@ -18,7 +18,7 @@ import { lateBarActions } from '../logic/chiefActions';
 import { moveDoneText, phoneMoves } from '../logic/moves';
 import { dueChip, priorityTag, stepProgress } from '../logic/myTickets';
 import { photoGroupFor } from '../logic/photos';
-import { blockedText, canEditSteps, menuItems, showsAi, stepsMode, trackerFor, TRACKER_STEPS, type MenuItem, type SuggestionMark } from '../logic/ticketRules';
+import { blockedText, canEditSteps, menuItems, stepsMode, trackerFor, TRACKER_STEPS, type MenuItem, type SuggestionMark } from '../logic/ticketRules';
 import { staleStepEdits } from '../logic/refused';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
@@ -215,7 +215,6 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             userId={userId}
             ticket={ticket}
             mode={mode}
-            showAi={showsAi(permissions, false)}
             offline={offline}
             canEdit={canEditSteps(ticket)}
             onTick={(issueId, stepId, checked) => {
@@ -236,15 +235,6 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             )}
             suggestionOf={(issueId) => extras.suggestionOf?.(issueId, state) ?? null}
             renderIssueFooter={extras.renderIssueFooter ? (issue) => extras.renderIssueFooter!(issue, ticket) : undefined}
-            onOpenTicket={(id) => navigation.push('Ticket', { ticketId: id, from: 'Repairs' })}
-            onRate={(diagnosisId, rating) =>
-              navigation.navigate('AiRatingForm', {
-                diagnosisId,
-                ...(rating?.helpful === undefined ? {} : { helpful: rating.helpful }),
-                ...(rating?.rating ? { rating: rating.rating } : {}),
-                ...(rating?.comment ? { comment: rating.comment } : {}),
-              })
-            }
           />
         ) : null}
         {tab === 'photos' ? <PhotosTab userId={userId} ticket={ticket} photos={photos} queueRows={queuedPhotoRows} offline={offline} addSheet={addSheet} /> : null}
