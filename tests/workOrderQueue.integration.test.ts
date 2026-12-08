@@ -1,8 +1,10 @@
 import {
   findActiveWorkOrderBlockers,
   formatQueueBlockerSummary,
+  isStartBlockedByVehicleRepair,
   isStartBlockedByWorkOrderQueue,
 } from '../screens/workOrderQueue';
+import { VehicleStatus } from '../database/tables';
 import type { WorkOrder } from '../screens/workOrderModel';
 
 const order = (overrides: Partial<WorkOrder> = {}): WorkOrder => ({
@@ -102,6 +104,24 @@ describe('VMMS mobile same-truck work-order queue', () => {
       isMechanic: true,
       canStart: false,
       blockers,
+    })).toBe(false);
+  });
+
+  it('blocks a mechanic start while the cached vehicle is Under Repair', () => {
+    expect(isStartBlockedByVehicleRepair({
+      isMechanic: true,
+      canStart: true,
+      vehicleStatus: VehicleStatus.UNDER_REPAIR,
+    })).toBe(true);
+    expect(isStartBlockedByVehicleRepair({
+      isMechanic: true,
+      canStart: true,
+      vehicleStatus: VehicleStatus.AVAILABLE,
+    })).toBe(false);
+    expect(isStartBlockedByVehicleRepair({
+      isMechanic: false,
+      canStart: true,
+      vehicleStatus: VehicleStatus.UNDER_REPAIR,
     })).toBe(false);
   });
 });

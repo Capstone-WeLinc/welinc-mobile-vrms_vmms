@@ -1,9 +1,11 @@
 import type { WorkOrder } from './workOrderModel';
+import { VehicleStatus } from '../database/tables';
 import { wasInProgressBeforeOverdue } from './workOrderDashboardFilter';
 
 type QueueWorkOrder = Pick<
   WorkOrder,
   'id' | 'number' | 'plate' | 'status' | 'workOrderProgress'
+  | 'vehicleStatus'
 >;
 
 const isActiveWorkOrder = (order: QueueWorkOrder) =>
@@ -34,6 +36,18 @@ export function isStartBlockedByWorkOrderQueue(args: {
   blockers: QueueWorkOrder[];
 }): boolean {
   return args.isMechanic && args.canStart && args.blockers.length > 0;
+}
+
+export function isStartBlockedByVehicleRepair(args: {
+  isMechanic: boolean;
+  canStart: boolean;
+  vehicleStatus: VehicleStatus | null | undefined;
+}): boolean {
+  return (
+    args.isMechanic &&
+    args.canStart &&
+    args.vehicleStatus === VehicleStatus.UNDER_REPAIR
+  );
 }
 
 export function formatQueueBlockerSummary(

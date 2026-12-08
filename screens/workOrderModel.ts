@@ -16,7 +16,7 @@ import { getDatabase } from "../database/database";
 import { ChecklistRepository } from "../repositories/ChecklistRepository";
 import { MaintenanceRepository } from "../repositories/MaintenanceRepository";
 import { VehicleRepository } from "../repositories/VehicleRepository";
-import type { ChecklistItem, MaintenanceSchedule } from "../database/tables";
+import { VehicleStatus, type ChecklistItem, type MaintenanceSchedule } from "../database/tables";
 
 export type WorkOrderStatus =
   | "Pending"
@@ -77,6 +77,7 @@ export type WorkOrder = {
   id: string;
   number: string;
   plate: string;
+  vehicleStatus?: VehicleStatus | null;
   maintenanceType: string;
   maintenanceClass: "REPAIR" | "PREVENTIVE" | "";
   serviceOdometerReading: number | null;
@@ -660,6 +661,9 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
         const schedules = await maintenanceRepo.getMaintenanceSchedules();
         const vehicles = await vehicleRepo.getVehicles();
         const vehiclesById = new Map(vehicles.map((vehicle) => [vehicle.id, vehicle]));
+        const vehiclesByPlate = new Map(
+          vehicles.map((vehicle) => [vehicle.plateNumber.trim().toUpperCase(), vehicle]),
+        );
 
         return Promise.all(
           schedules.map(async (schedule) => {
@@ -668,7 +672,9 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
               schedule.checklistTemplateId,
               schedule.checklistTemplateId ? schedule.title : null,
             );
-            const vehicle = vehiclesById.get(schedule.vehicleId);
+            const vehicle =
+              vehiclesById.get(schedule.vehicleId) ??
+              vehiclesByPlate.get(schedule.vehicleId.trim().toUpperCase());
 
             const assignedExecutionItems: ExecutionItem[] = buildExecutionItems(
               resolvedTemplate.templateItems,
@@ -711,6 +717,7 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
               id: schedule.id,
               number: getPersistedWorkOrderNumber(schedule.workOrderNumber),
               plate: vehicle?.plateNumber ?? schedule.vehicleId,
+              vehicleStatus: vehicle?.status ?? null,
               maintenanceType: schedule.title,
               // Only a failed chief inspection classifies this as a repair.
               maintenanceClass:
