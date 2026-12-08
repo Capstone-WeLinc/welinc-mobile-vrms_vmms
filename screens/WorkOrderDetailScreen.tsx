@@ -18,6 +18,7 @@ import {
 import {
   findActiveWorkOrderBlockers,
   formatQueueBlockerSummary,
+  isStartBlockedByVehicleRepair,
   isStartBlockedByWorkOrderQueue,
 } from "./workOrderQueue";
 import { formatWorkOrderDate as formatReadableDate } from "../services/workOrderDates";
@@ -655,8 +656,16 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     } catch (error) {
       const response = (error as { response?: { data?: { message?: string | string[] } } }).response;
       const message = response?.data?.message;
+      const detail = Array.isArray(message)
+        ? message.join("\n")
+        : message || "Check your connection, refresh the work order and try again.";
+      const vehicleRepairConflict = action === "START" && /VRMS repair|marked Under Repair/i.test(detail);
       haptic.warning();
-      notify({ kind: "refused", title: "Status not updated", sub: Array.isArray(message) ? message.join("\n") : message || "Check your connection, refresh the work order and try again." });
+      notify({
+        kind: "refused",
+        title: vehicleRepairConflict ? "Vehicle under repair" : "Status not updated",
+        sub: detail,
+      });
     } finally {
       actionInFlight.current = false;
       setSavingAction(false);
@@ -1386,6 +1395,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       canStart: canManuallyStart,
       blockers: activeBlockers,
     });
+    const repairBlocked = isStartBlockedByVehicleRepair({
+      isMechanic: isMechanicRole,
+      canStart: canManuallyStart,
+      vehicleStatus: selectedOrder.vehicleStatus,
+    });
     const blockerSummary = formatQueueBlockerSummary(activeBlockers);
     const remainingBlockers = activeBlockers.length - Math.min(activeBlockers.length, 2);
     const startDateReached = isWorkOrderStartDateReached(selectedOrder.startDate);
@@ -1449,7 +1463,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     const showAction = !isChiefMechanicRole || (canChiefReviewSelectedOrder && activeStep === "inspection");
     const actionDisabled = savingAction || selectedOrder.status === "Completed" || selectedOrder.status === "Cancelled" ||
       (isChiefMechanicRole && (!selectedOrder.mechanicSubmitted || inspectionRemark === "Unverified")) ||
-      (isMechanicRole && selectedOrder.mechanicSubmitted) || queueBlocked ||
+      (isMechanicRole && selectedOrder.mechanicSubmitted) || queueBlocked || repairBlocked ||
       (isMechanicRole && canManuallyStart && !startDateReached);
     const actionLabel = savingAction
       ? "Saving…"
@@ -1557,7 +1571,14 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                 ) : (
                   <Text style={styles.offPath}>{track.label}</Text>
                 )}
-                {queueBlocked ? (
+                {repairBlocked ? (
+                  <View style={styles.queueNotice}>
+                    <Text style={styles.queueTitle}>Waiting for repair to close</Text>
+                    <Text style={styles.queueBody}>
+                      This truck is Under Repair. This work order stays {statusText(selectedOrder.status)} until the repair is closed. Pull down to refresh after the repair closes; it will not start automatically.
+                    </Text>
+                  </View>
+                ) : queueBlocked ? (
                   <View style={styles.queueNotice}>
                     <Text style={styles.queueTitle}>Waiting for active work to close</Text>
                     <Text style={styles.queueBody}>
