@@ -64,12 +64,15 @@ export function fixedFromSteps(steps: Pick<TicketStep, 'text' | 'checkedAt' | 'p
   return text;
 }
 
-/** What an issue's page opens with: what was sent last time, else the ticked steps. */
-export function startSendForm(issue: Pick<TicketIssue, 'steps' | 'resolutionNote' | 'hoursSpent' | 'followedKnownFix'>): SendIssueForm {
+/** What an issue's page opens with: what was sent last time, else the ticked steps (and logged hours). */
+export function startSendForm(
+  issue: Pick<TicketIssue, 'steps' | 'resolutionNote' | 'hoursSpent' | 'followedKnownFix'>,
+  suggestedHours: number | null = null,
+): SendIssueForm {
   return {
     followedKnownFix: Boolean(issue.followedKnownFix),
     whatFixedIt: issue.resolutionNote?.trim() || fixedFromSteps(issue.steps),
-    hours: issue.hoursSpent ?? null,
+    hours: issue.hoursSpent ?? suggestedHours ?? null,
   };
 }
 

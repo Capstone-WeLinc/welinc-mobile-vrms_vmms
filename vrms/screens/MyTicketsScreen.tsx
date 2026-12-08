@@ -22,8 +22,10 @@ import {
   type WaitingCard,
 } from '../logic/myTickets';
 import { firstTab, type TabKey } from '../logic/permissions';
+import { todayDurationLabel } from '../logic/timeLog';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
+import { refreshClockFromServer, useClock } from '../sync/clockStore';
 import type { TicketDetail, TicketView } from '../types';
 import { haptic, showQueued, showToast } from '../ui/feedback';
 import {
@@ -64,6 +66,8 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
   const { userId, refreshSignal, offline } = useVrmsSession();
   const home = useRepairsHome(userId, refreshSignal);
   const counts = useQueueCounts(userId);
+  const clock = useClock(userId);
+  const todayLabel = todayDurationLabel(clock.todaySeconds);
   const insets = useSafeAreaInsets();
   const [toCheckCount, setToCheckCount] = useState(0);
   const [picked, setPicked] = useState<TabKey | null>(null);
@@ -117,6 +121,7 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
     if (chief) setPulled((n) => n + 1);
     if (tab === 'team') void team.refresh();
     void home.refreshAll();
+    void refreshClockFromServer(userId);
   };
 
   const tabs = home.tabs.map((key) => ({
@@ -139,9 +144,12 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
     <View style={[styles.page, { paddingTop: insets.top }]}>
       <View style={styles.titleRow}>
         {all ? <IconButton icon={ChevronLeft} label="Back" tone="plain" onPress={() => showAll(null)} /> : null}
-        <Text style={[all ? styles.allTitle : type.big, styles.title]} accessibilityRole="header">
-          {all === 'checked' ? 'Checked by you' : all === 'finished' ? 'Finished' : 'Repairs'}
-        </Text>
+        <View style={styles.titleBlock}>
+          <Text style={[all ? styles.allTitle : type.big, styles.titleText]} accessibilityRole="header">
+            {all === 'checked' ? 'Checked by you' : all === 'finished' ? 'Finished' : 'Repairs'}
+          </Text>
+          {!all && todayLabel ? <Text style={styles.todayTime}>{todayLabel}</Text> : null}
+        </View>
         {showOffline ? <OfflinePill label={counts.waiting > 0 ? `${counts.waiting} to send` : 'Offline'} /> : null}
         <IconButton icon={Search} label="Search your repairs" onPress={() => navigation.navigate('Search')} />
       </View>
@@ -492,7 +500,9 @@ function DoneRow({ ticket, onPress, weekday = false }: { ticket: TicketView; onP
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: ui.page },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 8 },
-  title: { flex: 1, color: ui.ink },
+  titleBlock: { flex: 1, minWidth: 0 },
+  titleText: { color: ui.ink },
+  todayTime: { fontSize: 14, fontWeight: '600', color: ui.navy, marginTop: 2 },
   allTitle: { fontSize: 22, fontWeight: '700' },
   content: { paddingBottom: 120 },
   inset: { marginHorizontal: 16 },

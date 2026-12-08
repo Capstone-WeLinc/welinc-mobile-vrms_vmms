@@ -1,6 +1,6 @@
 import { useFocusEffect } from '@react-navigation/native';
 import { AlertCircle, BookOpen, Camera, ChevronLeft, Minus, Plus } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,6 +16,8 @@ import { fixedFromSteps, hoursQuick, parseHours, sendBody, sendIssueError, sameS
 import { phoneMoves } from '../logic/moves';
 import { hoursText, stepProgress } from '../logic/myTickets';
 import { photoGroupFor } from '../logic/photos';
+import { suggestedHours } from '../logic/splitHours';
+import { effectiveTicketEntries } from '../logic/timeLog';
 import { blockedText } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
@@ -46,6 +48,18 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
   const addSheet = useRef<SheetHandle>(null);
   const sent = useRef(false);
   const typed = useRef(false);
+
+  // Spec 0039, AC-21: the hours from the log. Saved hours win in startSendForm, and a form the
+  // person touched is a draft, so later reads (the waiting rows, a refresh) only move untouched forms
+  const logged = useMemo(() => {
+    if (!ticket?.timeLog) return new Map<string, number>();
+    const now = new Date();
+    const issues = ticket.issues.map((one) => ({
+      id: one.id,
+      steps: one.steps.map((s) => ({ checkedAt: s.checkedAt ? new Date(s.checkedAt) : null })),
+    }));
+    return new Map(suggestedHours(effectiveTicketEntries(ticket, state.waiting, now), issues, now).map((s) => [s.issueId, s.hours]));
+  }, [state.waiting, ticket]);
 
   const back = useCallback(() => {
     if (editing) {
@@ -85,7 +99,12 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
     );
   }
 
-  const forms = Object.fromEntries(ticket.issues.map((issue) => [issue.id, draft.forms[issue.id] ?? startSendForm(issue)]));
+  const baseForms = Object.fromEntries(
+    ticket.issues.map((one) => [one.id, startSendForm(one, logged.get(one.id) ?? null)]),
+  );
+  const forms = Object.fromEntries(
+    ticket.issues.map((one) => [one.id, draft.forms[one.id] ?? baseForms[one.id]!]),
+  );
   const errorOf = (issue: TicketIssue) => sendIssueError(issue, forms[issue.id]!);
   const last = ticket.issues.length;
   const issue = ticket.issues[page];
@@ -144,7 +163,7 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
           error={tried[issue.id] ? errorOf(issue) : null}
           onChange={(form) => {
             // A form back at its start values is no draft (R15): it is dropped, not saved
-            typed.current = draft.setForm(issue.id, form, sameSendForm(form, startSendForm(issue)));
+            typed.current = draft.setForm(issue.id, form, sameSendForm(form, baseForms[issue.id]!));
           }}
         />
       ) : (

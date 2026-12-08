@@ -14,7 +14,10 @@ export type OutboxKind =
   | 'photo.remove'
   | 'transfer.request'
   | 'transfer.withdraw'
-  | 'knowledge.suggestion';
+  | 'knowledge.suggestion'
+  // Spec 0039, AC-10
+  | 'time.start'
+  | 'time.pause';
 export type OutboxState = 'waiting' | 'sending' | 'not_applied';
 
 export type OutboxRow = {
@@ -35,9 +38,26 @@ export type OutboxRow = {
   updated_at: string;
 };
 
-export type MovePayload = { status: string } & Record<string, unknown>;
-export type StepPayload = { issueId: string; stepId: string; checked: boolean };
+export type MovePayload = {
+  status: string;
+  clockEntryId?: string;
+  clockAt?: string;
+  clockSource?: 'PHONE';
+} & Record<string, unknown>;
+export type StepPayload = { issueId: string; stepId: string; checked: boolean; at?: string };
 export type PhotoPayload = { group: 'BEFORE' | 'AFTER'; takenAt: string };
+export type TimeStartPayload = {
+  entryId: string;
+  at: string;
+  source: 'PHONE';
+  backdated?: boolean;
+  tappedAt?: string;
+};
+export type TimePausePayload = {
+  entryId: string;
+  at: string;
+  source: 'PHONE';
+};
 
 // Child 0002, AC-38: the six new kinds. `target_id` is always the ticket, so one ticket's
 // changes go in the order they were made (a checklist save after the ticks queued before it).
@@ -155,6 +175,15 @@ export function notAppliedStatus(current: string): string {
 
 export const NO_LONGER_ON_TICKET = "You're no longer on this ticket";
 export const LATER_MOVE_REASON = 'Not applied: an earlier change to this ticket was not applied';
+export const LATER_TIME_REASON = 'Not applied: the clock start was not applied';
+
+const TIME_CODE_FALLBACKS: Record<string, string> = {
+  TICKET_NOT_IN_PROGRESS: 'This ticket is no longer In progress',
+  NOTHING_LEFT: 'You already had time logged then',
+  ENTRY_ID_TAKEN: 'This time entry was already used',
+  BACKDATE_TOO_FAR: 'That start time is too far back',
+  ENTRY_NOT_FOUND: 'That clock entry was not found',
+};
 
 /** How a failed send ends (AC-6 to AC-9). */
 export type FailureOutcome =
@@ -174,6 +203,7 @@ export function failureOutcome(
   }
   // A 401 the client's one refresh could not fix: the session is over, the queue waits for it
   if (status === 401) return { outcome: 'retry', error: 'Signed out' };
+  if (kind === 'time.start' || kind === 'time.pause') return timeKindFailure(status, serverMessage, code);
   if (NEW_KINDS.has(kind)) return newKindFailure(kind, status, serverMessage, code);
   if (status === 403) return { outcome: 'not_applied', reason: NO_LONGER_ON_TICKET };
   if (status === 404) return { outcome: 'not_applied', reason: 'Not applied: the ticket is gone' };
@@ -191,6 +221,14 @@ function newKindFailure(kind: OutboxKind, status: number, serverMessage: string 
   if (code && MESSAGE_CODES.has(code) && serverMessage) return { outcome: 'not_applied', reason: serverMessage };
   if (status === 403 && kind !== 'knowledge.suggestion') return { outcome: 'not_applied', reason: NO_LONGER_ON_TICKET };
   return { outcome: 'not_applied', reason: serverMessage ?? 'Not applied' };
+}
+
+/** Spec 0039, Part 1.8: 403 NOT_ASSIGNED reads "You're no longer on this ticket"; 409/400/404 use server message. */
+function timeKindFailure(status: number, serverMessage: string | null, code: string | null): FailureOutcome {
+  if (status === 403 || code === 'NOT_ASSIGNED') return { outcome: 'not_applied', reason: NO_LONGER_ON_TICKET };
+  if (serverMessage) return { outcome: 'not_applied', reason: serverMessage };
+  if (code && TIME_CODE_FALLBACKS[code]) return { outcome: 'not_applied', reason: TIME_CODE_FALLBACKS[code] };
+  return { outcome: 'not_applied', reason: 'Not applied' };
 }
 
 /**

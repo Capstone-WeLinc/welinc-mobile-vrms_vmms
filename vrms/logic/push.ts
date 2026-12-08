@@ -27,7 +27,13 @@ export function vrmsPushData(data: unknown): VrmsPushData | null {
   if (!data || typeof data !== 'object') return null;
   const d = data as Record<string, unknown>;
   if (d.system !== 'vrms' || typeof d.notificationId !== 'string') return null;
-  return { notificationId: d.notificationId, ticketId: typeof d.ticketId === 'string' ? d.ticketId : null };
+  const ticketId =
+    typeof d.ticketId === 'string'
+      ? d.ticketId
+      : typeof d.repairTicketId === 'string'
+        ? d.repairTicketId
+        : null;
+  return { notificationId: d.notificationId, ticketId };
 }
 
 /**

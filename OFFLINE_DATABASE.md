@@ -97,7 +97,10 @@ VRMS creates its own tables in `vmms_mobile.db` with `CREATE TABLE IF NOT EXISTS
 | Table | What it holds |
 |---|---|
 | `vrms_tickets` | The signed in person's My tickets and History, list copy or full detail, plus `pending_count` (their waiting changes). |
-| `sync_outbox` | One row per change made on the phone: `kind` (`ticket.status`, `ticket.step`, `ticket.photo`), the request body, the status the person saw (`base_status`, moves only), the queued photo file, `state` (`waiting`, `sending`, `not_applied`), `attempts`, `next_try_at`, `last_error`. |
+| `sync_outbox` | One row per change made on the phone: `kind` (`ticket.status`, `ticket.step`, `ticket.photo`, `ticket.checklist`, `photo.move`, `photo.remove`, `transfer.request`, `transfer.withdraw`, `knowledge.suggestion`, `time.start`, `time.pause`), the request body, the status the person saw (`base_status`, moves only), the queued photo file, `state` (`waiting`, `sending`, `not_applied`), `attempts`, `next_try_at`, `last_error`. |
+
+- `time.start` and `time.pause` stay in the ticket's lane (`target_id` is the ticket) with the tap time and client-generated `entryId` fixed at the tap. Starting on truck B while truck A runs also writes truck A's `time.pause` at the same time in one transaction. Start work and Resume carry `clockEntryId`, `clockAt` and `clockSource` on `ticket.status` (and leaving In progress carries `clockAt` and `clockSource`), so no extra time row is queued; if a move into In progress is already done at replay, it sends `time.start` with the same id and time.
+- On `time.start` / `time.pause` replay: `alreadyRunning: true` rewrites waiting time rows of that ticket (in SQLite and in the current pass) to the server's entry id; a non-empty `trimmed` answer saves a dismissible `not_applied` note while counting the row as sent; a failed move marks later `time.*` rows Not applied, and a failed `time.start` marks only the matching `time.pause` Not applied without blocking later moves, ticks or photos.
 
 - Every write goes into `sync_outbox` first, online too, and is drawn on top of the
   cached ticket until it is sent (`vrms/sync/overlay.ts`). A row is deleted only once

@@ -1,18 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { isOfflineError, vrmsApi, vrmsErrorMessage } from '../api/client';
+import { computeMyClock, withMoveClock } from '../logic/timeLog';
 import {
+  allWaitingRows,
   dismiss as dismissRow,
   enqueue,
+  enqueueBatch,
+  newId,
   notAppliedRows,
   retryNotApplied,
   waitingRowsFor,
 } from '../repositories/outbox';
-import { readTicket, saveDetail } from '../repositories/ticketCache';
-import { onOutboxChange, outboxChanged, syncNow } from '../sync/engine';
+import { readCachedTickets, readTicket, saveDetail } from '../repositories/ticketCache';
+import { currentServerToday } from '../sync/clockStore';
+import { markSwitchNotified, onOutboxChange, outboxChanged, syncNow } from '../sync/engine';
 import { applyWaiting, waitingMove } from '../sync/overlay';
-import type { OutboxRow } from '../sync/replayRules';
+import type { OutboxRow, TimePausePayload } from '../sync/replayRules';
 import type { TicketDetail, TicketView } from '../types';
+import { showToast } from '../ui/feedback';
 
 // VRMS spec 0035, AC-6 to AC-8 and AC-11, and child 0001: one ticket, cache first, then the
 // server's detail. Every write goes into the outbox first (online too, so there is one path),
@@ -116,14 +122,51 @@ export function useTicket(userId: string, ticketId: string, online = true) {
       setMoving(true);
       setNotice(null);
       try {
-        const { lastUpdatedAt: _ignored, ...payload } = body;
-        const row = await enqueue({
-          owner: userId,
-          kind: 'ticket.status',
-          ticketId,
-          payload,
-          baseStatus: ticket.status,
-        });
+        const { lastUpdatedAt: _ignored, ...rawPayload } = body;
+        const tap = new Date();
+        const atIso = tap.toISOString();
+        const hasTimeLog = Boolean((ticket as TicketDetail).timeLog);
+        const { payload, startsClock } = withMoveClock(
+          ticket.status,
+          String(rawPayload.status ?? ''),
+          hasTimeLog,
+          rawPayload,
+          newId(),
+          atIso,
+        );
+        let row: OutboxRow;
+        if (startsClock) {
+          const [cached, allWaiting] = await Promise.all([readCachedTickets(userId), allWaitingRows(userId)]);
+          const clock = computeMyClock(
+            cached.map((c) => c.ticket),
+            allWaiting,
+            tap,
+            currentServerToday(),
+          );
+          if (clock.running && clock.running.ticketId !== ticketId) {
+            const pausePayload: TimePausePayload = { entryId: clock.running.entryId, at: atIso, source: 'PHONE' };
+            const batch = await enqueueBatch(
+              [
+                { owner: userId, kind: 'time.pause', ticketId: clock.running.ticketId, payload: pausePayload },
+                { owner: userId, kind: 'ticket.status', ticketId, payload, baseStatus: ticket.status },
+              ],
+              tap,
+            );
+            row = batch[1]!;
+            markSwitchNotified(clock.running.entryId);
+            if (clock.running.plate) showToast(`Paused ${clock.running.plate}`);
+          } else {
+            row = await enqueue(
+              { owner: userId, kind: 'ticket.status', ticketId, payload, baseStatus: ticket.status },
+              tap,
+            );
+          }
+        } else {
+          row = await enqueue(
+            { owner: userId, kind: 'ticket.status', ticketId, payload, baseStatus: ticket.status },
+            tap,
+          );
+        }
         outboxChanged();
         await send();
         const refusedNow = (await notAppliedRows(userId, ticketId)).find((r) => r.id === row.id);
@@ -153,7 +196,12 @@ export function useTicket(userId: string, ticketId: string, online = true) {
     async (issueId: string, stepId: string, checked: boolean) => {
       setNotice(null);
       try {
-        await enqueue({ owner: userId, kind: 'ticket.step', ticketId, payload: { issueId, stepId, checked } });
+        const tap = new Date();
+        const hasTimeLog = Boolean((ticket as TicketDetail | null)?.timeLog);
+        const payload = hasTimeLog
+          ? { issueId, stepId, checked, at: tap.toISOString() }
+          : { issueId, stepId, checked };
+        await enqueue({ owner: userId, kind: 'ticket.step', ticketId, payload }, tap);
         outboxChanged();
         await readQueue();
         await send();
@@ -161,7 +209,7 @@ export function useTicket(userId: string, ticketId: string, online = true) {
         setNotice('That step could not be saved.');
       }
     },
-    [readQueue, send, ticketId, userId],
+    [readQueue, send, ticket, ticketId, userId],
   );
 
   /** Child 0001, AC-10: Dismiss (or Remove a photo). A dismissed move restores the server's copy. */

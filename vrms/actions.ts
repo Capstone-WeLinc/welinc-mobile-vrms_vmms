@@ -1,10 +1,15 @@
-import { cancelQueued, changeQueuedPhoto, enqueue, notAppliedRows, waitingRowsFor } from './repositories/outbox';
-import { outboxChanged, syncNow } from './sync/engine';
+import { allWaitingRows, cancelQueued, changeQueuedPhoto, enqueue, enqueueBatch, newId, notAppliedRows, waitingRowsFor } from './repositories/outbox';
+import { readCachedTickets } from './repositories/ticketCache';
+import { computeMyClock } from './logic/timeLog';
+import { currentServerToday } from './sync/clockStore';
+import { markSwitchNotified, outboxChanged, syncNow } from './sync/engine';
 import {
   attachmentKindFor,
   type ChecklistPayload,
   type OutboxRow,
   type SuggestionPayload,
+  type TimePausePayload,
+  type TimeStartPayload,
   type TransferRequestPayload,
 } from './sync/replayRules';
 import type { TicketDetail } from './types';
@@ -98,4 +103,66 @@ export async function cancelQueuedRow(rowId: string): Promise<boolean> {
   const cancelled = await cancelQueued(rowId);
   outboxChanged();
   return cancelled;
+}
+
+export type ClockStartResult = { entryId: string; switchedPlate: string | null };
+
+/**
+ * Spec 0039, Part 1.1 & 1.3: queues a `time.start` for `ticketId` with a fixed entryId and time.
+ * If another truck's clock is running, also queues its `time.pause` in one transaction.
+ */
+export async function queueClockStart(
+  owner: string,
+  ticketId: string,
+  options: { at?: Date; backdated?: boolean; tappedAt?: Date; running?: { entryId: string; ticketId: string; plate: string } | null } = {},
+): Promise<ClockStartResult> {
+  const tap = options.tappedAt ?? new Date();
+  const at = options.at ?? tap;
+  const atIso = at.toISOString();
+  const entryId = newId();
+  const startPayload: TimeStartPayload = {
+    entryId,
+    at: atIso,
+    source: 'PHONE',
+    ...(options.backdated ? { backdated: true, tappedAt: tap.toISOString() } : {}),
+  };
+
+  let running = options.running;
+  if (running === undefined) {
+    const [cached, waiting] = await Promise.all([readCachedTickets(owner), allWaitingRows(owner)]);
+    const clock = computeMyClock(
+      cached.map((c) => c.ticket),
+      waiting,
+      tap,
+      currentServerToday(),
+    );
+    running = clock.running;
+  }
+
+  let switchedPlate: string | null = null;
+  if (running && running.ticketId !== ticketId) {
+    const pausePayload: TimePausePayload = { entryId: running.entryId, at: atIso, source: 'PHONE' };
+    await enqueueBatch(
+      [
+        { owner, kind: 'time.pause', ticketId: running.ticketId, payload: pausePayload },
+        { owner, kind: 'time.start', ticketId, payload: startPayload },
+      ],
+      tap,
+    );
+    markSwitchNotified(running.entryId);
+    switchedPlate = running.plate || null;
+  } else {
+    await enqueue({ owner, kind: 'time.start', ticketId, payload: startPayload }, tap);
+  }
+  outboxChanged();
+  void syncNow(owner).catch(() => undefined);
+  return { entryId, switchedPlate };
+}
+
+/** Spec 0039, Part 1.1: queues a `time.pause` for `entryId` with a fixed tap time. */
+export async function queueClockPause(owner: string, ticketId: string, entryId: string, now: Date = new Date()): Promise<void> {
+  const payload: TimePausePayload = { entryId, at: now.toISOString(), source: 'PHONE' };
+  await enqueue({ owner, kind: 'time.pause', ticketId, payload }, now);
+  outboxChanged();
+  void syncNow(owner).catch(() => undefined);
 }

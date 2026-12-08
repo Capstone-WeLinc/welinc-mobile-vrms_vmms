@@ -33,6 +33,11 @@ const LABELS: Record<string, string> = {
   OUTSOURCE_SENT: 'Sent to an outside shop',
   OUTSOURCE_BROUGHT_BACK: 'Brought back in house',
   STATUS_OVERRIDE: 'Status set by the Admin',
+  TIME_AUTO_STOPPED: 'Clock stopped automatically',
+  TIME_STOPPED: 'Clock stopped',
+  TIME_CORRECTED: 'Time corrected',
+  TIME_ADDED: 'Time added',
+  TIME_REMOVED: 'Time removed',
 };
 
 /** "Sent for verification", "Sent back", "Work started", "Closed", else the event's label. */

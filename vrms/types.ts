@@ -18,6 +18,9 @@ export type TicketStep = {
   position: number;
   text: string;
   checkedAt: string | null;
+  checkedByEmail?: string | null;
+  checkedByUserId?: string | null;
+  checkedByMe?: boolean;
   /** `TEMPLATE` (from the known fix) or `ADDED` (child 0002, AC-22 and AC-23). */
   origin?: string;
   editedAt?: string | null;
@@ -121,6 +124,125 @@ export type TransferRequestView = {
   canWithdraw: boolean;
 };
 
+export type TimeSource = 'PHONE' | 'WEB' | 'SYSTEM' | 'CHIEF' | string;
+export type TimeEndReason =
+  | 'PAUSE'
+  | 'SWITCH'
+  | 'STATUS'
+  | 'UNASSIGNED'
+  | 'DEACTIVATED'
+  | 'SHIFT_END'
+  | 'OVERTIME_CAP'
+  | 'CORRECTED'
+  | string;
+
+export type TimeEntryMarks = {
+  web: boolean;
+  offline: boolean;
+  adjusted: boolean;
+  backdated: boolean;
+  autoStoppedAt: string | null;
+  corrected: Record<string, unknown> | null;
+  removed: Record<string, unknown> | null;
+};
+
+export type TimeLogEntry = {
+  id: string;
+  mechanicId: string;
+  mechanicName: string;
+  startedAt: string;
+  endedAt: string | null;
+  seconds: number;
+  startSource: TimeSource;
+  endSource: TimeSource | null;
+  endReason: TimeEndReason | null;
+  marks: TimeEntryMarks;
+};
+
+export type TimeLogPersonTotal = {
+  mechanicId: string;
+  name: string;
+  isMe: boolean;
+  seconds: number;
+  running: boolean;
+  runningSince: string | null;
+  lastEndedAt: string | null;
+};
+
+export type TimeLogRules = {
+  shiftStartMinutes: number;
+  shiftEndMinutes: number;
+  backdateMaxMinutes: number;
+  overtimeMaxHours?: number;
+};
+
+export type TicketTimeLog = {
+  asOf: string;
+  entries: TimeLogEntry[];
+  totals: {
+    allSeconds: number;
+    perPerson: TimeLogPersonTotal[];
+  };
+  mineSeconds: number;
+  myRunningEntryId: string | null;
+  suggestedHours?: { issueId: string; hours: number }[];
+  can: { clock: boolean; manage: boolean };
+  rules: TimeLogRules;
+};
+
+export type TimeTrimRange = { from: string; to: string };
+export type TimeSwitched = { entryId: string; ticketId: string; plate: string | null };
+
+export type TimeStartResponse = {
+  entry: TimeLogEntry | null;
+  alreadyRunning: boolean;
+  switched: TimeSwitched | null;
+  adjusted: boolean;
+  trimmed: TimeTrimRange[];
+};
+
+export type TimePauseResponse = {
+  entry: TimeLogEntry | null;
+  deleted: boolean;
+  adjusted: boolean;
+  trimmed: TimeTrimRange[];
+};
+
+export type TimeMeTodayResponse = {
+  seconds: number;
+  running: { entryId: string; ticketId: string; plate: string; startedAt: string } | null;
+};
+
+export type VerifyFlag =
+  | 'STEPS_NOT_TICKED'
+  | 'NO_FIX_NOTE'
+  | 'NO_AFTER_PHOTO'
+  | 'OVER_USUAL'
+  | 'UNDER_USUAL'
+  | 'TYPED_MORE'
+  | 'TYPED_LESS'
+  | 'NO_TIME_LOGGED'
+  | string;
+
+export type VerifyIssueChecks = {
+  issueId: string;
+  flags: VerifyFlag[];
+  stepsTotal: number;
+  stepsUnticked: number;
+  firstUntickedStep: string | null;
+  hasFixNote: boolean;
+  loggedHours: number | null;
+  usualHours: number | null;
+  enteredHours: number | null;
+};
+
+export type VerifyChecks = {
+  count: number;
+  flags: VerifyFlag[];
+  afterPhotoCount: number;
+  issues: VerifyIssueChecks[];
+};
+
 export type TicketDetail = TicketView & {
   moves: TicketMove[];
   workStartedAt: string | null;
@@ -131,6 +253,12 @@ export type TicketDetail = TicketView & {
   /** Present on a detail read by a cost editor; the phone's close sheet reads it (AC-28). */
   partsCost?: number | null;
   laborCost?: number | null;
+  /** Spec 0039: absent on tickets cached before this update or from an older server. */
+  timeLog?: TicketTimeLog;
+  /** Spec 0039, AC-25: computed on the server for the chief's review panel. */
+  verifyChecks?: VerifyChecks;
+  /** Returned by PATCH /vrms/repairs/:id/status when moving into In progress paused another truck. */
+  clockSwitched?: TimeSwitched | null;
 };
 
 export type TicketPage = { data: TicketView[]; total: number };

@@ -29,6 +29,7 @@ const EVENT_NAMES: Record<string, string> = {
   'expedite.received': 'Rush request',
   'retirement.requested': 'Retirement asked',
   'retirement.decided': 'Retirement answered',
+  'timelog.auto_stopped': 'Clock stopped',
 };
 
 /** "ticket.sent_back" → "Sent back"; an unknown type shows the item's title. */
