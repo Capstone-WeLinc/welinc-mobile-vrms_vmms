@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeftRight, Camera, CloudOff, ListChecks, Send, WifiOff, type LucideIcon } from 'lucide-react-native';
+import { AlertTriangle, ArrowLeftRight, Camera, Clock, CloudOff, ListChecks, Send, WifiOff, type LucideIcon } from 'lucide-react-native';
 import { useRef } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -25,7 +25,16 @@ export function OfflineStrip({ waiting }: { waiting: number }) {
   );
 }
 
-const ICONS: Record<string, LucideIcon> = { 'ticket.photo': Camera, 'photo.move': Camera, 'photo.remove': Camera, 'ticket.status': Send, 'transfer.request': ArrowLeftRight, 'transfer.withdraw': ArrowLeftRight };
+const ICONS: Record<string, LucideIcon> = {
+  'ticket.photo': Camera,
+  'photo.move': Camera,
+  'photo.remove': Camera,
+  'ticket.status': Send,
+  'transfer.request': ArrowLeftRight,
+  'transfer.withdraw': ArrowLeftRight,
+  'time.start': Clock,
+  'time.pause': Clock,
+};
 
 export function NotAppliedCard({ ticket, rows, onRetry, onDismiss }: { ticket: TicketDetail; rows: OutboxRow[]; onRetry: (row: OutboxRow) => void; onDismiss: (row: OutboxRow) => void }) {
   return (

@@ -667,6 +667,8 @@ export default function App() {
               <WorkingOnBar
                 working={workingOn}
                 onContinue={(ticketId) => navigation.navigate("repairs", { screen: "Ticket", params: { ticketId, from: "Repairs" } })}
+                onStart={workingOn?.onStart}
+                onPause={workingOn?.onPause}
               />
             ) : null
           }

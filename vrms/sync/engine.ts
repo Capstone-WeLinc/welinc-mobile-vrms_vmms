@@ -1,6 +1,7 @@
 import { vrmsApi } from '../api/client';
 import { outboxStore } from '../repositories/outbox';
-import type { TicketDetail } from '../types';
+import type { TicketDetail, TimePauseResponse, TimeStartResponse, TimeSwitched } from '../types';
+import { showToast } from '../ui/feedback';
 import { replayPass, type PassResult, type ReplayApi } from './replay';
 
 // VRMS spec 0035 child 0001, AC-4: one send at a time over the whole queue, and a signal the
@@ -32,6 +33,17 @@ export function onUploadProgress(listener: ProgressListener): () => void {
   };
 }
 
+const locallyNotifiedSwitches = new Set<string>();
+
+/** Remember a switch we already toasted locally so the server's reply doesn't toast it twice. */
+export function markSwitchNotified(entryId: string): void {
+  locallyNotifiedSwitches.add(entryId);
+}
+
+export function clearSwitchNotifications(): void {
+  locallyNotifiedSwitches.clear();
+}
+
 export const liveApi: ReplayApi = {
   async readTicket(ticketId) {
     const { data } = await vrmsApi.get<TicketDetail>(`/vrms/repairs/${ticketId}`);
@@ -44,7 +56,7 @@ export const liveApi: ReplayApi = {
   async tick(ticketId, step) {
     const { data } = await vrmsApi.patch<{ checkedAt: string | null }>(
       `/vrms/repairs/${ticketId}/issues/${step.issueId}/steps/${step.stepId}`,
-      { checked: step.checked },
+      { checked: step.checked, ...(step.at ? { at: step.at } : {}) },
     );
     return { checkedAt: data?.checkedAt ?? null };
   },
@@ -89,6 +101,19 @@ export const liveApi: ReplayApi = {
   },
   async suggest(body) {
     await vrmsApi.post('/vrms/knowledge/suggestions', body);
+  },
+  // Spec 0039
+  async startTime(ticketId, body) {
+    const { data } = await vrmsApi.post<TimeStartResponse>(`/vrms/repairs/${ticketId}/time/start`, body);
+    return data;
+  },
+  async pauseTime(ticketId, body) {
+    const { data } = await vrmsApi.post<TimePauseResponse>(`/vrms/repairs/${ticketId}/time/pause`, body);
+    return data;
+  },
+  onClockSwitched(switched: TimeSwitched) {
+    if (locallyNotifiedSwitches.delete(switched.entryId)) return;
+    showToast(switched.plate ? `Paused ${switched.plate}` : 'Paused your other clock');
   },
 };
 

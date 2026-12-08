@@ -17,12 +17,14 @@ import { phoneMoves } from '../logic/moves';
 import { dueChip, hoursText, stepProgress } from '../logic/myTickets';
 import { viewerPages } from '../logic/photoViewer';
 import { hoursAgainstTypical, returnNoteFrom, reviewBar, reviewCount, reviewProgress } from '../logic/review';
+import { formatManilaTime } from '../logic/timeLog';
+import { checksFor, checksHeading, flagLabel, usualTimeBarShare, verifyHoursLine } from '../logic/verifyChecks';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
-import type { IssueMark, TicketDetail, TicketIssue } from '../types';
+import type { IssueMark, TicketDetail, TicketIssue, VerifyChecks } from '../types';
 import { haptic, showNeedsConnection, showToast } from '../ui/feedback';
 import { Button, Card, DueChip, ErrorLine, Plate, SkeletonRows } from '../ui/primitives';
-import { TOUCH, type, ui } from '../ui/tokens';
+import { TOUCH, radius, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, the chief's review (Q1, AC-26 to AC-28, AC-30), board D2 V2b: the
 // photos, then each issue checked as Looks good or Not fixed (AC-42), then Return or Verify and
@@ -122,6 +124,7 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
         ) : null}
         {!checking ? <Text style={type.row}>This job isn&apos;t waiting for your check anymore.</Text> : null}
         <PhotosCard before={photos.before} after={photos.after} empty={offline ? 'Photos need a connection.' : (photos.loadError ?? 'No photos on this ticket.')} onOpen={setShown} />
+        {ticket.verifyChecks ? <VerifyChecksCard ticket={ticket} checks={ticket.verifyChecks} /> : null}
         <View style={styles.issuesHead}>
           <Text style={styles.issuesTitle}>
             {ticket.issues.length} {ticket.issues.length === 1 ? 'issue' : 'issues'}
@@ -134,6 +137,7 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
             issue={issue}
             mark={marks[issue.id] ?? null}
             checking={checking}
+            hasVerifyChecks={Boolean(ticket.verifyChecks)}
             open={!marks[issue.id] || reopened.has(issue.id)}
             onMark={(mark) => {
               haptic.tick();
@@ -221,11 +225,88 @@ function PhotosCard({ before, after, empty, onOpen }: { before: Photo[]; after: 
   );
 }
 
+/** Spec 0039, AC-25: Things to look at panel, stacked card with count, bar, hours line and amber pills. */
+function VerifyChecksCard({ ticket, checks }: { ticket: TicketDetail; checks: VerifyChecks }) {
+  const closed = ticket.status === 'CLOSED';
+  const heading = checksHeading(checks.count);
+  const ticketPills = checks.flags
+    .map((flag) => ({ flag, label: flagLabel(flag) }))
+    .filter((entry): entry is { flag: string; label: string } => entry.label !== null);
+
+  return (
+    <Card style={styles.checksCard}>
+      <Text style={styles.checksHeading} accessibilityRole="header">
+        {closed ? (
+          'Closed after review'
+        ) : heading.count ? (
+          <>
+            <Text style={styles.checksCount}>{heading.count}</Text> {heading.text}
+          </>
+        ) : (
+          heading.text
+        )}
+      </Text>
+      {ticketPills.length > 0 ? (
+        <View style={styles.pillRow}>
+          {ticketPills.map((pill) => (
+            <View key={pill.flag} style={styles.amberPill}>
+              <Text style={styles.amberPillText}>{pill.label}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {ticket.issues.map((issue, index) => {
+        const issueCheck = checksFor(checks, issue.id);
+        if (!issueCheck) return null;
+        const barShare = usualTimeBarShare(issueCheck.loggedHours, issueCheck.usualHours);
+        const hoursLine = verifyHoursLine(issueCheck);
+        const pills = issueCheck.flags
+          .map((flag) => ({ flag, label: flagLabel(flag, issueCheck) }))
+          .filter((entry): entry is { flag: string; label: string } => entry.label !== null);
+        return (
+          <View key={issue.id} style={[styles.checkIssue, index > 0 && styles.checkIssueDivider]}>
+            <Text style={styles.checkIssueTitle}>{issueText(issue.description)}</Text>
+            {barShare !== null ? (
+              <View style={styles.usualBarTrack} accessibilityLabel="Logged hours against usual time">
+                <View style={[styles.usualBarFill, { width: `${Math.round(barShare * 100)}%` }]} />
+                <View style={styles.usualBarTick} />
+              </View>
+            ) : null}
+            {hoursLine ? <Text style={styles.checkHoursLine}>{hoursLine}</Text> : null}
+            {pills.length > 0 ? (
+              <View style={styles.pillRow}>
+                {pills.map((pill) => (
+                  <View key={pill.flag} style={styles.pillItem}>
+                    <View style={styles.amberPill}>
+                      <Text style={styles.amberPillText}>{pill.label}</Text>
+                    </View>
+                    {pill.flag === 'STEPS_NOT_TICKED' && issueCheck.firstUntickedStep ? (
+                      <Text style={styles.untickedStep} numberOfLines={2}>
+                        {issueCheck.firstUntickedStep}
+                      </Text>
+                    ) : null}
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <Text style={styles.inLine}>In line</Text>
+            )}
+          </View>
+        );
+      })}
+      {closed && ticket.closedAt ? (
+        <Text style={styles.closedAt}>Closed at {formatManilaTime(ticket.closedAt)}</Text>
+      ) : null}
+    </Card>
+  );
+}
+
 /** V2b: one issue to check. Open until marked, then folded to one line (tap to open it again). */
 function IssueCheck({
   issue,
   mark,
   checking,
+  hasVerifyChecks,
   open,
   onMark,
   onReopen,
@@ -233,6 +314,7 @@ function IssueCheck({
   issue: TicketIssue;
   mark: IssueMark | null;
   checking: boolean;
+  hasVerifyChecks: boolean;
   open: boolean;
   onMark: (mark: IssueMark) => void;
   onReopen: () => void;
@@ -274,7 +356,7 @@ function IssueCheck({
             <Clock size={14} color={ui.muted} />
             <Text style={styles.factText}>
               {hoursText(issue.hoursSpent)}
-              {over && typical ? <Text style={{ color: ui.soonFg }}> · typical {hoursText(typical)}</Text> : null}
+              {!hasVerifyChecks && over && typical ? <Text style={{ color: ui.soonFg }}> · typical {hoursText(typical)}</Text> : null}
             </Text>
           </View>
         ) : null}
@@ -316,6 +398,23 @@ const styles = StyleSheet.create({
   again: { padding: 14, borderRadius: 16, backgroundColor: '#fff8e1', borderWidth: 1, borderColor: ui.backRing },
   againText: { fontSize: 14, lineHeight: 20, color: '#5c3800' },
   photosCard: { padding: 14 },
+  checksCard: { padding: 14, gap: 10 },
+  checksHeading: { fontSize: 16, fontWeight: '700', color: ui.ink },
+  checksCount: { color: ui.lateFg, fontWeight: '700' },
+  checkIssue: { gap: 6 },
+  checkIssueDivider: { paddingTop: 10, borderTopWidth: 1, borderTopColor: ui.hairline },
+  checkIssueTitle: { fontSize: 14, fontWeight: '600', color: ui.ink },
+  usualBarTrack: { height: 8, borderRadius: 4, backgroundColor: ui.soft, overflow: 'hidden', justifyContent: 'center' },
+  usualBarFill: { height: 8, borderRadius: 4, backgroundColor: ui.navy },
+  usualBarTick: { position: 'absolute', left: '50%', top: 0, bottom: 0, width: 2, backgroundColor: ui.inkSoft },
+  checkHoursLine: { fontSize: 13, color: ui.body },
+  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
+  pillItem: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  amberPill: { backgroundColor: ui.soonBg, borderRadius: radius.tag, paddingHorizontal: 8, paddingVertical: 4 },
+  amberPillText: { fontSize: 12, fontWeight: '600', color: ui.soonFg },
+  untickedStep: { fontSize: 12, color: ui.muted, flexShrink: 1 },
+  inLine: { fontSize: 13, fontWeight: '600', color: ui.ok },
+  closedAt: { fontSize: 12, color: ui.muted, marginTop: 2 },
   groupLabel: { fontSize: 12, fontWeight: '600', color: ui.muted, marginBottom: 5, marginLeft: 2 },
   groupLine: { width: 1, backgroundColor: ui.tabLine },
   issuesHead: { flexDirection: 'row', alignItems: 'baseline', marginTop: 10, marginHorizontal: 4 },

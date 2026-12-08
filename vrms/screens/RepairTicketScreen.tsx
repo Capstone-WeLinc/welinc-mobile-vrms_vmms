@@ -1,10 +1,11 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, Lightbulb, ListChecks, MoreHorizontal, Play, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, Clock, Lightbulb, ListChecks, MoreHorizontal, Pause, Play, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConfirmSheet } from '../../components/ConfirmSheet';
+import { queueClockPause, queueClockStart } from '../actions';
 import { AddPhotoSheet, HistoryTab, InfoTab, PhotosTab } from '../components/ticket/OtherTabs';
 import { ReassignSheet } from '../components/ticket/ReassignSheet';
 import { NotAppliedCard, OfflineStrip, StepsBanner, TransferCard } from '../components/ticket/TicketCards';
@@ -18,10 +19,19 @@ import { lateBarActions } from '../logic/chiefActions';
 import { moveDoneText, phoneMoves } from '../logic/moves';
 import { dueChip, priorityTag, stepProgress } from '../logic/myTickets';
 import { photoGroupFor } from '../logic/photos';
-import { blockedText, canEditSteps, menuItems, stepsMode, trackerFor, TRACKER_STEPS, type MenuItem, type SuggestionMark } from '../logic/ticketRules';
 import { staleStepEdits } from '../logic/refused';
+import {
+  canClockOnTicket,
+  forgottenClockOffer,
+  formatDuration,
+  formatManilaTime,
+  hasWaitingTimeChange,
+  type ForgottenClockOffer,
+} from '../logic/timeLog';
+import { blockedText, canEditSteps, menuItems, stepsMode, trackerFor, TRACKER_STEPS, type MenuItem, type SuggestionMark } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
+import { forgottenClockSnoozedUntil, snoozeForgottenClock, useClock } from '../sync/clockStore';
 import { effectiveBlock } from '../sync/overlay';
 import type { OutboxRow } from '../sync/replayRules';
 import type { TicketDetail, TicketIssue } from '../types';
@@ -51,19 +61,22 @@ export type TicketExtras = {
 };
 
 export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsScreenProps<'Ticket'> & { extras?: TicketExtras }) {
-  const { userId, offline, permissions } = useVrmsSession();
+  const { userId, userEmail, offline, permissions } = useVrmsSession();
   const insets = useSafeAreaInsets();
   const { ticketId, from = 'Repairs' } = route.params;
   const state = useTicket(userId, ticketId, !offline);
+  const clock = useClock(userId);
   const ticket = state.ticket as TicketDetail | null;
   const photos = useTicketPhotos(userId, ticketId, ticket?.workStartedAt ?? null, Boolean(ticket), !offline, state.waiting);
   const [tab, setTab] = useState<Tab>('work');
   const [folded, setFolded] = useState(false);
   const [barError, setBarError] = useState<string | null>(null);
+  const [nudgeOffer, setNudgeOffer] = useState<ForgottenClockOffer | null>(null);
   const menu = useRef<SheetHandle>(null);
   const startSheet = useRef<SheetHandle>(null);
   const addSheet = useRef<SheetHandle>(null);
   const reassignSheet = useRef<SheetHandle>(null);
+  const nudgeSheet = useRef<SheetHandle>(null);
 
   useEffect(() => {
     void markLastWorked(ticketId).catch(() => undefined);
@@ -116,6 +129,25 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   // A late job the chief only oversees: the bar holds Reassign and Move due date
   const late = moves.length === 0 && !deciding ? lateBarActions(ticket, permissions) : null;
   const queuedPhotoRows = [...state.waiting, ...state.refused].filter((row) => row.kind === 'ticket.photo');
+  const showClock = canClockOnTicket(ticket, state.waiting, clock);
+  const isRunningHere = clock.running?.ticketId === ticket.id;
+  const ticketSeconds = clock.perTicketSeconds[ticket.id] ?? ticket.timeLog?.mineSeconds ?? 0;
+  const timeWaiting = hasWaitingTimeChange(state.waiting);
+
+  const startClockHere = async (options?: { at?: Date; backdated?: boolean; tappedAt?: Date }) => {
+    haptic.tick();
+    const { switchedPlate } = await queueClockStart(userId, ticket.id, {
+      ...options,
+      running: clock.running,
+    });
+    if (switchedPlate) showToast(`Paused ${switchedPlate}`);
+  };
+
+  const pauseClockHere = async () => {
+    if (!clock.running || clock.running.ticketId !== ticket.id) return;
+    haptic.tick();
+    await queueClockPause(userId, ticket.id, clock.running.entryId);
+  };
 
   const runMove = async (to: string) => {
     setBarError(null);
@@ -183,6 +215,41 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                 <Text style={styles.remarkText}>“{ticket.lastRejection.remarks}”</Text>
               </View>
             ) : null}
+            {showClock ? (
+              <View style={styles.clockRow}>
+                <Clock size={18} color={isRunningHere ? ui.navy : ui.muted} strokeWidth={2.2} />
+                <View style={styles.clockInfo}>
+                  <Text style={styles.clockDuration}>
+                    {isRunningHere || ticketSeconds > 0 ? formatDuration(ticketSeconds) : 'Clock off'}
+                  </Text>
+                  {isRunningHere && clock.running ? (
+                    <Text style={styles.clockMeta}>Running since {formatManilaTime(clock.running.startedAt)}</Text>
+                  ) : null}
+                  {timeWaiting ? <Text style={styles.clockWaiting}>Waiting to send</Text> : null}
+                </View>
+                {isRunningHere ? (
+                  <Pressable
+                    onPress={() => void pauseClockHere()}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Pause clock on ${ticket.vehiclePlate}`}
+                    style={({ pressed }) => [styles.clockBtn, styles.clockPauseBtn, pressed && { transform: [{ scale: 0.96 }] }]}
+                  >
+                    <Pause size={16} color={ui.navyDeep} strokeWidth={2.4} />
+                    <Text style={styles.clockPauseText}>Pause</Text>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    onPress={() => void startClockHere()}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Start clock on ${ticket.vehiclePlate}`}
+                    style={({ pressed }) => [styles.clockBtn, styles.clockStartBtn, pressed && { transform: [{ scale: 0.96 }] }]}
+                  >
+                    <Play size={16} color="#ffffff" strokeWidth={2.4} />
+                    <Text style={styles.clockStartText}>Start</Text>
+                  </Pressable>
+                )}
+              </View>
+            ) : null}
           </Card>
           <TicketTransferDecision
             ticket={ticket}
@@ -219,7 +286,25 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             canEdit={canEditSteps(ticket)}
             onTick={(issueId, stepId, checked) => {
               void markLastWorked(ticketId).catch(() => undefined);
+              // AC-18: check forgotten clock BEFORE saving the new tick so the tap itself isn't counted
+              const offer = checked
+                ? forgottenClockOffer({
+                    ticket,
+                    clock,
+                    waitingRows: state.waiting,
+                    now: new Date(),
+                    justTickedStepId: stepId,
+                    myUserId: userId,
+                    myEmail: userEmail,
+                    snoozedUntilMs: forgottenClockSnoozedUntil(ticketId),
+                  })
+                : null;
+              // The tick itself is saved at once, whatever they choose
               void state.toggleStep(issueId, stepId, checked);
+              if (offer) {
+                setNudgeOffer(offer);
+                nudgeSheet.current?.open();
+              }
             }}
             onEditSteps={(issueId) => navigation.navigate('EditSteps', { ticketId, issueId })}
             onSuggestChange={(issue) => extras.onMenu?.('suggest', { ...ticket, issues: [issue] })}
@@ -373,6 +458,57 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
           void photos.add(source);
         }}
       />
+      <Sheet ref={nudgeSheet} title={nudgeOffer?.title}>
+        {nudgeOffer?.kind === 'backdate' ? (
+          <View style={styles.nudgeChoices}>
+            <Button
+              label={`From ${nudgeOffer.timeText}`}
+              icon={Play}
+              tone="navy"
+              onPress={() => {
+                nudgeSheet.current?.close();
+                void startClockHere({ at: new Date(nudgeOffer.fromIso), backdated: true, tappedAt: new Date() });
+              }}
+            />
+            <Button
+              label="From now"
+              tone="soft"
+              onPress={() => {
+                nudgeSheet.current?.close();
+                void startClockHere();
+              }}
+            />
+            <Button
+              label="Not now"
+              tone="line"
+              onPress={() => {
+                nudgeSheet.current?.close();
+                snoozeForgottenClock(ticket.id);
+              }}
+            />
+          </View>
+        ) : nudgeOffer?.kind === 'now_only' ? (
+          <View style={styles.nudgeChoices}>
+            <Button
+              label="Start now"
+              icon={Play}
+              tone="navy"
+              onPress={() => {
+                nudgeSheet.current?.close();
+                void startClockHere();
+              }}
+            />
+            <Button
+              label="Not now"
+              tone="line"
+              onPress={() => {
+                nudgeSheet.current?.close();
+                snoozeForgottenClock(ticket.id);
+              }}
+            />
+          </View>
+        ) : null}
+      </Sheet>
     </View>
   );
 }
@@ -432,6 +568,34 @@ const styles = StyleSheet.create({
   remark: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: '#fff8e1', borderWidth: 1, borderColor: ui.backRing },
   remarkTitle: { fontSize: 13, fontWeight: '600', color: ui.soonFg },
   remarkText: { fontSize: 15, color: '#5c3800', marginTop: 2, lineHeight: 21 },
+  clockRow: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: ui.hairline,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  clockInfo: { flex: 1, minWidth: 0, gap: 1 },
+  clockDuration: { fontFamily: 'monospace', fontSize: 16, fontWeight: '700', color: ui.ink },
+  clockMeta: { fontSize: 13, color: ui.muted },
+  clockWaiting: { fontSize: 12, color: ui.mutedStrong },
+  clockBtn: {
+    minHeight: TOUCH,
+    minWidth: 96,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  clockStartBtn: { backgroundColor: ui.navy },
+  clockStartText: { color: '#ffffff', fontWeight: '700', fontSize: 15 },
+  clockPauseBtn: { backgroundColor: ui.gold },
+  clockPauseText: { color: ui.navyDeep, fontWeight: '700', fontSize: 15 },
+  nudgeChoices: { gap: 10, marginTop: 4 },
   bar: { paddingHorizontal: 16, paddingTop: 10, backgroundColor: ui.card, borderTopWidth: 1, borderTopColor: ui.chip, gap: 8 },
   barRow: { flexDirection: 'row', gap: 10 },
   barNote: { fontSize: 14, color: ui.body },

@@ -9,6 +9,8 @@ const TITLES: Record<string, string> = {
   'transfer.request': 'Transfer request',
   'transfer.withdraw': 'Transfer request withdrawn',
   'knowledge.suggestion': 'Known fix suggestion',
+  'time.start': 'Clock started',
+  'time.pause': 'Clock paused',
 };
 
 /** What a Not applied change was, in the mechanic's words: "Step ticked: Bleed the brake lines". */
@@ -20,6 +22,9 @@ export function refusedTitle(row: Pick<OutboxRow, 'kind' | 'payload'>, ticket: P
   }
   if (row.kind === 'ticket.photo') return (JSON.parse(row.payload) as PhotoPayload).group === 'BEFORE' ? 'Before photo' : 'After photo';
   if (row.kind === 'ticket.status') return MOVES[(JSON.parse(row.payload) as MovePayload).status] ?? 'Status change';
+  if ((row.kind === 'time.start' || row.kind === 'time.pause') && (JSON.parse(row.payload) as { trimmed?: boolean }).trimmed) {
+    return 'Clock trimmed';
+  }
   return TITLES[row.kind] ?? 'Change';
 }
 

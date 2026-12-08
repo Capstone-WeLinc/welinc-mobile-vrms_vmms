@@ -39,4 +39,5 @@ export { useVrmsInboxGrouped, vrmsNowTag } from '../hooks/useVrmsInboxGrouped';
 export { vrmsEventName } from '../logic/inboxGroups';
 export { useVrmsToday } from '../hooks/useVrmsToday';
 export { clearVrmsPreferences, useVrmsPreferences } from '../hooks/useVrmsPreferences';
+export { clearClockState } from '../sync/clockStore';
 export { useRepairsSearch } from '../hooks/useRepairsSearch';

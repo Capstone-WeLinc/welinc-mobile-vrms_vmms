@@ -5,6 +5,7 @@ import * as Notifications from "expo-notifications";
 import { clearDatabase } from "../database/database";
 import { clearVrmsData } from "../vrms/repositories/ticketCache";
 import { clearVrmsPreferences } from "../vrms/screens";
+import { clearClockState } from "../vrms/sync/clockStore";
 import { clearAllRecentSearches } from "./searchHistory";
 
 // Row 76: one person's data never shows to the next one on the same phone. What the app keeps:
@@ -31,6 +32,7 @@ export async function clearUserData(): Promise<void> {
   await clearVrmsData();
   await clearAllRecentSearches();
   clearVrmsPreferences();
+  clearClockState();
   clearShownNotifications();
   try {
     const attachments = attachmentCacheDirectory();

@@ -9,8 +9,11 @@ import {
   type OutboxKind,
   type OutboxRow,
   type PhotoPayload,
+  type TimePausePayload,
+  type TimeStartPayload,
 } from '../sync/replayRules';
 import { withStep } from '../logic/resolutions';
+import { patchTicketTimePause, patchTicketTimeStart, patchTicketTimeSwitched } from '../logic/timeLog';
 import { patchCachedTicket, saveDetail, vrmsDb } from './ticketCache';
 import { vrmsTransaction } from './transaction';
 
@@ -34,7 +37,7 @@ function deleteFile(path: string | null): void {
   }
 }
 
-function newId(): string {
+export function newId(): string {
   const random = globalThis.crypto?.randomUUID?.();
   if (random) return random;
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -128,6 +131,65 @@ export async function enqueue(input: QueueInput, now: Date = new Date()): Promis
   return row;
 }
 
+/**
+ * Spec 0039, Part 1.3: writes multiple outbox rows (e.g. truck A's time.pause and truck B's
+ * time.start or status move) in one SQLite transaction, recounting each affected ticket.
+ */
+export async function enqueueBatch(inputs: QueueInput[], now: Date = new Date()): Promise<OutboxRow[]> {
+  if (inputs.length === 0) return [];
+  const database = await vrmsDb();
+  const at = now.toISOString();
+  const rows: OutboxRow[] = inputs.map((input) => ({
+    id: newId(),
+    system: 'vrms',
+    owner_user_id: input.owner,
+    kind: input.kind,
+    target_id: input.ticketId,
+    payload: JSON.stringify(input.payload),
+    base_status: input.baseStatus ?? null,
+    file_path: null,
+    state: 'waiting',
+    attempts: 0,
+    next_try_at: at,
+    last_error: null,
+    created_at: at,
+    updated_at: at,
+  }));
+  await vrmsTransaction(database, async () => {
+    const tickets = new Map<string, string>();
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i]!;
+      const input = inputs[i]!;
+      await database.runAsync(
+        `INSERT INTO sync_outbox
+          (id, system, owner_user_id, kind, target_id, payload, base_status, file_path, state,
+           attempts, next_try_at, last_error, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        row.id,
+        row.system,
+        row.owner_user_id,
+        row.kind,
+        row.target_id,
+        row.payload,
+        row.base_status,
+        row.file_path,
+        row.state,
+        row.attempts,
+        row.next_try_at,
+        row.last_error,
+        row.created_at,
+        row.updated_at,
+      );
+      if (input.optimistic) await saveDetail(input.owner, input.optimistic);
+      tickets.set(input.ticketId, input.owner);
+    }
+    for (const [ticketId, owner] of tickets) {
+      await recount(database, owner, ticketId);
+    }
+  });
+  return rows;
+}
+
 /** The store the replay pass uses (child 0001, Replay). */
 export const outboxStore: OutboxStore = {
   async dueTickets(owner, now) {
@@ -200,6 +262,59 @@ export const outboxStore: OutboxStore = {
   async saveDetail(owner, detail) {
     await saveDetail(owner, detail);
   },
+  async rewriteTimeEntryId(owner, ticketId, oldEntryId, newEntryId) {
+    const database = await vrmsDb();
+    await vrmsTransaction(database, async () => {
+      const waiting = await database.getAllAsync<OutboxRow>(
+        `SELECT * FROM sync_outbox
+          WHERE owner_user_id = ? AND target_id = ? AND kind IN ('time.start', 'time.pause') AND state <> 'not_applied'`,
+        owner,
+        ticketId,
+      );
+      const updatedAt = new Date().toISOString();
+      for (const row of waiting) {
+        const parsed = JSON.parse(row.payload) as TimeStartPayload | TimePausePayload;
+        if (parsed.entryId !== oldEntryId) continue;
+        await database.runAsync(
+          'UPDATE sync_outbox SET payload = ?, updated_at = ? WHERE id = ?',
+          JSON.stringify({ ...parsed, entryId: newEntryId }),
+          updatedAt,
+          row.id,
+        );
+      }
+    });
+  },
+  async recordTrimmedNote(owner, ticketId, sourceRowId, kind, reason) {
+    const database = await vrmsDb();
+    const at = new Date().toISOString();
+    const id = `trimmed-${sourceRowId}`;
+    await database.runAsync(
+      `INSERT OR REPLACE INTO sync_outbox
+        (id, system, owner_user_id, kind, target_id, payload, base_status, file_path, state,
+         attempts, next_try_at, last_error, created_at, updated_at)
+        VALUES (?, 'vrms', ?, ?, ?, ?, NULL, NULL, 'not_applied', 0, ?, ?, ?, ?)`,
+      id,
+      owner,
+      kind,
+      ticketId,
+      JSON.stringify({ trimmed: true }),
+      at,
+      reason,
+      at,
+      at,
+    );
+  },
+  async applyTimeStart(owner, ticketId, answer, payload) {
+    await patchCachedTicket<TicketDetail>(owner, ticketId, (ticket) => patchTicketTimeStart(ticket, answer, payload));
+  },
+  async applyTimePause(owner, ticketId, answer, payload) {
+    await patchCachedTicket<TicketDetail>(owner, ticketId, (ticket) => patchTicketTimePause(ticket, answer, payload));
+  },
+  async applyTimeSwitched(owner, switched, endedAt) {
+    await patchCachedTicket<TicketDetail>(owner, switched.ticketId, (ticket) =>
+      patchTicketTimeSwitched(ticket, switched.entryId, endedAt),
+    );
+  },
 };
 
 /** App start: a row left `sending` means the app died mid send; every kind is safe to resend. */
@@ -266,6 +381,15 @@ export async function waitingRowsFor(owner: string, ticketId: string): Promise<O
     "SELECT * FROM sync_outbox WHERE owner_user_id = ? AND target_id = ? AND state <> 'not_applied' ORDER BY created_at",
     owner,
     ticketId,
+  );
+}
+
+/** Spec 0039: every waiting row of this person across all tickets (for computing clock state). */
+export async function allWaitingRows(owner: string): Promise<OutboxRow[]> {
+  const database = await vrmsDb();
+  return database.getAllAsync<OutboxRow>(
+    "SELECT * FROM sync_outbox WHERE owner_user_id = ? AND state <> 'not_applied' ORDER BY created_at, id",
+    owner,
   );
 }
 

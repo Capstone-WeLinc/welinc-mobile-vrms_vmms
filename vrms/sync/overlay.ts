@@ -23,15 +23,16 @@ export function applyWaiting<T extends TicketView | TicketDetail>(ticket: T, row
   let shown: T = ticket;
   for (const row of pending(rows)) {
     if (row.kind === 'ticket.status') {
-      const { status } = JSON.parse(row.payload) as MovePayload;
+      const payload = JSON.parse(row.payload) as MovePayload;
+      const { status } = payload;
       const started =
         status === 'IN_PROGRESS' && 'workStartedAt' in shown && !shown.workStartedAt
-          ? { workStartedAt: row.created_at }
+          ? { workStartedAt: typeof payload.clockAt === 'string' ? payload.clockAt : row.created_at }
           : {};
       shown = { ...shown, status, ...started };
     } else if (row.kind === 'ticket.step') {
       const step = JSON.parse(row.payload) as StepPayload;
-      shown = withStep(shown, step.issueId, step.stepId, step.checked ? row.created_at : null);
+      shown = withStep(shown, step.issueId, step.stepId, step.checked ? (step.at ?? row.created_at) : null);
     }
   }
   return shown;

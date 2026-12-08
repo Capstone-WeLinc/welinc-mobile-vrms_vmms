@@ -1,8 +1,10 @@
 import { isAxiosError } from 'axios';
 
-import type { TicketDetail } from '../types';
+import { formatTrimmedNote } from '../logic/timeLog';
+import type { TicketDetail, TimePauseResponse, TimeStartResponse, TimeSwitched } from '../types';
 import {
   LATER_MOVE_REASON,
+  LATER_TIME_REASON,
   checklistDecision,
   failureOutcome,
   moveDecision,
@@ -15,6 +17,8 @@ import {
   type PhotoMovePayload,
   type PhotoRemovePayload,
   type SuggestionPayload,
+  type TimePausePayload,
+  type TimeStartPayload,
   type TransferRequestPayload,
   type TransferWithdrawPayload,
 } from './replayRules';
@@ -36,6 +40,17 @@ export interface OutboxStore {
   saveDetail(owner: string, detail: TicketDetail): Promise<void>;
   /** A sent tick goes into the cached ticket before its row goes, so no screen redraws the old step. */
   applyStep(owner: string, ticketId: string, step: StepPayload, checkedAt: string | null): Promise<void>;
+  // Spec 0039: optional so pre-existing test fakes keep working without change
+  /** AC-5: rewrite waiting time rows' entryId on this ticket when the server answered alreadyRunning. */
+  rewriteTimeEntryId?(owner: string, ticketId: string, oldEntryId: string, newEntryId: string): Promise<void>;
+  /** AC-12: keep a dismissible note in the ticket's Not applied list when the server trimmed an overlap. */
+  recordTrimmedNote?(owner: string, ticketId: string, sourceRowId: string, kind: 'time.start' | 'time.pause', reason: string): Promise<void>;
+  /** Part 1.9 fallback: patch cached ticket if the detail read fails after time.start succeeded. */
+  applyTimeStart?(owner: string, ticketId: string, answer: TimeStartResponse, payload: TimeStartPayload): Promise<void>;
+  /** Part 1.9 fallback: patch cached ticket if the detail read fails after time.pause succeeded. */
+  applyTimePause?(owner: string, ticketId: string, answer: TimePauseResponse, payload: TimePausePayload): Promise<void>;
+  /** Patch a switched-away ticket in cache if refreshing it fails. */
+  applyTimeSwitched?(owner: string, switched: TimeSwitched, endedAt: string): Promise<void>;
 }
 
 export interface ReplayApi {
@@ -58,6 +73,13 @@ export interface ReplayApi {
   withdrawTransfer(body: TransferWithdrawPayload): Promise<void>;
   /** `POST /vrms/knowledge/suggestions`. */
   suggest(body: SuggestionPayload): Promise<void>;
+  // Spec 0039
+  /** `POST /vrms/repairs/:id/time/start`. */
+  startTime?(ticketId: string, body: TimeStartPayload): Promise<TimeStartResponse>;
+  /** `POST /vrms/repairs/:id/time/pause`. */
+  pauseTime?(ticketId: string, body: TimePausePayload): Promise<TimePauseResponse>;
+  /** Called when the server paused another truck during a start or status move. */
+  onClockSwitched?(switched: TimeSwitched): void;
 }
 
 export type PassResult = { sent: number; notApplied: number; waiting: number };
@@ -70,10 +92,10 @@ function failureOf(error: unknown): Failure {
     const message = typeof data?.message === 'string' ? data.message : Array.isArray(data?.message) ? String(data.message[0]) : null;
     return { status: error.response?.status, message, code: typeof data?.code === 'string' ? data.code : null };
   }
-  const fake = error as { status?: unknown; message?: unknown; code?: unknown } | null;
+  const fake = error as { status?: unknown; serverMessage?: unknown; message?: unknown; code?: unknown } | null;
   return {
     status: typeof fake?.status === 'number' ? fake.status : undefined,
-    message: null,
+    message: typeof fake?.serverMessage === 'string' ? fake.serverMessage : null,
     code: typeof fake?.code === 'string' ? fake.code : null,
   };
 }
@@ -102,19 +124,31 @@ async function replayTicket(
 ): Promise<void> {
   const rows = await store.waitingRows(owner, ticketId);
   let moveFailed = false;
-  for (const row of rows) {
-    // AC-6: a move after a move that was not applied is not applied either
-    if (moveFailed && row.kind === 'ticket.status') {
+  const failedEntryIds = new Set<string>();
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index]!;
+    // AC-6 & spec 0039 AC-13: a move or time row after a move that was not applied is not applied either
+    if (moveFailed && (row.kind === 'ticket.status' || row.kind === 'time.start' || row.kind === 'time.pause')) {
       await store.notApplied(row.id, LATER_MOVE_REASON);
       result.notApplied += 1;
       continue;
     }
+    // Spec 0039 AC-13: a pause whose start was not applied is not applied either
+    if (row.kind === 'time.pause') {
+      const pause = JSON.parse(row.payload) as TimePausePayload;
+      if (failedEntryIds.has(pause.entryId)) {
+        await store.notApplied(row.id, LATER_TIME_REASON);
+        result.notApplied += 1;
+        continue;
+      }
+    }
     await store.markSending(row.id);
     try {
-      const outcome = await sendRow(owner, row, store, api);
-      if (outcome === 'not_applied') {
+      const outcome = await sendRow(owner, row, rows, index, store, api);
+      if (outcome.kind === 'not_applied') {
         result.notApplied += 1;
-        if (row.kind === 'ticket.status') moveFailed = true;
+        if (outcome.blockMoves) moveFailed = true;
+        if (outcome.failedEntryId) failedEntryIds.add(outcome.failedEntryId);
         continue;
       }
       await store.remove(row);
@@ -131,23 +165,85 @@ async function replayTicket(
         const attempts = row.attempts + 1;
         await store.retryLater(row.id, attempts, nextTryAt(attempts, now), ending.error);
         // In order: the rest of this ticket waits for this row (AC-5)
-        result.waiting += rows.length - rows.indexOf(row);
+        result.waiting += rows.length - index;
         return;
       }
       await store.notApplied(row.id, ending.reason);
       result.notApplied += 1;
-      if (row.kind === 'ticket.status') moveFailed = true;
+      if (row.kind === 'ticket.status') {
+        moveFailed = true;
+        const move = JSON.parse(row.payload) as MovePayload;
+        if (typeof move.clockEntryId === 'string') failedEntryIds.add(move.clockEntryId);
+      } else if (row.kind === 'time.start') {
+        // Standalone time.start failure blocks only pauses for its entryId, never later moves/ticks/photos
+        const start = JSON.parse(row.payload) as TimeStartPayload;
+        failedEntryIds.add(start.entryId);
+      }
     }
   }
 }
 
-/** Sends one row. Answers 'not_applied' when the replay check refused it (already recorded). */
+type SendOutcome = { kind: 'done' } | { kind: 'not_applied'; blockMoves?: boolean; failedEntryId?: string };
+
+async function syncSwitched(
+  owner: string,
+  switched: TimeSwitched,
+  endedAt: string,
+  store: OutboxStore,
+  api: ReplayApi,
+): Promise<void> {
+  const other = await api.readTicket(switched.ticketId).catch(() => null);
+  if (other) await store.saveDetail(owner, other).catch(() => undefined);
+  else await store.applyTimeSwitched?.(owner, switched, endedAt).catch(() => undefined);
+  api.onClockSwitched?.(switched);
+}
+
+async function sendTimeStart(
+  owner: string,
+  row: OutboxRow,
+  payload: TimeStartPayload,
+  rows: OutboxRow[],
+  index: number,
+  store: OutboxStore,
+  api: ReplayApi,
+): Promise<void> {
+  if (!api.startTime) throw new Error('startTime is not configured');
+  const answer = await api.startTime(row.target_id, payload);
+  // AC-5: alreadyRunning rewrites this ticket's waiting time rows (both in DB and in this pass's memory)
+  if (answer.alreadyRunning && answer.entry && answer.entry.id !== payload.entryId) {
+    const newId = answer.entry.id;
+    await store.rewriteTimeEntryId?.(owner, row.target_id, payload.entryId, newId);
+    for (let j = index + 1; j < rows.length; j += 1) {
+      const later = rows[j]!;
+      if (later.kind !== 'time.start' && later.kind !== 'time.pause') continue;
+      const parsed = JSON.parse(later.payload) as TimeStartPayload | TimePausePayload;
+      if (parsed.entryId === payload.entryId) {
+        later.payload = JSON.stringify({ ...parsed, entryId: newId });
+      }
+    }
+  }
+  // AC-12: trimmed overlap becomes a dismissible note; the row still counts as sent
+  if (answer.trimmed && answer.trimmed.length > 0) {
+    await store.recordTrimmedNote?.(owner, row.target_id, row.id, 'time.start', formatTrimmedNote(answer.trimmed));
+  }
+  // Part 1.9: save fresh detail before removing the row; patch cache if the read fails
+  const fresh = await api.readTicket(row.target_id).catch(() => null);
+  if (fresh) await store.saveDetail(owner, fresh);
+  else await store.applyTimeStart?.(owner, row.target_id, answer, payload);
+  if (answer.switched) {
+    await syncSwitched(owner, answer.switched, answer.entry?.startedAt ?? payload.at, store, api);
+  }
+}
+
+/** Sends one row. Answers `not_applied` when the replay check refused it (already recorded). */
 async function sendRow(
   owner: string,
   row: OutboxRow,
+  rows: OutboxRow[],
+  index: number,
   store: OutboxStore,
   api: ReplayApi,
-): Promise<'done' | 'not_applied'> {
+): Promise<SendOutcome> {
   // A photo can unblock the next move, so the cached ticket takes the server's fresh moves. The
   // photo is already stored: a failed read here must not send it again.
   const refresh = async () => {
@@ -160,26 +256,70 @@ async function sendRow(
     const current = await api.readTicket(row.target_id);
     const decision = moveDecision(row.base_status, payload.status, current.status);
     if (decision.action === 'done') {
+      // Spec 0039, Part 1.4: move was already done (e.g. started on web), keep the clock start
+      if (payload.status === 'IN_PROGRESS' && typeof payload.clockEntryId === 'string' && typeof payload.clockAt === 'string') {
+        const startPayload: TimeStartPayload = {
+          entryId: payload.clockEntryId,
+          at: payload.clockAt,
+          source: payload.clockSource ?? 'PHONE',
+        };
+        try {
+          await sendTimeStart(owner, row, startPayload, rows, index, store, api);
+          return { kind: 'done' };
+        } catch (error) {
+          const failure = failureOf(error);
+          const ending = failureOutcome('time.start', failure.status, failure.message, failure.code);
+          if (ending.outcome === 'retry') throw error;
+          await store.saveDetail(owner, current);
+          if (ending.outcome === 'done') return { kind: 'done' };
+          await store.notApplied(row.id, ending.reason);
+          return { kind: 'not_applied', failedEntryId: startPayload.entryId };
+        }
+      }
       await store.saveDetail(owner, current);
-      return 'done';
+      return { kind: 'done' };
     }
     if (decision.action === 'not_applied') {
       await store.saveDetail(owner, current);
       await store.notApplied(row.id, decision.reason);
-      return 'not_applied';
+      return {
+        kind: 'not_applied',
+        blockMoves: true,
+        failedEntryId: typeof payload.clockEntryId === 'string' ? payload.clockEntryId : undefined,
+      };
     }
     const updated = await api.move(row.target_id, { ...payload, lastUpdatedAt: current.updatedAt });
     await store.saveDetail(owner, updated);
-    return 'done';
+    if (updated.clockSwitched) {
+      await syncSwitched(owner, updated.clockSwitched, payload.clockAt ?? updated.updatedAt, store, api);
+    }
+    return { kind: 'done' };
+  }
+  if (row.kind === 'time.start') {
+    const payload = JSON.parse(row.payload) as TimeStartPayload;
+    await sendTimeStart(owner, row, payload, rows, index, store, api);
+    return { kind: 'done' };
+  }
+  if (row.kind === 'time.pause') {
+    if (!api.pauseTime) throw new Error('pauseTime is not configured');
+    const payload = JSON.parse(row.payload) as TimePausePayload;
+    const answer = await api.pauseTime(row.target_id, payload);
+    if (answer.trimmed && answer.trimmed.length > 0) {
+      await store.recordTrimmedNote?.(owner, row.target_id, row.id, 'time.pause', formatTrimmedNote(answer.trimmed));
+    }
+    const fresh = await api.readTicket(row.target_id).catch(() => null);
+    if (fresh) await store.saveDetail(owner, fresh);
+    else await store.applyTimePause?.(owner, row.target_id, answer, payload);
+    return { kind: 'done' };
   }
   if (row.kind === 'ticket.step') {
     // AC-7: last write wins. The cache takes the server's tick before the row is removed: without
     // it the screen redrew the old cached copy with no waiting row, and the tick undid itself.
     const step = JSON.parse(row.payload) as StepPayload;
     const answer = await api.tick(row.target_id, step);
-    const checkedAt = answer ? answer.checkedAt : step.checked ? row.created_at : null;
+    const checkedAt = answer ? answer.checkedAt : step.checked ? (step.at ?? row.created_at) : null;
     await store.applyStep(owner, row.target_id, step, checkedAt);
-    return 'done';
+    return { kind: 'done' };
   }
   if (row.kind === 'ticket.checklist') {
     const payload = JSON.parse(row.payload) as ChecklistPayload;
@@ -192,20 +332,20 @@ async function sendRow(
     if (decision.action === 'not_applied') {
       await store.saveDetail(owner, current);
       await store.notApplied(row.id, decision.reason);
-      return 'not_applied';
+      return { kind: 'not_applied' };
     }
     await store.saveDetail(owner, decision.action === 'done' ? current : await api.saveChecklist(row.target_id, decision.body));
-    return 'done';
+    return { kind: 'done' };
   }
   if (row.kind === 'photo.move') {
     await api.movePhoto(row.target_id, JSON.parse(row.payload) as PhotoMovePayload);
     await refresh();
-    return 'done';
+    return { kind: 'done' };
   }
   if (row.kind === 'photo.remove') {
     await api.removePhoto(row.target_id, JSON.parse(row.payload) as PhotoRemovePayload);
     await refresh();
-    return 'done';
+    return { kind: 'done' };
   }
   if (row.kind === 'transfer.request' || row.kind === 'transfer.withdraw') {
     if (row.kind === 'transfer.request') {
@@ -215,18 +355,18 @@ async function sendRow(
     }
     // The ticket's Transfer asked card reads the detail's transferRequest (AC-21)
     await store.saveDetail(owner, await api.readTicket(row.target_id));
-    return 'done';
+    return { kind: 'done' };
   }
   if (row.kind === 'knowledge.suggestion') {
     await api.suggest(JSON.parse(row.payload) as SuggestionPayload);
-    return 'done';
+    return { kind: 'done' };
   }
   // AC-8: the same file and the group and time fixed when it was taken
   if (!row.file_path) {
     await store.notApplied(row.id, 'Not applied: the photo file is missing');
-    return 'not_applied';
+    return { kind: 'not_applied' };
   }
   await api.uploadPhoto(row.target_id, row.file_path, JSON.parse(row.payload) as PhotoPayload);
   await refresh();
-  return 'done';
+  return { kind: 'done' };
 }
