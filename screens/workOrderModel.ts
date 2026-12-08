@@ -57,12 +57,12 @@ export type InspectionItem = {
 
 export type InspectionReview = {
   outcome: "PASS" | "FAILED" | "NOT_CHECKED" | "REJECTED";
-  items: Array<{
+  items: {
     id: string;
     label: string;
     status: Exclude<InspectionItem["status"], "pending">;
     note: string;
-  }>;
+  }[];
   remarks: string;
   actorId: string;
   reviewedAt: string;

@@ -15,6 +15,11 @@ import {
 import {
   wasInProgressBeforeOverdue,
 } from "./workOrderDashboardFilter";
+import {
+  findActiveWorkOrderBlockers,
+  formatQueueBlockerSummary,
+  isStartBlockedByWorkOrderQueue,
+} from "./workOrderQueue";
 import { formatWorkOrderDate as formatReadableDate } from "../services/workOrderDates";
 import { isLaterDateOnly, isValidDateOnly } from "./scheduleExtensionDate";
 import { buildWorkOrderPdfHtml } from "./workOrderPdf";
@@ -1375,21 +1380,13 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   if (selectedOrder) {
     const canManuallyStart = ["Pending", "Due", "Overdue", "Rejected", "Returned", "For Repair"].includes(selectedOrder.status) &&
       !selectedOrder.mechanicSubmitted;
-    const vehicleKey = selectedOrder.plate.trim().toUpperCase();
-    const activeBlockers = vehicleKey
-      ? workOrders.filter((order) => {
-          if (order.id === selectedOrder.id || order.plate.trim().toUpperCase() !== vehicleKey) return false;
-          return order.status === "In Progress" ||
-            order.status === "Done" ||
-            order.status === "For Verification" ||
-            (order.status === "Overdue" && wasInProgressBeforeOverdue(order.workOrderProgress));
-        })
-      : [];
-    const queueBlocked = isMechanicRole && canManuallyStart && activeBlockers.length > 0;
-    const blockerSummary = activeBlockers
-      .slice(0, 2)
-      .map((order) => `${order.number} (${order.status === "Done" || order.status === "For Verification" ? "awaiting review" : "in progress"})`)
-      .join(", ");
+    const activeBlockers = findActiveWorkOrderBlockers(selectedOrder, workOrders);
+    const queueBlocked = isStartBlockedByWorkOrderQueue({
+      isMechanic: isMechanicRole,
+      canStart: canManuallyStart,
+      blockers: activeBlockers,
+    });
+    const blockerSummary = formatQueueBlockerSummary(activeBlockers);
     const remainingBlockers = activeBlockers.length - Math.min(activeBlockers.length, 2);
     const startDateReached = isWorkOrderStartDateReached(selectedOrder.startDate);
     const mechanicOrderLocked =
