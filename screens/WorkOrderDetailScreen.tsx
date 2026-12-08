@@ -1375,6 +1375,22 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   if (selectedOrder) {
     const canManuallyStart = ["Pending", "Due", "Overdue", "Rejected", "Returned", "For Repair"].includes(selectedOrder.status) &&
       !selectedOrder.mechanicSubmitted;
+    const vehicleKey = selectedOrder.plate.trim().toUpperCase();
+    const activeBlockers = vehicleKey
+      ? workOrders.filter((order) => {
+          if (order.id === selectedOrder.id || order.plate.trim().toUpperCase() !== vehicleKey) return false;
+          return order.status === "In Progress" ||
+            order.status === "Done" ||
+            order.status === "For Verification" ||
+            (order.status === "Overdue" && wasInProgressBeforeOverdue(order.workOrderProgress));
+        })
+      : [];
+    const queueBlocked = isMechanicRole && canManuallyStart && activeBlockers.length > 0;
+    const blockerSummary = activeBlockers
+      .slice(0, 2)
+      .map((order) => `${order.number} (${order.status === "Done" || order.status === "For Verification" ? "awaiting review" : "in progress"})`)
+      .join(", ");
+    const remainingBlockers = activeBlockers.length - Math.min(activeBlockers.length, 2);
     const startDateReached = isWorkOrderStartDateReached(selectedOrder.startDate);
     const mechanicOrderLocked =
       isMechanicRole &&
@@ -1436,7 +1452,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     const showAction = !isChiefMechanicRole || (canChiefReviewSelectedOrder && activeStep === "inspection");
     const actionDisabled = savingAction || selectedOrder.status === "Completed" || selectedOrder.status === "Cancelled" ||
       (isChiefMechanicRole && (!selectedOrder.mechanicSubmitted || inspectionRemark === "Unverified")) ||
-      (isMechanicRole && selectedOrder.mechanicSubmitted) ||
+      (isMechanicRole && selectedOrder.mechanicSubmitted) || queueBlocked ||
       (isMechanicRole && canManuallyStart && !startDateReached);
     const actionLabel = savingAction
       ? "Saving…"
@@ -1544,6 +1560,14 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                 ) : (
                   <Text style={styles.offPath}>{track.label}</Text>
                 )}
+                {queueBlocked ? (
+                  <View style={styles.queueNotice}>
+                    <Text style={styles.queueTitle}>Waiting for active work to close</Text>
+                    <Text style={styles.queueBody}>
+                      {blockerSummary || "Another work order"}{remainingBlockers > 0 ? `, and ${remainingBlockers} more` : ""} must be completed and reviewed first. This order stays {statusText(selectedOrder.status)} with its due information unchanged. Pull down to refresh after the active work closes; it will not start automatically.
+                    </Text>
+                  </View>
+                ) : null}
                 {isMechanicRole && selectedOrder.rejectionRemarks.trim() ? (
                   <View style={styles.remark}>
                     <Text style={styles.remarkTitle}>Sent back by the chief</Text>
@@ -2377,6 +2401,9 @@ const styles = StyleSheet.create({
   remark: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: ui.backRow, borderWidth: 1, borderColor: ui.backRing },
   remarkTitle: { fontSize: 13, fontWeight: "700", color: ui.soonFg },
   remarkText: { fontSize: 15, color: ui.ink, marginTop: 2 },
+  queueNotice: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: ui.soonBg, borderWidth: 1, borderColor: ui.backRing, gap: 4 },
+  queueTitle: { fontSize: 14, fontWeight: "700", color: ui.soonFg },
+  queueBody: { fontSize: 14, lineHeight: 20, color: ui.ink },
   section: { paddingHorizontal: 16, paddingTop: 14, gap: 12 },
   card: { backgroundColor: ui.card, borderRadius: radius.card, padding: 16 },
   listCard: { paddingVertical: 4 },
