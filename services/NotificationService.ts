@@ -14,14 +14,22 @@ export interface MaintenanceNotification {
     | "ESCALATION"
     | "CRITICAL_ESCALATION"
     | "REPORT"
+    | "VRMS_REFERRAL_ACCEPTED"
+    | "VRMS_FUEL_REFERRAL_ACCEPTED"
+    | "VRMS_REFERRAL_REJECTED"
+    | "VRMS_REPAIR_COMPLETED_REVIEW"
+    | "VRMS_REPAIR_CANCELLED_FOLLOWUP"
+    | "BMS_ODOMETER_REVIEW"
+    | "BMS_DEFECT_REVIEW"
     | "GENERAL";
   message: string;
   title: string;
   severity?: string;
+  eventCode?: string | null;
   createdAt: string;
   readAt: string | null;
   source: "maintenance" | "general";
-  category: "MAINTENANCE" | "FUEL" | "REPORT" | "GENERAL";
+  category: "MAINTENANCE" | "FUEL" | "REPORT" | "INTEGRATION" | "GENERAL";
   actionTarget: { type: string; id: string | null } | null;
 }
 
@@ -30,6 +38,24 @@ export interface NotificationInboxPage {
   nextCursor: string | null;
   counts: { total: number; unread: number };
 }
+
+export interface VmmsNotificationPreferences {
+  inApp: true;
+  required: { email: true; push: true };
+  optional: {
+    odometerReminder: { email: boolean; push: boolean };
+    scheduledReport: { email: boolean; push: boolean };
+    systemAnnouncement: { email: boolean; push: boolean };
+  };
+}
+
+export type OptionalNotificationPreferenceKey =
+  | "odometerReminderEmail"
+  | "odometerReminderPush"
+  | "scheduledReportEmail"
+  | "scheduledReportPush"
+  | "systemAnnouncementEmail"
+  | "systemAnnouncementPush";
 
 export interface FuelAnomalyApproval {
   id: string;
@@ -60,7 +86,18 @@ function notificationKind(item: {
   category: MaintenanceNotification["category"];
   title: string;
   severity?: string;
+  eventCode?: string | null;
 }): MaintenanceNotification["kind"] {
+  const eventKinds: Record<string, MaintenanceNotification["kind"]> = {
+    VRMS_REFERRAL_ACCEPTED: "VRMS_REFERRAL_ACCEPTED",
+    VRMS_FUEL_REFERRAL_ACCEPTED: "VRMS_FUEL_REFERRAL_ACCEPTED",
+    VRMS_REFERRAL_REJECTED: "VRMS_REFERRAL_REJECTED",
+    VRMS_REPAIR_COMPLETED_REVIEW: "VRMS_REPAIR_COMPLETED_REVIEW",
+    VRMS_REPAIR_CANCELLED_FOLLOWUP: "VRMS_REPAIR_CANCELLED_FOLLOWUP",
+    BMS_ODOMETER_REVIEW: "BMS_ODOMETER_REVIEW",
+    BMS_DEFECT_REVIEW: "BMS_DEFECT_REVIEW",
+  };
+  if (item.eventCode && eventKinds[item.eventCode]) return eventKinds[item.eventCode];
   if (item.severity?.toLowerCase() === "critical") return "CRITICAL_ESCALATION";
   if (item.source === "maintenance") {
     if (item.title === "New maintenance assignment") return "CREATED";
@@ -81,6 +118,7 @@ export async function getNotifications(cursor?: string): Promise<NotificationInb
       id: string;
       source: "general" | "maintenance";
       category: MaintenanceNotification["category"];
+      eventCode?: string | null;
       title: string;
       message: string;
       severity?: string;
@@ -122,6 +160,26 @@ export async function markNotificationRead(
 
 export async function markAllNotificationsRead(): Promise<void> {
   await api.patch("/notifications/inbox/read-all");
+}
+
+export async function getVmmsNotificationPreferences(): Promise<VmmsNotificationPreferences> {
+  const response = await api.get<VmmsNotificationPreferences>("/notifications/preferences");
+  return response.data;
+}
+
+export async function updateVmmsNotificationPreferences(
+  preference: Partial<Record<OptionalNotificationPreferenceKey, boolean>>,
+): Promise<VmmsNotificationPreferences> {
+  const response = await api.patch<VmmsNotificationPreferences>("/notifications/preferences", preference);
+  return response.data;
+}
+
+export async function registerVmmsPushToken(expoToken: string, platform: "ios" | "android"): Promise<void> {
+  await api.post("/notifications/push-devices", { expoToken, platform });
+}
+
+export async function unregisterVmmsPushToken(expoToken: string): Promise<void> {
+  await api.delete("/notifications/push-devices", { data: { expoToken } });
 }
 
 export async function getFuelAnomalyApprovals(): Promise<FuelAnomalyApproval[]> {

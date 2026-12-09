@@ -24,6 +24,8 @@ export type ShellRender = {
   screen: (key: Exclude<ScreenKey, "repairs">) => ReactNode;
   /** Profile > Repair notifications (AC-33). */
   repairNotifications: (goBack: () => void) => ReactNode;
+  /** Profile > VMMS notification channel settings. */
+  vmmsNotificationSettings: (goBack: () => void) => ReactNode;
   /** Inbox > Fuel approvals, for VMMS's chief mechanic. */
   fuelApprovals: (goBack: () => void) => ReactNode;
   /** Profile > Personal details and Password and security (AC-33). */
@@ -79,6 +81,9 @@ function ProfileHome() {
 }
 function RepairNotificationsRoute({ navigation }: NativeStackScreenProps<ProfileStackParams, "RepairNotifications">) {
   return <>{useShellRender().repairNotifications(() => navigation.goBack())}</>;
+}
+function VmmsNotificationSettingsRoute({ navigation }: NativeStackScreenProps<ProfileStackParams, "VmmsNotificationSettings">) {
+  return <>{useShellRender().vmmsNotificationSettings(() => navigation.goBack())}</>;
 }
 function FuelApprovalsRoute({ navigation }: NativeStackScreenProps<InboxStackParams, "FuelApprovals">) {
   return <>{useShellRender().fuelApprovals(() => navigation.goBack())}</>;
@@ -146,6 +151,7 @@ function ProfileTab() {
     <ProfileStack.Navigator screenOptions={stackOptions} screenLayout={screenLayout}>
       <ProfileStack.Screen name="ProfileHome" component={ProfileHome} />
       <ProfileStack.Screen name="RepairNotifications" component={RepairNotificationsRoute} />
+      <ProfileStack.Screen name="VmmsNotificationSettings" component={VmmsNotificationSettingsRoute} />
       <ProfileStack.Screen name="PersonalDetails" component={PersonalDetailsRoute} options={formOptions} />
       <ProfileStack.Screen name="ChangePassword" component={ChangePasswordRoute} options={formOptions} />
     </ProfileStack.Navigator>

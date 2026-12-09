@@ -1,8 +1,11 @@
-import { ChevronRight, LockKeyhole, LogOut, UserRound, Wrench, type LucideIcon } from "lucide-react-native";
+import { useEffect, useState } from "react";
+import { BellRing, ChevronRight, LockKeyhole, LogOut, UserRound, Wrench, type LucideIcon } from "lucide-react-native";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { AuthenticatedUser } from "../services/AuthService";
+import { getVmmsNotificationPreferences, type VmmsNotificationPreferences } from "../services/NotificationService";
 import { repairsSummary, type VrmsPreferencesSource } from "../services/repairNotifications";
+import { vmmsMobileNotificationSummary, type VmmsMobileRole } from "../services/vmmsNotificationSettings";
 import { Card, Divider, Row, SectionHead } from "../vrms/ui/primitives";
 import { radius, type, ui } from "../vrms/ui/tokens";
 
@@ -18,11 +21,30 @@ type Props = {
   onPassword: () => void;
   /** The Repairs notifications row, for a person who holds VRMS. */
   repairs?: { preferences: Pick<VrmsPreferencesSource, "view" | "error" | "pushPermission">; onOpen: () => void };
+  vmmsNotifications?: boolean;
+  onVmmsNotifications?: () => void;
   onLogout: () => void;
 };
 
-export function ProfileScreen({ user, roleLine, refreshing, onRefresh, onPersonalDetails, onPassword, repairs, onLogout }: Props) {
+export function ProfileScreen({ user, roleLine, refreshing, onRefresh, onPersonalDetails, onPassword, repairs, vmmsNotifications = false, onVmmsNotifications, onLogout }: Props) {
   const summary = repairs ? repairsRow(repairs.preferences) : null;
+  const [notificationPreferences, setNotificationPreferences] = useState<VmmsNotificationPreferences | null>(null);
+  const [notificationLoadError, setNotificationLoadError] = useState(false);
+  useEffect(() => {
+    if (!vmmsNotifications) return;
+    let active = true;
+    setNotificationPreferences(null);
+    setNotificationLoadError(false);
+    void getVmmsNotificationPreferences()
+      .then((preferences) => { if (active) setNotificationPreferences(preferences); })
+      .catch(() => { if (active) setNotificationLoadError(true); });
+    return () => { active = false; };
+  }, [user.id, vmmsNotifications]);
+  const vmmsRole = user.roles.find((item) => item.system === "VMMS")?.role;
+  const vmmsRoleForSettings: VmmsMobileRole = vmmsRole === "CHIEF_MECHANIC" ? "CHIEF_MECHANIC" : "MECHANIC";
+  const vmmsSummary = notificationPreferences
+    ? vmmsMobileNotificationSummary(notificationPreferences, vmmsRoleForSettings)
+    : notificationLoadError ? "Couldn't load. Tap to try again." : "Loading alert preferences...";
   return (
     <ScrollView
       style={styles.page}
@@ -47,11 +69,13 @@ export function ProfileScreen({ user, roleLine, refreshing, onRefresh, onPersona
         <SettingRow icon={LockKeyhole} title="Password and security" caption="Change your password" onPress={onPassword} />
       </Card>
 
-      {repairs && summary ? (
+      {(repairs && summary) || vmmsNotifications ? (
         <>
           <SectionHead title="Notifications" />
           <Card style={styles.inset}>
-            <SettingRow icon={Wrench} title="Repairs" caption={summary.text} warn={summary.warn} onPress={repairs.onOpen} />
+            {repairs && summary ? <SettingRow icon={Wrench} title="Repairs" caption={summary.text} warn={summary.warn} onPress={repairs.onOpen} /> : null}
+            {repairs && summary && vmmsNotifications ? <Divider inset={66} /> : null}
+            {vmmsNotifications ? <SettingRow icon={BellRing} title="Maintenance" caption={vmmsSummary} onPress={onVmmsNotifications ?? (() => undefined)} /> : null}
           </Card>
         </>
       ) : null}

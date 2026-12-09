@@ -30,6 +30,13 @@ const labels = {
   CRITICAL_ESCALATION: "Critical escalation",
   REPORT: "Fleet report",
   GENERAL: "Notification",
+  VRMS_REFERRAL_ACCEPTED: "Repair referral accepted",
+  VRMS_FUEL_REFERRAL_ACCEPTED: "Fuel referral accepted",
+  VRMS_REFERRAL_REJECTED: "Repair referral rejected",
+  VRMS_REPAIR_COMPLETED_REVIEW: "Repair complete · inspect work order",
+  VRMS_REPAIR_CANCELLED_FOLLOWUP: "Repair cancelled · follow up",
+  BMS_ODOMETER_REVIEW: "Trip odometer review",
+  BMS_DEFECT_REVIEW: "Pre-trip defect review",
 };
 
 // S5: sections folded on this run of the app; a fresh start opens them all again

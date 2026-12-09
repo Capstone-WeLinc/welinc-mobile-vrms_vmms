@@ -56,6 +56,13 @@ const MAINTENANCE_LOOKS: Record<MaintenanceNotification["kind"], EventLook> = {
   CRITICAL_ESCALATION: { icon: TriangleAlert, ...red },
   REPORT: { icon: FileText, ...grey },
   GENERAL: { icon: BellRing, ...grey },
+  VRMS_REFERRAL_ACCEPTED: { icon: ArrowLeftRight, ...green },
+  VRMS_FUEL_REFERRAL_ACCEPTED: { icon: Fuel, ...green },
+  VRMS_REFERRAL_REJECTED: { icon: ArrowLeftRight, ...amber },
+  VRMS_REPAIR_COMPLETED_REVIEW: { icon: ClipboardCheck, ...navy },
+  VRMS_REPAIR_CANCELLED_FOLLOWUP: { icon: ArrowLeftRight, ...amber },
+  BMS_ODOMETER_REVIEW: { icon: Gauge, ...navy },
+  BMS_DEFECT_REVIEW: { icon: TriangleAlert, ...amber },
 };
 
 export const repairLook = (type: string): EventLook => REPAIR_LOOKS[type] ?? { icon: Wrench, ...grey };

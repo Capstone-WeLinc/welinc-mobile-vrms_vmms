@@ -33,6 +33,8 @@ import { clearUserData, prepareForUser } from "./services/userData";
 import { applyDarkNavigationButtons, keepDarkNavigationButtons } from "./services/systemBars";
 import { setMonitoringUser } from "./services/monitoring";
 import { useNotifications } from "./services/useNotifications";
+import { registerVmmsPushDevice, registerVmmsPushDeviceIfAllowed, unregisterVmmsPushDevice } from "./services/vmmsPushDevice";
+import * as Notifications from "expo-notifications";
 import { useWorkOrderPlates } from "./services/useWorkOrderPlates";
 import { WorkOrderScreen } from "./screens/WorkOrderScreen";
 import { WorkOrderDepsProvider } from "./screens/workOrderDeps";
@@ -86,6 +88,7 @@ import { ShellToaster } from "./navigation/ShellToaster";
 import { useNetOffline } from "./services/useNetOffline";
 import { buildInboxRows, type VrmsInboxGroup } from "./services/inboxRows";
 import { RepairNotificationsScreen } from "./screens/RepairNotificationsScreen";
+import { VmmsNotificationSettingsScreen } from "./screens/VmmsNotificationSettingsScreen";
 import { notify, dismissNotify } from "./components/notify";
 
 // VRMS spec 0035, AC-21: pushes that arrive while the app is open still show
@@ -241,6 +244,7 @@ export default function App() {
     try {
       // VRMS spec 0035, AC-18: drop this phone from VRMS push first; bounded, never blocks sign out
       await unregisterPushDevice();
+      await unregisterVmmsPushDevice();
       await authService.recordLogout();
       await authService.clearSession();
       // Prevent one account from seeing another account's cached data.
@@ -304,6 +308,19 @@ export default function App() {
     });
     return () => sub.remove();
   }, [userId, holdsVrms]);
+
+  useEffect(() => {
+    if (!userId) return;
+    if (!holdsVmms) {
+      void unregisterVmmsPushDevice();
+      return;
+    }
+    void registerVmmsPushDevice().catch(() => undefined);
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void registerVmmsPushDeviceIfAllowed();
+    });
+    return () => sub.remove();
+  }, [userId, holdsVmms]);
 
   // AC-21: a tap on a VRMS push opens its ticket; one that arrives while open refreshes the list
   // Child 0002, AC-2: by name, on the Repairs stack; a tap before the navigator is ready waits for it
@@ -381,7 +398,7 @@ export default function App() {
     if (screen === "profile") void refreshProfile();
   };
 
-  const openProfileScreen = (screen: "PersonalDetails" | "ChangePassword" | "RepairNotifications") => {
+  const openProfileScreen = (screen: "PersonalDetails" | "ChangePassword" | "RepairNotifications" | "VmmsNotificationSettings") => {
     if (navigationRef.isReady()) navigationRef.navigate("profile", { screen });
   };
 
@@ -448,6 +465,31 @@ export default function App() {
         : notification.scheduleId;
     if (scheduleId) void openNotificationWorkOrder(scheduleId, "notifications");
   };
+
+  useEffect(() => {
+    if (!userId || !holdsVmms) return;
+    const openVmmsPush = (response: Notifications.NotificationResponse | null) => {
+      const data = response?.notification.request.content.data as {
+        system?: unknown;
+        actionType?: unknown;
+        actionTargetId?: unknown;
+      } | undefined;
+      if (data?.system !== "VMMS") return;
+      Notifications.clearLastNotificationResponse();
+      if (data.actionType === "MAINTENANCE_SCHEDULE" && typeof data.actionTargetId === "string") {
+        void openNotificationWorkOrder(data.actionTargetId, "notifications");
+      } else {
+        navigateTo("notifications");
+      }
+    };
+    try { openVmmsPush(Notifications.getLastNotificationResponse()); } catch { /* no launch response */ }
+    const tapped = Notifications.addNotificationResponseReceivedListener(openVmmsPush);
+    const received = Notifications.addNotificationReceivedListener((notification) => {
+      const data = notification.request.content.data as { system?: unknown } | undefined;
+      if (data?.system === "VMMS") void inbox.refresh();
+    });
+    return () => { tapped.remove(); received.remove(); };
+  }, [userId, holdsVmms, inbox.refresh]);
 
   const openDashboardWorkOrders = (filter: DashboardWorkOrderFilter) => {
     setDashboardWorkOrderFilter(filter);
@@ -628,6 +670,8 @@ export default function App() {
             onPersonalDetails={() => openProfileScreen("PersonalDetails")}
             onPassword={() => openProfileScreen("ChangePassword")}
             repairs={holdsVrms ? { preferences: vrmsPreferences, onOpen: () => openProfileScreen("RepairNotifications") } : undefined}
+            vmmsNotifications={holdsVmms}
+            onVmmsNotifications={() => openProfileScreen("VmmsNotificationSettings")}
             onLogout={confirmLogout}
           />
         )}
@@ -691,6 +735,7 @@ export default function App() {
           value={{
             screen: renderScreen,
             repairNotifications: (goBack) => <RepairNotificationsScreen source={vrmsPreferences} onBack={goBack} />,
+            vmmsNotificationSettings: (goBack) => <VmmsNotificationSettingsScreen role={user.roles.some((item) => item.system === "VMMS" && item.role === "CHIEF_MECHANIC") ? "CHIEF_MECHANIC" : "MECHANIC"} onBack={goBack} />,
             fuelApprovals: (goBack) => <FuelApprovalsScreen source={fuelApprovals} onBack={goBack} onRefresh={inbox.refresh} />,
             personalDetails: () => <PersonalDetailsScreen user={user} authService={authService} onSaved={setUser} />,
             changePassword: () => <ChangePasswordScreen authService={authService} />,
