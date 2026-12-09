@@ -239,11 +239,11 @@ const KnowledgeSheet = ({
             </View>
           ) : null}
           {repeat ? (
-            <View style={[styles.callout, { backgroundColor: '#e9ebf6' }]}>
-              <History size={18} color={ui.navy} strokeWidth={2.2} />
+            <View style={[styles.callout, { backgroundColor: ui.lateBg }]}>
+              <History size={18} color={ui.lateFg} strokeWidth={2.2} />
               <View style={{ flex: 1 }}>
-                <Text style={[styles.calloutTitle, { color: '#1e2350' }]}>Came back on this truck</Text>
-                <Text style={[styles.calloutText, { color: '#1e2350' }]}>
+                <Text style={[styles.calloutTitle, { color: ui.lateFg }]}>Came back on this truck</Text>
+                <Text style={[styles.calloutText, { color: ui.ink }]}>
                   {plate} had this {repeat.count} {repeat.count === 1 ? 'time' : 'times'}. Look past the usual cause.
                 </Text>
               </View>
