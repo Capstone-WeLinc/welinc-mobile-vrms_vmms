@@ -4,8 +4,8 @@ import type { TicketDetail } from '../types';
 
 // VRMS spec 0035 child 0002, AC-29: the chief's transfer decisions, sent directly (online only).
 
-export async function fetchRoster(): Promise<RosterRow[]> {
-  const { data } = await vrmsApi.get<RosterRow[]>('/vrms/mechanics/roster');
+export async function fetchRoster(garageId: string | null = null): Promise<RosterRow[]> {
+  const { data } = await vrmsApi.get<RosterRow[]>('/vrms/mechanics/roster', { params: garageId ? { garageId } : {} });
   return data;
 }
 

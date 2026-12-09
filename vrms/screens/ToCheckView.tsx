@@ -14,6 +14,7 @@ import { CheckedRows } from '../components/CheckedRows';
 import { FreshnessCaption } from '../components/FreshnessCaption';
 import { decisionFailure, withoutDecided } from '../logic/decisions';
 import { ago, firstName } from '../logic/format';
+import type { GarageRef } from '../logic/garagePick';
 import { duePill, hoursText } from '../logic/myTickets';
 import { keepSignedLink } from '../logic/photos';
 import { showsTransferQueue } from '../logic/permissions';
@@ -39,13 +40,15 @@ type Props = {
   onAllChecked: () => void;
   /** Goes up on a pull to refresh or a push. */
   pulled: number;
+  /** Spec 0046: the garage picked on this tab; null is all. */
+  garage: GarageRef | null;
 };
 
 const CHECKED_SHOWN = 3;
 
-export function ToCheckView({ onCount, navigation, checked, onAllChecked, pulled }: Props) {
+export function ToCheckView({ onCount, navigation, checked, onAllChecked, pulled, garage }: Props) {
   const { userId, offline, permissions } = useVrmsSession();
-  const signoff = useTicketList(userId, 'signoff');
+  const signoff = useTicketList(userId, 'signoff', '', true, garage);
   const [queue, setQueue] = useState<TransferQueue | null>(null);
   const [deciding, setDeciding] = useState<Deciding | null>(null);
   const decideSheet = useRef<SheetHandle>(null);

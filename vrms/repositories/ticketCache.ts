@@ -48,6 +48,7 @@ export type VrmsMetaKey =
   | 'vrms_recent_people'
   | 'vrms_transfer_options'
   | 'vrms_team'
+  | 'vrms_garage_pick'
   | 'vrms_checked_by_you'
   | `vrms_send_draft_${string}`
   | `vrms_review_marks_${string}`;

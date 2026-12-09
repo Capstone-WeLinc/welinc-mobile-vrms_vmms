@@ -1,6 +1,7 @@
 import type { TicketDetail, VrmsPermissions } from '../types';
 import type { RosterRow } from './decisions';
 import { firstName } from './format';
+import { garageFirst, type TicketGarage } from './garagePick';
 import { lateText } from './myTickets';
 import { hasKey } from './permissions';
 
@@ -37,8 +38,8 @@ export function lateBarActions(ticket: Pick<TicketDetail, 'status' | 'can' | 'du
  * Who can be on the ticket: active people who take repairs, plus anyone on it now who lost that
  * (the server lets them stay, never be added). Those on it first, then free, then the lightest load.
  */
-export function teamChoices(roster: RosterRow[], onIt: ReadonlySet<string>): RosterRow[] {
-  return roster
+export function teamChoices(roster: RosterRow[], onIt: ReadonlySet<string>, ticketGarage?: TicketGarage | null): RosterRow[] {
+  const ordered = roster
     .filter((row) => row.isActive && (row.assignable || onIt.has(row.mechanicId)))
     .sort((a, b) => {
       const on = Number(onIt.has(b.mechanicId)) - Number(onIt.has(a.mechanicId));
@@ -46,6 +47,8 @@ export function teamChoices(roster: RosterRow[], onIt: ReadonlySet<string>): Ros
       if (a.occupied !== b.occupied) return a.occupied ? 1 : -1;
       return a.total - b.total || a.name.localeCompare(b.name);
     });
+  // Spec 0046, AC-15: the ticket's garage first, then the others
+  return ticketGarage ? garageFirst(ordered, ticketGarage) : ordered;
 }
 
 /** The ticket's whole mechanic list: those kept in their order, then those added. */

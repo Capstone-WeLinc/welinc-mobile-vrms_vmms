@@ -22,6 +22,7 @@ import type { TicketDetail, TicketView } from '../../types';
 import { haptic, showToast } from '../../ui/feedback';
 import { Button, Card, Divider, EmptyState, ErrorLine, SkeletonRows } from '../../ui/primitives';
 import { PhotoTile } from './pieces';
+import { mechanicWithOrigin } from '../../logic/garagePick';
 import { Sheet, type SheetHandle } from '../../ui/Sheet';
 import { TOUCH, type, ui } from '../../ui/tokens';
 import { ZoomableImage } from '../../ui/ZoomableImage';
@@ -305,7 +306,7 @@ export function InfoTab({ ticket }: { ticket: TicketView | TicketDetail }) {
         note: ticket.dueAtSource === 'MANUAL' ? 'Set by hand' : ticket.dueAtSource ? `Set by priority, ${priorityLabel(ticket.priority)}` : null,
         late: Boolean(lateText(ticket)),
       },
-      { label: 'Mechanics', value: ticket.mechanics.map((mechanic) => mechanic.name).join('\n') },
+      { label: 'Mechanics', value: ticket.mechanics.map((mechanic) => mechanicWithOrigin(mechanic, { id: ticket.garage?.id, name: ticket.garage?.name ?? ticket.garageLocation })).join('\n') },
       { label: 'Repair no.', value: ticket.repairNumber, mono: true },
     ],
   ];

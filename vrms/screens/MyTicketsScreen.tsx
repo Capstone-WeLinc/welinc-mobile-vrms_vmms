@@ -11,6 +11,8 @@ import { queueTransferWithdraw } from '../actions';
 import { useRepairsHome } from '../hooks/useRepairsHome';
 import { useCheckedByYou } from '../hooks/useCheckedByYou';
 import { useTeam } from '../hooks/useTeam';
+import { useGaragePick } from '../hooks/useGaragePick';
+import { GaragePicker } from '../components/GaragePicker';
 import { useQueueCounts } from '../hooks/useQueueCounts';
 import {
   doneGroups,
@@ -63,7 +65,8 @@ import { FreshnessCaption } from '../components/FreshnessCaption';
 const TAB_LABEL: Record<TabKey, string> = { toCheck: 'To check', myWork: 'My work', team: 'Team', toDo: 'To do', waiting: 'Waiting', done: 'Done' };
 
 export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>) {
-  const { userId, refreshSignal, offline } = useVrmsSession();
+  const { userId, refreshSignal, offline, permissions } = useVrmsSession();
+  const garages = useGaragePick(permissions);
   const home = useRepairsHome(userId, refreshSignal);
   const counts = useQueueCounts(userId);
   const clock = useClock(userId);
@@ -74,7 +77,7 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
   const tab = picked && home.tabs.includes(picked) ? picked : firstTab(home.tabs);
   const chief = home.tabs[0] === 'toCheck';
   const checked = useCheckedByYou(userId);
-  const team = useTeam(userId);
+  const team = useTeam(userId, garages.garage);
   const [pulled, setPulled] = useState(0);
   const [all, setAll] = useState<'checked' | 'finished' | null>(null);
   const scroll = useRef<ScrollView>(null);
@@ -154,6 +157,7 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
         <IconButton icon={Search} label="Search your repairs" onPress={() => navigation.navigate('Search')} />
       </View>
       {chief && tabs.length > 1 && tab && !all ? <Segments tabs={tabs} current={tab} onChange={setPicked} /> : null}
+      {chief && garages.choices && !all && (tab === 'toCheck' || tab === 'team') ? <GaragePicker choices={garages.choices} garageId={garages.garageId} onPick={garages.pick} /> : null}
       {!chief && tabs.length > 1 && tab ? <UnderlineTabs tabs={tabs} current={tab} onChange={setPicked} /> : null}
       <ScrollView
         ref={scroll}
@@ -185,7 +189,7 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
         ) : null}
         {all === 'finished' ? <Done list={home.done} open={open} /> : null}
         {tab === 'toCheck' && !all ? (
-          <ToCheckView onCount={setToCheckCount} navigation={navigation} checked={checked} onAllChecked={() => showAll('checked')} pulled={pulled + refreshSignal} />
+          <ToCheckView onCount={setToCheckCount} navigation={navigation} checked={checked} onAllChecked={() => showAll('checked')} pulled={pulled + refreshSignal} garage={garages.garage} />
         ) : null}
         {tab === 'myWork' && !all ? <MyWork home={home} open={open} onAll={() => showAll('finished')} /> : null}
         {tab === 'team' ? <TeamView data={team} open={open} /> : null}
