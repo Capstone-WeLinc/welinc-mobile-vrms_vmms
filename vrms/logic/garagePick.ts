@@ -58,3 +58,16 @@ export function otherGarageOf(failure: unknown): { garage: string } | null {
   const name = typeof garage === 'string' ? garage : garage?.name;
   return { garage: name?.trim() || 'another garage' };
 }
+
+/** Offline: the cached all-garages list narrowed to the pick, by `garage.id` else `garageLocation`. */
+export function ticketsInGarage<T extends { garage?: GarageRef | null; garageLocation?: string | null }>(rows: T[], pick: GarageRef | null): T[] {
+  if (!pick) return rows;
+  return rows.filter((row) => (row.garage ? row.garage.id === pick.id : sameGarage(pick, { name: row.garageLocation })));
+}
+
+/** Offline Team: people whose home garage is the pick or unset, plus anyone on a shown ticket. */
+export function rosterInGarage<R extends { mechanicId: string; garage?: GarageRef | null }>(roster: R[], shown: { mechanics: { id: string }[] }[], pick: GarageRef | null): R[] {
+  if (!pick) return roster;
+  const onShown = new Set(shown.flatMap((ticket) => ticket.mechanics.map((one) => one.id)));
+  return roster.filter((row) => !row.garage || row.garage.id === pick.id || onShown.has(row.mechanicId));
+}

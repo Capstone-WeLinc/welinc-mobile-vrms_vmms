@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { isOfflineError, vrmsApi, vrmsErrorMessage } from '../api/client';
+import { ticketsInGarage, type GarageRef } from '../logic/garagePick';
 import { PAGE_SIZE, matchesSearch } from '../logic/cacheRules';
 import {
   listFetchedAt,
@@ -32,7 +33,8 @@ const FAILED: Record<TicketList, string> = {
 // refreshed when the tab opens, on pull, and when the app comes back to the foreground.
 // A History search asks the server and is not cached; offline it filters the cached copy.
 /** `enabled` false: a list this person can't have (My tickets outside the roster answers 403). */
-export function useTicketList(userId: string, list: TicketList, search = '', enabled = true, garageId: string | null = null) {
+export function useTicketList(userId: string, list: TicketList, search = '', enabled = true, garage: GarageRef | null = null) {
+  const garageId = garage?.id ?? null;
   const [tickets, setTickets] = useState<TicketView[]>([]);
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -91,11 +93,12 @@ export function useTicketList(userId: string, list: TicketList, search = '', ena
 
   const showCached = useCallback(async (force = false) => {
     const cached = await readList(userId, list);
-    if (garageId) return 0;
     if (gotServer.current && !force) return cached.length;
-    setTickets(term ? cached.filter((ticket) => matchesSearch(ticket, term)) : cached);
-    return cached.length;
-  }, [garageId, list, term, userId]);
+    // A picked garage narrows the cached all-garages copy on the phone
+    const inGarage = ticketsInGarage(cached, garage);
+    setTickets(term ? inGarage.filter((ticket) => matchesSearch(ticket, term)) : inGarage);
+    return inGarage.length;
+  }, [garage, list, term, userId]);
 
   const refresh = useCallback(
     async (pull = false) => {

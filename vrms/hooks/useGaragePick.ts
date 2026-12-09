@@ -25,5 +25,8 @@ export function useGaragePick(permissions: VrmsPermissions | null) {
     setStored(id);
     void writeMeta('vrms_garage_pick', id ?? '').catch(() => undefined);
   }, []);
-  return { choices, garageId, pick };
+  // One object per pick: hooks depend on it
+  const label = garageId ? (choices?.find((choice) => choice.id === garageId)?.label ?? null) : null;
+  const garage = useMemo(() => (garageId && label ? { id: garageId, name: label } : null), [garageId, label]);
+  return { choices, garageId, garage, pick };
 }

@@ -1,5 +1,5 @@
 import { teamChoices } from '../logic/chiefActions';
-import { fromLabel, garageChoices, garageFirst, mechanicWithOrigin, otherGarageOf, resolvePick } from '../logic/garagePick';
+import { fromLabel, garageChoices, garageFirst, mechanicWithOrigin, otherGarageOf, resolvePick, rosterInGarage, ticketsInGarage } from '../logic/garagePick';
 
 const pulilan = { id: 'g1', name: 'Pulilan' };
 const marikina = { id: 'g2', name: 'Marikina' };
@@ -50,5 +50,18 @@ describe('OTHER_GARAGE', () => {
     expect(otherGarageOf({ response: { status: 403, data: { code: 'OTHER_GARAGE' } } })).toEqual({ garage: 'another garage' });
     expect(otherGarageOf({ response: { status: 403, data: { code: 'NO' } } })).toBeNull();
     expect(otherGarageOf(new Error('x'))).toBeNull();
+  });
+});
+
+describe('offline narrowing', () => {
+  it('filters tickets by garage id, else by garageLocation name', () => {
+    const rows = [{ id: 1, garage: pulilan }, { id: 2, garage: marikina }, { id: 3, garageLocation: 'Pulilan' }, { id: 4, garageLocation: 'Marikina' }];
+    expect(ticketsInGarage(rows, pulilan).map((r) => r.id)).toEqual([1, 3]);
+    expect(ticketsInGarage(rows, null)).toBe(rows);
+  });
+  it('keeps people from the pick, unset, or on a shown ticket', () => {
+    const roster = [{ mechanicId: 'a', garage: pulilan }, { mechanicId: 'b', garage: marikina }, { mechanicId: 'c', garage: null }, { mechanicId: 'd', garage: marikina }];
+    const out = rosterInGarage(roster, [{ mechanics: [{ id: 'd' }] }], pulilan);
+    expect(out.map((r) => r.mechanicId)).toEqual(['a', 'c', 'd']);
   });
 });

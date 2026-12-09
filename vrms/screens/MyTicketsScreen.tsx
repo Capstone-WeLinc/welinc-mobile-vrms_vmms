@@ -77,7 +77,7 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
   const tab = picked && home.tabs.includes(picked) ? picked : firstTab(home.tabs);
   const chief = home.tabs[0] === 'toCheck';
   const checked = useCheckedByYou(userId);
-  const team = useTeam(userId, garages.garageId);
+  const team = useTeam(userId, garages.garage);
   const [pulled, setPulled] = useState(0);
   const [all, setAll] = useState<'checked' | 'finished' | null>(null);
   const scroll = useRef<ScrollView>(null);
@@ -189,7 +189,7 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
         ) : null}
         {all === 'finished' ? <Done list={home.done} open={open} /> : null}
         {tab === 'toCheck' && !all ? (
-          <ToCheckView onCount={setToCheckCount} navigation={navigation} checked={checked} onAllChecked={() => showAll('checked')} pulled={pulled + refreshSignal} garageId={garages.garageId} />
+          <ToCheckView onCount={setToCheckCount} navigation={navigation} checked={checked} onAllChecked={() => showAll('checked')} pulled={pulled + refreshSignal} garage={garages.garage} />
         ) : null}
         {tab === 'myWork' && !all ? <MyWork home={home} open={open} onAll={() => showAll('finished')} /> : null}
         {tab === 'team' ? <TeamView data={team} open={open} /> : null}
