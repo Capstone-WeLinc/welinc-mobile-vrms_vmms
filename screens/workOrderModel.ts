@@ -662,12 +662,14 @@ export const resolveChecklistTemplate = async (
 };
 
 /** Every cached maintenance schedule as a work order (no network). */
-export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
+export async function loadWorkOrdersFromCache(
+  cachedSchedules?: MaintenanceSchedule[],
+): Promise<WorkOrder[]> {
         const db = await getDatabase();
         const maintenanceRepo = new MaintenanceRepository(db);
         const checklistRepo = new ChecklistRepository(db);
         const vehicleRepo = new VehicleRepository(db);
-        const schedules = await maintenanceRepo.getMaintenanceSchedules();
+        const schedules = cachedSchedules ?? await maintenanceRepo.getMaintenanceSchedules();
         const vehicles = await vehicleRepo.getVehicles();
         const vehiclesById = new Map(vehicles.map((vehicle) => [vehicle.id, vehicle]));
         const vehiclesByPlate = new Map(

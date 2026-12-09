@@ -2,10 +2,10 @@ import { ChevronDown, ChevronUp } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import type { MaintenanceSchedule } from "../database/tables";
 import { Card, Divider, Row } from "../vrms/ui/primitives";
 import { type as text, ui } from "../vrms/ui/tokens";
 import type { DashboardWorkOrderFilter, DashboardWorkOrderStatus } from "./workOrderDashboardFilter";
+import type { WorkOrder } from "./workOrderModel";
 
 // VRMS spec 0035 child 0002, AC-3 and AC-35 (board D3): VMMS's overview under Today. Same counts
 // and taps as before, in plain tiles: no colour carries meaning, so there is no legend.
@@ -30,37 +30,15 @@ type MechanicWorkMetric = {
   value: number;
 };
 
-function getScheduleWorkflowStatus(schedule: MaintenanceSchedule, progress: Record<string, unknown>): string {
-  switch (schedule.status) {
-    case "PENDING": return "Pending";
-    case "DUE": return "Due";
-    case "OVERDUE": return "Overdue";
-    case "COMPLETED": return "Completed";
-    case "CANCELLED": return "Cancelled";
-  }
-  if (typeof progress.workflowStatus === "string") return progress.workflowStatus;
-  switch (schedule.status) {
-    case "DONE": return "Done";
-    case "IN_PROGRESS": return "In Progress";
-    default: return "Pending";
-  }
-}
-
-function summarizeMechanicWork(schedules: MaintenanceSchedule[]): MechanicPerformanceSummary[] {
+function summarizeMechanicWork(workOrders: WorkOrder[]): MechanicPerformanceSummary[] {
   const summaries = new Map<string, MechanicPerformanceSummary>();
-  schedules
-    .filter((schedule) => schedule.assignedMechanicId && schedule.status !== "CANCELLED")
-    .forEach((schedule) => {
-      let progress: Record<string, unknown> = {};
-      try {
-        progress = schedule.workOrderProgress ? JSON.parse(schedule.workOrderProgress) as Record<string, unknown> : {};
-      } catch {
-        progress = {};
-      }
-      const key = schedule.assignedMechanicId!;
+  workOrders
+    .filter((workOrder) => workOrder.assignedMechanicId && workOrder.status !== "Cancelled")
+    .forEach((workOrder) => {
+      const key = workOrder.assignedMechanicId!;
       const summary = summaries.get(key) ?? {
         key,
-        mechanic: schedule.assignedMechanic || "Assigned mechanic",
+        mechanic: workOrder.mechanic || "Assigned mechanic",
         totalOrders: 0,
         pending: 0,
         due: 0,
@@ -72,14 +50,14 @@ function summarizeMechanicWork(schedules: MaintenanceSchedule[]): MechanicPerfor
         checklistItemsDone: 0,
         checklistItemsTotal: 0,
       };
-      const status = getScheduleWorkflowStatus(schedule, progress);
-      const items = Array.isArray(progress.executionItems) ? progress.executionItems as { status?: unknown }[] : [];
+      const status = workOrder.status;
+      const items = workOrder.executionItems;
       summary.totalOrders += 1;
       summary.checklistItemsTotal += items.length;
       summary.checklistItemsDone += items.filter((item) => item.status === "checked" || item.status === "changed").length;
       if (status === "Completed") summary.completed += 1;
       else if (status === "Rejected" || status === "Returned" || status === "For Repair") summary.returned += 1;
-      else if (status === "Done" || status === "For Verification" || progress.mechanicSubmitted === true) summary.awaitingReview += 1;
+      else if (status === "Done" || status === "For Verification" || workOrder.mechanicSubmitted) summary.awaitingReview += 1;
       else if (status === "In Progress") summary.inProgress += 1;
       else if (status === "Due") summary.due += 1;
       else if (status === "Overdue") summary.overdue += 1;
@@ -108,9 +86,9 @@ function getMechanicWorkMetrics(
 
 type OpenWorkOrders = (filter: DashboardWorkOrderFilter) => void;
 
-export function DashboardMaintenance({ schedules, chief, onOpenWorkOrders }: { schedules: MaintenanceSchedule[]; chief: boolean; onOpenWorkOrders: OpenWorkOrders }) {
+export function DashboardMaintenance({ workOrders, chief, onOpenWorkOrders }: { workOrders: WorkOrder[]; chief: boolean; onOpenWorkOrders: OpenWorkOrders }) {
   const [openMechanic, setOpenMechanic] = useState<string | null>(null);
-  const summaries = summarizeMechanicWork(schedules);
+  const summaries = summarizeMechanicWork(workOrders);
 
   return (
     <View style={styles.section}>
