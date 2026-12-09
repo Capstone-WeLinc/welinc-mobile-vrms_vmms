@@ -22,7 +22,8 @@ import {
   isStartBlockedByWorkOrderQueue,
 } from "./workOrderQueue";
 import { formatWorkOrderDate as formatReadableDate } from "../services/workOrderDates";
-import { isLaterDateOnly, isValidDateOnly } from "./scheduleExtensionDate";
+import { isLaterDateOnly, todayDateOnly } from "./scheduleExtensionDate";
+import { ExtensionDatePicker } from "./ExtensionDatePicker";
 import { buildWorkOrderPdfHtml } from "./workOrderPdf";
 import {
   getAutomaticInspectionRemark,
@@ -30,7 +31,7 @@ import {
 } from "./inspectionRemark";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { haptic, showToast } from "../vrms/ui/feedback";
-import { Camera, ChevronLeft, FileDown, Image as ImageIcon, MoreHorizontal } from "lucide-react-native";
+import { Camera, ChevronLeft, CircleX, FileDown, Image as ImageIcon, MoreHorizontal } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Sheet, type SheetHandle } from "../vrms/ui/Sheet";
 import { Button, Card, DueTag, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from "../vrms/ui/primitives";
@@ -59,6 +60,7 @@ import * as SecureStore from "expo-secure-store";
 import { File, Paths } from "expo-file-system";
 import { attachmentCacheDirectory } from "../services/userData";
 import { PartPhotoViewer } from "../components/PartPhotoViewer";
+import { ConfirmSheet } from "../components/ConfirmSheet";
 import { REMOVE_AFTER_MS, UNDO_MS, cancelPhotoRemoval, queuePhotoRemoval, queuedPhotoRemovals, sendPhotoRemovals, withoutPhotos } from "../services/photoRemovals";
 
 import type {
@@ -212,6 +214,10 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   const [extensionReason, setExtensionReason] = useState("");
   const [extensionSubmitting, setExtensionSubmitting] = useState(false);
   const [extensionSuccessMessage, setExtensionSuccessMessage] = useState<string | null>(null);
+  const [extensionCancellationTarget, setExtensionCancellationTarget] = useState<{
+    scheduleId: string;
+    request: MaintenanceScheduleExtensionRequest;
+  } | null>(null);
   const [activePartSuggestionItemId, setActivePartSuggestionItemId] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ uri: string; onRemove?: () => void } | null>(null);
   const extensionHistoryRequestId = useRef(0);
@@ -221,6 +227,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   const repairSheet = useRef<SheetHandle>(null);
   const checklistSheet = useRef<SheetHandle>(null);
   const attachSheet = useRef<SheetHandle>(null);
+  const extensionCancelSheet = useRef<SheetHandle>(null);
   const attachTarget = useRef<{ orderId: string; itemId: string } | null>(null);
   const openAttachSheet = (orderId: string, itemId: string) => {
     attachTarget.current = { orderId, itemId };
@@ -592,6 +599,20 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         kind: "refused",
         title: "Service odometer required",
         sub: "Enter a positive whole-number reading before sending this work order for review.",
+      });
+      return;
+    }
+    if (
+      action === "SUBMIT" &&
+      selectedOrder.currentVehicleOdometer != null &&
+      selectedOrder.serviceOdometerReading! < selectedOrder.currentVehicleOdometer
+    ) {
+      setActiveStep("details");
+      haptic.warning();
+      notify({
+        kind: "refused",
+        title: "Reading below current odometer",
+        sub: `Enter at least ${selectedOrder.currentVehicleOdometer.toLocaleString()} km, the vehicle's current odometer reading.`,
       });
       return;
     }
@@ -1181,6 +1202,38 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       }
     }
   };
+
+  const confirmExtensionCancellation = async () => {
+    const target = extensionCancellationTarget;
+    if (!target) return;
+    setExtensionSubmitting(true);
+    setExtensionHistoryError(null);
+    setExtensionSuccessMessage(null);
+    try {
+      const cancelled = await new AuthService(API_BASE_URL)
+        .cancelMaintenanceScheduleExtension(target.scheduleId, target.request.id);
+      setExtensionHistory((current) => current
+        ? {
+            ...current,
+            requests: current.requests.map((request) =>
+              request.id === cancelled.id ? { ...request, ...cancelled } : request,
+            ),
+          }
+        : current);
+      setExtensionSuccessMessage("Extension request cancelled.");
+      setExtensionCancellationTarget(null);
+      extensionCancelSheet.current?.close();
+    } catch (error) {
+      setExtensionHistoryError(
+        getApiErrorMessage(error, "Unable to cancel the extension request."),
+      );
+      setExtensionCancellationTarget(null);
+      extensionCancelSheet.current?.close();
+    } finally {
+      setExtensionSubmitting(false);
+    }
+  };
+
   const canChiefReviewSelectedOrder = Boolean(isChiefMechanicRole && selectedOrder &&
     selectedOrder.chiefMechanicId === user.id && selectedOrder.mechanicSubmitted &&
     isAwaitingChiefReview(selectedOrder, user.id));
@@ -1625,6 +1678,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                     value={selectedOrder.serviceOdometerReading == null ? "" : String(selectedOrder.serviceOdometerReading)}
                     onChangeText={(text) => updateServiceOdometer(selectedOrder.id, text)}
                   />
+                  <Text style={styles.rowHint}>
+                    {selectedOrder.currentVehicleOdometer != null
+                      ? `Current vehicle odometer: ${selectedOrder.currentVehicleOdometer.toLocaleString()} km. Enter a positive reading at least this high.`
+                      : "Enter the current vehicle odometer in km as a positive whole number. The service reading cannot be lower."}
+                  </Text>
                 </Card>
 
                 <Card style={styles.listCard}>
@@ -1638,7 +1696,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                     </View>
                   ) : null}
                   {selectedOrder.scheduleDetails
-                    .filter((detail) => detail.value.trim().toLowerCase() !== "n/a")
+                    .filter((detail) => detail.value.trim().toLowerCase() !== "n/a" ||
+                      (detail.label === "Due odometer (km)" && selectedOrder.scheduleTriggerType === "ODOMETER") ||
+                      (detail.label === "Due date" && selectedOrder.scheduleTriggerType === "TIME"))
                     .map((detail, idx) => (
                     <View key={idx} style={[styles.infoRow, idx > 0 && styles.line]}>
                       <Text style={styles.infoLabel}>{detail.label}</Text>
@@ -1760,25 +1820,17 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                             !extensionLimitReached ? (
                               <View style={styles.extension}>
                                 <Text style={styles.label}>New due date</Text>
-                                <TextInput
-                                  accessibilityLabel="New due date"
-                                  style={styles.input}
-                                  value={extensionRequestedDueDate}
-                                  onChangeText={(value) => {
+                                <ExtensionDatePicker
+                                  selectedDate={extensionRequestedDueDate}
+                                  minimumDate={todayDateOnly()}
+                                  onSelect={(value) => {
                                     setExtensionRequestedDueDate(value);
                                     setExtensionHistoryError(null);
                                     setExtensionSuccessMessage(null);
                                   }}
-                                  placeholder="YYYY-MM-DD"
-                                  placeholderTextColor={ui.faint}
-                                  autoCapitalize="none"
-                                  keyboardType="numbers-and-punctuation"
-                                  maxLength={10}
                                 />
-                                {extensionRequestedDueDate.trim() && !isValidDateOnly(extensionRequestedDueDate.trim()) ? (
-                                  <Text style={styles.errorText}>Enter a real date as YYYY-MM-DD.</Text>
-                                ) : extensionRequestedDueDate.trim() && !extensionDateValid ? (
-                                  <Text style={styles.errorText}>Pick a date after {extensionHistory.currentTargetDueDate}.</Text>
+                                {extensionRequestedDueDate.trim() && !extensionDateValid ? (
+                                  <Text style={styles.errorText}>Choose a date after {extensionHistory.currentTargetDueDate}.</Text>
                                 ) : null}
                                 <Text style={styles.label}>Why it needs more time</Text>
                                 <TextInput
@@ -1829,7 +1881,29 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                                   Asked {formatManilaTimestamp(request.requestedAt)} by {request.actorName}
                                 </Text>
                                 <Text style={styles.rowBody}>{request.reason}</Text>
-                                {request.reviewedAt ? (
+                                {isAssignedMechanic &&
+                                (request.actorId
+                                  ? request.actorId === user.id
+                                  : request.actorName.trim().toLocaleLowerCase() === user.name.trim().toLocaleLowerCase()) &&
+                                request.reviewStatus === "PENDING" ? (
+                                  <Button
+                                    label="Cancel request"
+                                    tone="danger"
+                                    disabled={extensionSubmitting}
+                                    onPress={() => {
+                                      setExtensionCancellationTarget({
+                                        scheduleId: selectedOrder.id,
+                                        request,
+                                      });
+                                      extensionCancelSheet.current?.open();
+                                    }}
+                                  />
+                                ) : null}
+                                {request.reviewStatus === "CANCELLED" && request.reviewedAt ? (
+                                  <Text style={styles.rowHint}>
+                                    Cancelled {formatManilaTimestamp(request.reviewedAt)} by {request.actorName}
+                                  </Text>
+                                ) : request.reviewedAt ? (
                                   <Text style={styles.rowHint}>
                                     Reviewed {formatManilaTimestamp(request.reviewedAt)}
                                     {request.reviewedByName ? ` by ${request.reviewedByName}` : ""}
@@ -2344,6 +2418,25 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
             </Pressable>
           ))}
         </Sheet>
+
+        <ConfirmSheet
+          ref={extensionCancelSheet}
+          icon={CircleX}
+          title="Cancel extension request?"
+          body={
+            extensionCancellationTarget
+              ? `Your request for ${extensionCancellationTarget.request.requestedDueDate} will be cancelled. The request will remain in its history.`
+              : undefined
+          }
+          confirmLabel="Cancel request"
+          tone="danger"
+          busy={extensionSubmitting}
+          onConfirm={() => void confirmExtensionCancellation()}
+          onCancel={() => {
+            extensionCancelSheet.current?.close();
+            setExtensionCancellationTarget(null);
+          }}
+        />
 
         {preview ? (
           <PartPhotoViewer

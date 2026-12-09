@@ -161,6 +161,7 @@ async function hasMissingRequiredColumns(
         "startingReferenceReadingKm",
         "intervalType",
         "startReferenceDate",
+        "dueDate",
         "previousScheduleId",
         "partsCost",
         "laborCost",
@@ -260,6 +261,8 @@ async function migrateToV5(db: SQLite.SQLiteDatabase): Promise<void> {
       }
     }
 
+    const sourceColumns = await getTableColumns(db, "maintenance_schedules");
+    const dueDateValue = sourceColumns.includes("dueDate") ? "dueDate" : "NULL";
     await execSqlStatements(db, `
       CREATE TABLE maintenance_schedules_v5 (
         id TEXT PRIMARY KEY NOT NULL,
@@ -281,6 +284,7 @@ async function migrateToV5(db: SQLite.SQLiteDatabase): Promise<void> {
         startingReferenceReadingKm INTEGER,
         intervalType TEXT CHECK (intervalType IN ('DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY', 'SEMI_ANNUALLY', 'ANNUALLY', NULL)),
         startReferenceDate TEXT,
+        dueDate TEXT,
         previousScheduleId TEXT UNIQUE,
         partsCost REAL,
         laborCost REAL,
@@ -296,7 +300,7 @@ async function migrateToV5(db: SQLite.SQLiteDatabase): Promise<void> {
         SELECT id, vehicleId, title, garageId, status, 'MEDIUM', startDate, assignedMechanic,
           assignedMechanicId, chiefMechanicId, accountType, checklistTemplateId,
           odometerReading, triggerType, intervalKm, bufferDistanceKm,
-          startingReferenceReadingKm, intervalType, startReferenceDate,
+          startingReferenceReadingKm, intervalType, startReferenceDate, ${dueDateValue},
           previousScheduleId, partsCost, laborCost, totalCost, workOrderProgress,
           deletedAt, createdAt, updatedAt
         FROM maintenance_schedules;
@@ -422,6 +426,7 @@ async function ensureMaintenanceSchedulesSchema(
         startingReferenceReadingKm INTEGER,
         intervalType TEXT CHECK (intervalType IN ('DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY', 'SEMI_ANNUALLY', 'ANNUALLY', NULL)),
         startReferenceDate TEXT,
+        dueDate TEXT,
         previousScheduleId TEXT UNIQUE,
         partsCost REAL,
         laborCost REAL,
@@ -512,6 +517,7 @@ async function ensureMaintenanceSchedulesSchema(
     "INTEGER",
   );
   await addColumnIfMissing(db, "maintenance_schedules", "intervalType", "TEXT");
+  await addColumnIfMissing(db, "maintenance_schedules", "dueDate", "TEXT");
   await addColumnIfMissing(
     db,
     "maintenance_schedules",
@@ -561,12 +567,6 @@ async function ensureMaintenanceSchedulesSchema(
       "ALTER TABLE maintenance_schedules ADD COLUMN startReferenceDate TEXT",
     );
   }
-  if (columns.includes("dueDate")) {
-    await db.execAsync(
-      "UPDATE maintenance_schedules SET startReferenceDate = COALESCE(startReferenceDate, dueDate) WHERE startReferenceDate IS NULL",
-    );
-  }
-
   await db.execAsync(
     "CREATE INDEX IF NOT EXISTS idx_maintenance_vehicleId ON maintenance_schedules(vehicleId)",
   );

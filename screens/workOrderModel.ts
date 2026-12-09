@@ -81,6 +81,7 @@ export type WorkOrder = {
   maintenanceType: string;
   maintenanceClass: "REPAIR" | "PREVENTIVE" | "";
   serviceOdometerReading: number | null;
+  currentVehicleOdometer?: number | null;
   mechanic: string;
   assignedMechanicId: string | null;
   chiefMechanicId: string | null;
@@ -117,7 +118,9 @@ export type WorkOrder = {
 };
 
 function scheduleDueDateForSorting(schedule: MaintenanceSchedule): string | null {
-  if (schedule.triggerType !== "TIME" || !schedule.startReferenceDate) return null;
+  if (schedule.triggerType !== "TIME") return null;
+  if (schedule.dueDate) return schedule.dueDate;
+  if (!schedule.startReferenceDate) return null;
   let dueAt = new Date(schedule.startReferenceDate);
   if (!Number.isFinite(dueAt.getTime())) return null;
 
@@ -128,10 +131,10 @@ function scheduleDueDateForSorting(schedule: MaintenanceSchedule): string | null
     case "QUARTERLY": dueAt = addUtcMonths(dueAt, 3); break;
     case "SEMI_ANNUALLY": dueAt = addUtcMonths(dueAt, 6); break;
     case "ANNUALLY": dueAt = addUtcMonths(dueAt, 12); break;
-    default: return schedule.startReferenceDate;
+    default: return null;
   }
 
-  return dueAt.toISOString();
+  return dueAt.toISOString().slice(0, 10);
 }
 
 function addUtcMonths(date: Date, months: number): Date {
@@ -147,8 +150,14 @@ function addUtcMonths(date: Date, months: number): Date {
 function scheduleDueOdometerForSorting(schedule: MaintenanceSchedule): number | null {
   if (schedule.triggerType !== "ODOMETER") return null;
   const reference = schedule.startingReferenceReadingKm ?? schedule.odometerReading;
-  if (reference === null || reference === undefined) return null;
-  return reference + (schedule.intervalKm ?? 0);
+  if (
+    reference === null ||
+    reference === undefined ||
+    schedule.intervalKm === null ||
+    schedule.intervalKm === undefined ||
+    schedule.intervalKm <= 0
+  ) return null;
+  return reference + schedule.intervalKm;
 }
 
 export const calculateWorkOrderPartsCost = (order: Pick<WorkOrder, "executionItems" | "partDetails">) =>
@@ -675,6 +684,8 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
             const vehicle =
               vehiclesById.get(schedule.vehicleId) ??
               vehiclesByPlate.get(schedule.vehicleId.trim().toUpperCase());
+            const scheduleDueOdometer = scheduleDueOdometerForSorting(schedule);
+            const scheduleDueAt = scheduleDueDateForSorting(schedule);
 
             const assignedExecutionItems: ExecutionItem[] = buildExecutionItems(
               resolvedTemplate.templateItems,
@@ -724,7 +735,9 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
                 getAutomaticInspectionRemark(savedInspectionItems) === "For Repair"
                   ? "REPAIR"
                   : "PREVENTIVE",
-              serviceOdometerReading: savedProgress.serviceOdometerReading ?? null,
+              serviceOdometerReading: savedProgress.serviceOdometerReading ??
+                (vehicle && vehicle.odometer > 0 ? vehicle.odometer : null),
+              currentVehicleOdometer: vehicle?.odometer ?? null,
               mechanic: schedule.assignedMechanic || "Unassigned",
               assignedMechanicId: schedule.assignedMechanicId,
               chiefMechanicId: schedule.chiefMechanicId,
@@ -732,8 +745,8 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
               createdAtTimestamp: Date.parse(schedule.createdAt) || 0,
               startDate: schedule.startDate,
               scheduleTriggerType: schedule.triggerType,
-              scheduleDueAt: scheduleDueDateForSorting(schedule),
-              scheduleDueOdometer: scheduleDueOdometerForSorting(schedule),
+              scheduleDueAt,
+              scheduleDueOdometer,
               status: schedule.status === "PENDING"
                 ? "Pending"
                 : schedule.status === "DUE"
@@ -788,28 +801,17 @@ export async function loadWorkOrdersFromCache(): Promise<WorkOrder[]> {
                   ),
                 },
                 {
-                  label: "Odometer reading (km)",
-                  value: formatScheduleField(
-                    "odometerReading",
-                    schedule.odometerReading,
-                  ),
+                  label: "Due odometer (km)",
+                  value: formatDisplayValue(scheduleDueOdometer),
                 },
+                ...(schedule.triggerType === "TIME"
+                  ? [{ label: "Due date", value: formatDisplayValue(scheduleDueAt, "date") }]
+                  : []),
                 {
                   label: "Schedule trigger",
                   value: formatScheduleField(
                     "triggerType",
                     schedule.triggerType,
-                  ),
-                },
-                {
-                  label: "Interval (km)",
-                  value: formatScheduleField("intervalKm", schedule.intervalKm),
-                },
-                {
-                  label: "Buffer distance (km)",
-                  value: formatScheduleField(
-                    "bufferDistanceKm",
-                    schedule.bufferDistanceKm,
                   ),
                 },
                 {

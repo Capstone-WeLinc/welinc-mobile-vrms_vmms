@@ -40,8 +40,8 @@ export class MaintenanceRepository {
     try {
       await this.db.runAsync(
         `INSERT INTO maintenance_schedules
-          (id, workOrderNumber, vehicleId, title, garageId, status, priority, startDate, assignedMechanic, assignedMechanicId, chiefMechanicId, accountType, checklistTemplateId, odometerReading, triggerType, intervalKm, bufferDistanceKm, startingReferenceReadingKm, intervalType, startReferenceDate, previousScheduleId, partsCost, laborCost, totalCost, workOrderProgress, repairReferral, deletedAt, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, workOrderNumber, vehicleId, title, garageId, status, priority, startDate, assignedMechanic, assignedMechanicId, chiefMechanicId, accountType, checklistTemplateId, odometerReading, triggerType, intervalKm, bufferDistanceKm, startingReferenceReadingKm, intervalType, startReferenceDate, dueDate, previousScheduleId, partsCost, laborCost, totalCost, workOrderProgress, repairReferral, deletedAt, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         schedule.id,
         schedule.workOrderNumber,
         schedule.vehicleId,
@@ -62,6 +62,7 @@ export class MaintenanceRepository {
         schedule.startingReferenceReadingKm,
         schedule.intervalType,
         schedule.startReferenceDate,
+        schedule.dueDate ?? null,
         schedule.previousScheduleId,
         schedule.partsCost,
         schedule.laborCost,
@@ -211,8 +212,8 @@ export class MaintenanceRepository {
         );
         await this.db.runAsync(
           `INSERT INTO maintenance_schedules
-            (id, workOrderNumber, vehicleId, title, garageId, status, priority, startDate, assignedMechanic, assignedMechanicId, chiefMechanicId, accountType, checklistTemplateId, odometerReading, triggerType, intervalKm, bufferDistanceKm, startingReferenceReadingKm, intervalType, startReferenceDate, previousScheduleId, partsCost, laborCost, totalCost, workOrderProgress, repairReferral, deletedAt, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (id, workOrderNumber, vehicleId, title, garageId, status, priority, startDate, assignedMechanic, assignedMechanicId, chiefMechanicId, accountType, checklistTemplateId, odometerReading, triggerType, intervalKm, bufferDistanceKm, startingReferenceReadingKm, intervalType, startReferenceDate, dueDate, previousScheduleId, partsCost, laborCost, totalCost, workOrderProgress, repairReferral, deletedAt, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              workOrderNumber = excluded.workOrderNumber,
              vehicleId = excluded.vehicleId,
@@ -233,6 +234,7 @@ export class MaintenanceRepository {
              startingReferenceReadingKm = excluded.startingReferenceReadingKm,
              intervalType = excluded.intervalType,
              startReferenceDate = excluded.startReferenceDate,
+             dueDate = excluded.dueDate,
              previousScheduleId = excluded.previousScheduleId,
              partsCost = excluded.partsCost,
              laborCost = excluded.laborCost,
@@ -255,6 +257,8 @@ export class MaintenanceRepository {
                 maintenance_schedules.bufferDistanceKm IS NULL AND excluded.bufferDistanceKm IS NOT NULL
               ) OR (
                 maintenance_schedules.startingReferenceReadingKm IS NULL AND excluded.startingReferenceReadingKm IS NOT NULL
+              ) OR (
+                maintenance_schedules.dueDate IS NULL AND excluded.dueDate IS NOT NULL
               ) OR (
                 maintenance_schedules.previousScheduleId IS NULL AND excluded.previousScheduleId IS NOT NULL
               ) OR (
@@ -287,6 +291,7 @@ export class MaintenanceRepository {
           schedule.startingReferenceReadingKm,
           schedule.intervalType,
           schedule.startReferenceDate,
+          schedule.dueDate ?? null,
           schedule.previousScheduleId,
           schedule.partsCost,
           schedule.laborCost,

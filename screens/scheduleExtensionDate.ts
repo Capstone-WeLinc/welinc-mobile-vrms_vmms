@@ -33,3 +33,15 @@ export function isLaterDateOnly(value: string, current: string | null): boolean 
       value > current,
   );
 }
+
+export function todayDateOnly(now = new Date()): string {
+  const todayParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    todayParts.find((item) => item.type === type)?.value ?? "00";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}

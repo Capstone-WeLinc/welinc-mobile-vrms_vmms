@@ -607,13 +607,20 @@ function mapMaintenanceSchedule(
       "interval_type",
       "interval",
     ]) as any,
+    dueDate:
+      optionalText(
+        findFirstValue(scheduleRecord, [
+          "dueDate",
+          "due_date",
+          "targetDueDate",
+          "target_due_date",
+        ]),
+      ) ?? null,
     startReferenceDate:
       optionalText(
         findFirstValue(scheduleRecord, [
           "startReferenceDate",
           "start_reference_date",
-          "dueDate",
-          "due_date",
           "date",
         ]),
       ) ?? null,
