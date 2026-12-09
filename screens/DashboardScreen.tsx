@@ -22,6 +22,7 @@ import {
   type VrmsTodaySource,
 } from "../services/todayList";
 import { DashboardMaintenance } from "./DashboardMaintenance";
+import { loadWorkOrdersFromCache, type WorkOrder } from "./workOrderModel";
 import type { DashboardWorkOrderFilter } from "./workOrderDashboardFilter";
 
 interface DashboardScreenProps {
@@ -46,6 +47,7 @@ export function DashboardScreen({
   repairs,
 }: DashboardScreenProps) {
   const [schedules, setSchedules] = useState<MaintenanceSchedule[]>([]);
+  const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [pullRefreshing, setPullRefreshing] = useState(false);
   const [lastSync, setLastSync] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<
@@ -74,11 +76,13 @@ export function DashboardScreen({
 
   const loadCache = useCallback(async () => {
     const cachedSchedules = await getMaintenanceSchedules();
-    setSchedules(cachedSchedules.filter((schedule) => {
+    const assignedSchedules = cachedSchedules.filter((schedule) => {
       if (accessRole === "chiefMechanic") return schedule.chiefMechanicId === user.id;
       if (accessRole === "mechanic") return schedule.assignedMechanicId === user.id;
       return false;
-    }));
+    });
+    setSchedules(assignedSchedules);
+    setWorkOrders(await loadWorkOrdersFromCache(assignedSchedules));
   }, [accessRole, user.id]);
 
   const applySyncResult = useCallback(
@@ -157,7 +161,7 @@ export function DashboardScreen({
           </View>
         ) : null}
         <TodaySection rows={todayRows} plates={plates} repairs={repairs} onOpenWorkOrder={onOpenWorkOrder} />
-        <DashboardMaintenance schedules={schedules} chief={accessRole === "chiefMechanic"} onOpenWorkOrders={onOpenWorkOrders} />
+        <DashboardMaintenance workOrders={workOrders} chief={accessRole === "chiefMechanic"} onOpenWorkOrders={onOpenWorkOrders} />
       </View>
     </ScrollView>
   );
