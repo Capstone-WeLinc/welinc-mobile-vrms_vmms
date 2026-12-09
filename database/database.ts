@@ -107,6 +107,10 @@ export async function createTables(
     // Ensure it after all rebuilds so older installations retain the upgrade.
     await ensureMaintenanceSchedulesSchema(db);
 
+    if (currentVersion < 11) {
+      await migrateToV11(db);
+    }
+
     if (currentVersion < DATABASE_VERSION) {
       await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
     }
@@ -269,7 +273,7 @@ async function migrateToV5(db: SQLite.SQLiteDatabase): Promise<void> {
         vehicleId TEXT NOT NULL,
         title TEXT NOT NULL,
         garageId TEXT,
-        status TEXT NOT NULL CHECK (status IN ('PENDING', 'DUE', 'IN_PROGRESS', 'DONE', 'COMPLETED', 'OVERDUE', 'CANCELLED')),
+        status TEXT NOT NULL CHECK (status IN ('UPCOMING', 'PENDING', 'DUE', 'IN_PROGRESS', 'DONE', 'COMPLETED', 'OVERDUE', 'CANCELLED')),
         priority TEXT NOT NULL DEFAULT 'MEDIUM' CHECK (priority IN ('HIGH', 'MEDIUM', 'LOW')),
         startDate TEXT,
         assignedMechanic TEXT,
@@ -315,6 +319,104 @@ async function migrateToV5(db: SQLite.SQLiteDatabase): Promise<void> {
   } finally {
     await db.execAsync("PRAGMA foreign_keys = ON");
   }
+}
+
+/** V11: the backend's maintenance lifecycle now persists UPCOMING instead of PENDING. */
+async function migrateToV11(db: SQLite.SQLiteDatabase): Promise<void> {
+  await db.execAsync("PRAGMA foreign_keys = OFF");
+  try {
+    const interruptedTarget = await hasTable(db, "maintenance_schedules_v11");
+    const hasSource = await hasTable(db, "maintenance_schedules");
+    if (interruptedTarget) {
+      if (hasSource) {
+        await db.execAsync("DROP TABLE maintenance_schedules_v11");
+      } else {
+        await db.execAsync(
+          "ALTER TABLE maintenance_schedules_v11 RENAME TO maintenance_schedules",
+        );
+        await recreateMaintenanceIndexes(db);
+        await db.runAsync("UPDATE maintenance_schedules SET status = 'UPCOMING' WHERE status = 'PENDING'");
+        return;
+      }
+    }
+
+    const schema = await db.getFirstAsync<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'maintenance_schedules'",
+    );
+    if (schema?.sql?.includes("'UPCOMING'")) {
+      await db.runAsync("UPDATE maintenance_schedules SET status = 'UPCOMING' WHERE status = 'PENDING'");
+      return;
+    }
+
+    await execSqlStatements(db, `
+      CREATE TABLE maintenance_schedules_v11 (
+        id TEXT PRIMARY KEY NOT NULL,
+        workOrderNumber TEXT NOT NULL DEFAULT '',
+        vehicleId TEXT NOT NULL,
+        title TEXT NOT NULL,
+        garageId TEXT,
+        status TEXT NOT NULL CHECK (status IN ('UPCOMING', 'PENDING', 'DUE', 'IN_PROGRESS', 'DONE', 'COMPLETED', 'OVERDUE', 'CANCELLED')),
+        priority TEXT NOT NULL DEFAULT 'MEDIUM' CHECK (priority IN ('HIGH', 'MEDIUM', 'LOW')),
+        startDate TEXT,
+        assignedMechanic TEXT,
+        assignedMechanicId TEXT,
+        chiefMechanicId TEXT,
+        accountType TEXT CHECK (accountType IN ('IN_HOUSE', 'OUTSOURCED', NULL)),
+        checklistTemplateId TEXT,
+        odometerReading INTEGER,
+        triggerType TEXT CHECK (triggerType IN ('MANUAL', 'ODOMETER', 'TIME', NULL)),
+        intervalKm INTEGER,
+        bufferDistanceKm INTEGER,
+        startingReferenceReadingKm INTEGER,
+        intervalType TEXT CHECK (intervalType IN ('DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY', 'SEMI_ANNUALLY', 'ANNUALLY', NULL)),
+        startReferenceDate TEXT,
+        dueDate TEXT,
+        previousScheduleId TEXT UNIQUE,
+        partsCost REAL,
+        laborCost REAL,
+        totalCost REAL,
+        workOrderProgress TEXT,
+        repairReferral TEXT,
+        deletedAt TEXT,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL,
+        FOREIGN KEY (checklistTemplateId) REFERENCES checklist_templates(id) ON DELETE SET NULL,
+        FOREIGN KEY (previousScheduleId) REFERENCES maintenance_schedules_v11(id) ON DELETE SET NULL
+      );
+      INSERT INTO maintenance_schedules_v11 (
+        id, workOrderNumber, vehicleId, title, garageId, status, priority,
+        startDate, assignedMechanic, assignedMechanicId, chiefMechanicId,
+        accountType, checklistTemplateId, odometerReading, triggerType,
+        intervalKm, bufferDistanceKm, startingReferenceReadingKm, intervalType,
+        startReferenceDate, dueDate, previousScheduleId, partsCost, laborCost,
+        totalCost, workOrderProgress, repairReferral, deletedAt, createdAt, updatedAt
+      )
+      SELECT
+        id, workOrderNumber, vehicleId, title, garageId, status, priority,
+        startDate, assignedMechanic, assignedMechanicId, chiefMechanicId,
+        accountType, checklistTemplateId, odometerReading, triggerType,
+        intervalKm, bufferDistanceKm, startingReferenceReadingKm, intervalType,
+        startReferenceDate, dueDate, previousScheduleId, partsCost, laborCost,
+        totalCost, workOrderProgress, repairReferral, deletedAt, createdAt, updatedAt
+      FROM maintenance_schedules;
+      DROP TABLE maintenance_schedules;
+      ALTER TABLE maintenance_schedules_v11 RENAME TO maintenance_schedules;
+    `);
+    await recreateMaintenanceIndexes(db);
+    await db.runAsync("UPDATE maintenance_schedules SET status = 'UPCOMING' WHERE status = 'PENDING'");
+  } finally {
+    await db.execAsync("PRAGMA foreign_keys = ON");
+  }
+}
+
+async function recreateMaintenanceIndexes(db: SQLite.SQLiteDatabase): Promise<void> {
+  await execSqlStatements(db, `
+    CREATE INDEX IF NOT EXISTS idx_maintenance_vehicleId ON maintenance_schedules(vehicleId);
+    CREATE INDEX IF NOT EXISTS idx_maintenance_checklistTemplateId ON maintenance_schedules(checklistTemplateId);
+    CREATE INDEX IF NOT EXISTS idx_maintenance_updatedAt ON maintenance_schedules(updatedAt);
+    CREATE INDEX IF NOT EXISTS idx_maintenance_deletedAt ON maintenance_schedules(deletedAt);
+    CREATE INDEX IF NOT EXISTS idx_maintenance_status ON maintenance_schedules(status);
+  `);
 }
 
 async function ensureVehiclesSchema(db: SQLite.SQLiteDatabase): Promise<void> {
@@ -414,7 +516,7 @@ async function ensureMaintenanceSchedulesSchema(
         vehicleId TEXT NOT NULL,
         title TEXT NOT NULL,
         garageId TEXT,
-        status TEXT NOT NULL CHECK (status IN ('PENDING', 'DUE', 'IN_PROGRESS', 'DONE', 'COMPLETED', 'OVERDUE', 'CANCELLED')),
+        status TEXT NOT NULL CHECK (status IN ('UPCOMING', 'PENDING', 'DUE', 'IN_PROGRESS', 'DONE', 'COMPLETED', 'OVERDUE', 'CANCELLED')),
         priority TEXT NOT NULL DEFAULT 'MEDIUM' CHECK (priority IN ('HIGH', 'MEDIUM', 'LOW')),
         assignedMechanic TEXT,
         accountType TEXT CHECK (accountType IN ('IN_HOUSE', 'OUTSOURCED', NULL)),

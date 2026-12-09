@@ -319,7 +319,7 @@ export type PersistedWorkOrderProgress = Omit<
   laborCost?: number | null;
   serviceOdometerReading?: number | null;
   mechanicSubmitted?: boolean;
-  workflowStatus?: WorkOrderStatus;
+  workflowStatus?: WorkOrderStatus | "Pending";
   approvalStatus?: InspectionRemark | "Incomplete" | "Unverified Remarks";
 };
 
@@ -443,7 +443,9 @@ export const parseWorkOrderProgress = (
             ? parsed.inspectorRemarks
             : "",
       mechanicSubmitted: parsed.mechanicSubmitted === true,
-      status: parsed.workflowStatus,
+      status: parsed.workflowStatus === "Pending"
+        ? "Upcoming"
+        : parsed.workflowStatus,
     };
   } catch {
     return {};
@@ -759,9 +761,7 @@ export async function loadWorkOrdersFromCache(
                       ? "Completed"
                       : schedule.status === "CANCELLED"
                         ? "Cancelled"
-                        : savedProgress.status === "Pending"
-                          ? "Upcoming"
-                          : savedProgress.status ?? "In Progress",
+                        : savedProgress.status ?? "In Progress",
               priority: schedule.priority ?? "MEDIUM",
               partsCost: schedule.partsCost,
               laborCost: savedProgress.laborCost ?? schedule.laborCost,

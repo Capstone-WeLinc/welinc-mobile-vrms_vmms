@@ -107,6 +107,14 @@ export function DashboardScreen({
           ? syncError.message
           : "Synchronization failed.",
       );
+      // Keep the assigned work-order list usable when a separate vehicle or checklist
+      // request failed during the full snapshot. This narrow sync updates schedules alone
+      // whenever their referenced vehicle and checklist are already cached.
+      try {
+        await syncService.syncWorkOrders();
+      } catch {
+        // The full-sync warning remains visible; keep using the saved cache.
+      }
       await loadCache();
     } finally {
       onLoadingChange?.(false);
@@ -157,7 +165,7 @@ export function DashboardScreen({
         ) : null}
         {error && !netOffline ? (
           <View style={styles.syncError}>
-            <LoadError text="Maintenance didn't sync." onRetry={() => void synchronize()} />
+            <LoadError text="Some maintenance data didn't sync." onRetry={() => void synchronize()} />
           </View>
         ) : null}
         <TodaySection rows={todayRows} plates={plates} repairs={repairs} onOpenWorkOrder={onOpenWorkOrder} />

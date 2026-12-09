@@ -6,11 +6,12 @@ import { installMobileAuthRefresh } from "./mobileAuthRefresh";
 import { resolveCreatedDate } from "./workOrderDates";
 
 import { initializeDatabase } from "../database/database";
-import type {
-  ChecklistItem,
-  ChecklistTemplate,
-  MaintenanceSchedule,
-  Vehicle,
+import {
+  MaintenanceStatus,
+  type ChecklistItem,
+  type ChecklistTemplate,
+  type MaintenanceSchedule,
+  type Vehicle,
 } from "../database/tables";
 import type { MobileRepairReferral } from "./AuthService";
 import { ChecklistRepository } from "../repositories/ChecklistRepository";
@@ -515,15 +516,17 @@ function mapMaintenanceSchedule(
         "garage_id",
         "garage",
       ]) ?? null,
-    status: requireText(
-      extractStringValue(scheduleRecord, [
-        "status",
-        "scheduleStatus",
-        "statusCode",
-        "schedule_status",
-      ]),
-      "maintenanceSchedule.status",
-    ) as any,
+    status: normalizeMaintenanceStatus(
+      requireText(
+        extractStringValue(scheduleRecord, [
+          "status",
+          "scheduleStatus",
+          "statusCode",
+          "schedule_status",
+        ]),
+        "maintenanceSchedule.status",
+      ),
+    ),
     priority: rawPriority === "HIGH" || rawPriority === "LOW" || rawPriority === "MEDIUM"
       ? rawPriority
       : "MEDIUM",
@@ -533,8 +536,14 @@ function mapMaintenanceSchedule(
     startDate: optionalText(
       findFirstValue(scheduleRecord, ["startDate", "start_date"]),
     ),
-    assignedMechanicId: extractStringValue(scheduleRecord, ["assignedMechanicId"]),
-    chiefMechanicId: extractStringValue(scheduleRecord, ["chiefMechanicId"]),
+    assignedMechanicId: extractStringValue(scheduleRecord, [
+      "assignedMechanicId",
+      "assigned_mechanic_id",
+    ]),
+    chiefMechanicId: extractStringValue(scheduleRecord, [
+      "chiefMechanicId",
+      "chief_mechanic_id",
+    ]),
     assignedMechanic: extractStringValue(scheduleRecord, [
       "assignedMechanic",
       "assignedMechanicName",
@@ -659,6 +668,15 @@ function mapMaintenanceSchedule(
       fallbackTimestamp,
     ),
   };
+}
+
+function normalizeMaintenanceStatus(value: string): MaintenanceStatus {
+  const normalized =
+    value === MaintenanceStatus.PENDING ? MaintenanceStatus.UPCOMING : value;
+  if (Object.values(MaintenanceStatus).includes(normalized as MaintenanceStatus)) {
+    return normalized as MaintenanceStatus;
+  }
+  throw new Error("The server returned an unsupported maintenance status.");
 }
 
 function isLegacyDateBasedSeedWorkOrder(schedule: MaintenanceSchedule): boolean {

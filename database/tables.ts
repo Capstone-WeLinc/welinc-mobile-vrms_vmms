@@ -1,5 +1,5 @@
 export const DATABASE_NAME = "vmms_mobile.db";
-export const DATABASE_VERSION = 10;
+export const DATABASE_VERSION = 11;
 
 // Enums matching Prisma schema
 export enum VehicleStatus {
@@ -9,6 +9,8 @@ export enum VehicleStatus {
 }
 
 export enum MaintenanceStatus {
+  UPCOMING = "UPCOMING",
+  // Kept for older saved rows and payloads while they pass through migration.
   PENDING = "PENDING",
   DUE = "DUE",
   IN_PROGRESS = "IN_PROGRESS",
@@ -127,7 +129,7 @@ export const CREATE_TABLES_SQL = `
     vehicleId TEXT NOT NULL,
     title TEXT NOT NULL,
     garageId TEXT,
-    status TEXT NOT NULL CHECK (status IN ('PENDING', 'DUE', 'IN_PROGRESS', 'DONE', 'COMPLETED', 'OVERDUE', 'CANCELLED')),
+    status TEXT NOT NULL CHECK (status IN ('UPCOMING', 'PENDING', 'DUE', 'IN_PROGRESS', 'DONE', 'COMPLETED', 'OVERDUE', 'CANCELLED')),
     priority TEXT NOT NULL DEFAULT 'MEDIUM' CHECK (priority IN ('HIGH', 'MEDIUM', 'LOW')),
     startDate TEXT,
     assignedMechanic TEXT,
