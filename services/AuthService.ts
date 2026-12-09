@@ -55,10 +55,11 @@ export interface MobileRepairReferral {
 
 export interface MaintenanceScheduleExtensionRequest {
   id: string;
+  actorId?: string;
   actorName: string;
   requestedDueDate: string;
   reason: string;
-  reviewStatus: "PENDING" | "APPROVED" | "REJECTED";
+  reviewStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
   reviewedByName: string | null;
   reviewReason: string | null;
   requestedAt: string;
@@ -396,6 +397,19 @@ export class AuthService {
     if (!token) throw new Error("Please log in again.");
     const response = await this.api.get<MaintenanceScheduleExtensionHistory>(
       `/maintenance-schedules/${encodeURIComponent(scheduleId)}/extensions`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    return response.data;
+  }
+
+  async cancelMaintenanceScheduleExtension(
+    scheduleId: string,
+    requestId: string,
+  ): Promise<MaintenanceScheduleExtensionRequest> {
+    const token = await this.getAccessToken();
+    if (!token) throw new Error("Please log in again.");
+    const response = await this.api.delete<MaintenanceScheduleExtensionRequest>(
+      `/maintenance-schedules/${encodeURIComponent(scheduleId)}/extensions/${encodeURIComponent(requestId)}`,
       { headers: { Authorization: `Bearer ${token}` } },
     );
     return response.data;

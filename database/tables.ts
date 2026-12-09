@@ -1,5 +1,5 @@
 export const DATABASE_NAME = "vmms_mobile.db";
-export const DATABASE_VERSION = 9;
+export const DATABASE_VERSION = 10;
 
 // Enums matching Prisma schema
 export enum VehicleStatus {
@@ -72,6 +72,7 @@ export interface MaintenanceSchedule {
   startingReferenceReadingKm: number | null;
   intervalType: MaintenanceIntervalType | null;
   startReferenceDate: string | null;
+  dueDate?: string | null;
   previousScheduleId: string | null;
   partsCost: number | null;
   laborCost: number | null;
@@ -141,6 +142,7 @@ export const CREATE_TABLES_SQL = `
     startingReferenceReadingKm INTEGER,
     intervalType TEXT CHECK (intervalType IN ('DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY', 'SEMI_ANNUALLY', 'ANNUALLY', NULL)),
     startReferenceDate TEXT,
+    dueDate TEXT,
     previousScheduleId TEXT UNIQUE,
     partsCost REAL,
     laborCost REAL,
