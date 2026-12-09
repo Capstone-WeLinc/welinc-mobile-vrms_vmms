@@ -3,6 +3,7 @@ import { Text } from 'react-native';
 
 import { failureParts, fetchRoster, reassignTicket } from '../../api/decisions';
 import { searchByName } from '../../logic/forms';
+import { fromLabel } from '../../logic/garagePick';
 import { teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText } from '../../logic/chiefActions';
 import { decisionFailure, type RosterRow } from '../../logic/decisions';
 import { saveDetail } from '../../repositories/ticketCache';
@@ -26,7 +27,7 @@ export function ReassignSheet({
   onDone,
 }: {
   sheetRef: React.RefObject<SheetHandle | null>;
-  ticket: Pick<TicketView, 'id' | 'vehiclePlate' | 'updatedAt' | 'mechanics'>;
+  ticket: Pick<TicketView, 'id' | 'vehiclePlate' | 'updatedAt' | 'mechanics'> & Partial<Pick<TicketView, 'garage' | 'garageLocation'>>;
   userId: string;
   offline: boolean;
   onDone: () => void;
@@ -37,7 +38,8 @@ export function ReassignSheet({
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState('');
   const onIt = new Set(current);
-  const choices = roster ? teamChoices(roster, onIt) : [];
+  const ticketGarage = { id: ticket.garage?.id, name: ticket.garage?.name ?? ticket.garageLocation };
+  const choices = roster ? teamChoices(roster, onIt, ticketGarage) : [];
   // A tick stays on screen whatever is typed, so a search never hides who is on the job
   const shown = searchByName(choices, query, (row) => picked.has(row.mechanicId));
   const names = new Map(choices.map((row) => [row.mechanicId, row.name]));
@@ -95,7 +97,7 @@ export function ReassignSheet({
       {roster && choices.length === 0 ? <Text style={type.body}>No one can take repairs right now.</Text> : null}
       {roster && choices.length > 1 ? <MechanicSearch query={query} onQuery={setQuery} /> : null}
       {query && shown.length === 0 ? <Text style={type.cap}>No one matches “{query.trim()}”</Text> : null}
-      <MechanicPicks multi rows={shown} chosen={picked} onPick={toggle} badge={(row) => (onIt.has(row.mechanicId) ? 'On it now' : null)} />
+      <MechanicPicks multi rows={shown} chosen={picked} onPick={toggle} badge={(row) => (onIt.has(row.mechanicId) ? 'On it now' : fromLabel(row.garage, ticketGarage))} />
       {roster && picked.size === 0 ? <Text style={type.cap}>Keep at least one person on the job.</Text> : null}
       <Button label={picked.size === 0 ? 'Pick someone' : (label ?? 'No changes')} tone="navy" disabled={busy || offline || !label || picked.size === 0} onPress={() => void send()} />
     </Sheet>

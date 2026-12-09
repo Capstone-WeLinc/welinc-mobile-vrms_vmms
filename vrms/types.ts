@@ -89,7 +89,9 @@ export type TicketView = {
   statusChangedAt?: string;
   closedAt: string | null;
   issues: TicketIssue[];
-  mechanics: { id: string; name: string }[];
+  mechanics: { id: string; name: string; homeGarage?: { id: string; name: string } | null }[];
+  /** Spec 0046: the ticket's garage; older answers carry only `garageLocation`. */
+  garage?: { id: string; name: string } | null;
   transferPending?: boolean;
   can?: TicketAbilities;
   /** Child 0002, AC-36 (server task 5): absent until it ships, so the phone hides what it feeds. */
@@ -298,4 +300,6 @@ export type VrmsPermissions = {
   version: number | string;
   modules: Record<string, boolean>;
   inRoster: boolean;
+  /** Spec 0046: the garages the caller works in; absent on an older server. */
+  garages?: { all: boolean; items: { id: string; name: string }[] };
 };

@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, Clock, Lightbulb, ListChecks, MoreHorizontal, Pause, Play, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, Clock, Lightbulb, ListChecks, MapPin, MoreHorizontal, Pause, Play, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -36,7 +36,7 @@ import { effectiveBlock } from '../sync/overlay';
 import type { OutboxRow } from '../sync/replayRules';
 import type { TicketDetail, TicketIssue } from '../types';
 import { haptic, showNeedsConnection, showQueued, showToast } from '../ui/feedback';
-import { Button, Card, DueChip, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from '../ui/primitives';
+import { Button, Card, DueChip, EmptyState, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
 import { ticketOpened } from '../events';
 import { TOUCH, type, ui } from '../ui/tokens';
@@ -105,7 +105,14 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
     return (
       <View style={[styles.page, { paddingTop: insets.top }]}>
         <TopBar from={from} onBack={() => navigation.goBack()} />
-        {state.error ? <ErrorLine message={state.error} onRetry={() => void state.reload()} /> : <SkeletonRows count={3} />}
+        {state.otherGarage ? (
+          <>
+            <EmptyState icon={MapPin} title={`This ticket is at ${state.otherGarage}`} body="Ask an Admin if you need it." />
+            <View style={{ paddingHorizontal: 16 }}>
+              <Button label="Back to Repairs" tone="navy" onPress={() => navigation.goBack()} />
+            </View>
+          </>
+        ) : state.error ? <ErrorLine message={state.error} onRetry={() => void state.reload()} /> : <SkeletonRows count={3} />}
       </View>
     );
   }

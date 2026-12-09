@@ -32,7 +32,7 @@ const FAILED: Record<TicketList, string> = {
 // refreshed when the tab opens, on pull, and when the app comes back to the foreground.
 // A History search asks the server and is not cached; offline it filters the cached copy.
 /** `enabled` false: a list this person can't have (My tickets outside the roster answers 403). */
-export function useTicketList(userId: string, list: TicketList, search = '', enabled = true) {
+export function useTicketList(userId: string, list: TicketList, search = '', enabled = true, garageId: string | null = null) {
   const [tickets, setTickets] = useState<TicketView[]>([]);
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -54,7 +54,7 @@ export function useTicketList(userId: string, list: TicketList, search = '', ena
     async (page: number, request: number) => {
       const route = ROUTES[list];
       const { data } = await vrmsApi.get<TicketPage>(route.url, {
-        params: { ...route.params, page, limit: PAGE_SIZE, ...(term ? { search: term } : {}) },
+        params: { ...route.params, page, limit: PAGE_SIZE, ...(term ? { search: term } : {}), ...(garageId && list === 'signoff' ? { garageId } : {}) },
       });
       if (request !== latest.current) return;
       pageRef.current = page;
@@ -69,7 +69,8 @@ export function useTicketList(userId: string, list: TicketList, search = '', ena
       if (__DEV__ && page === 1 && list === 'mine') {
         console.log(`[repairs] list shown after ${Date.now() - startedAt.current} ms`);
       }
-      if (term) return;
+      // A search or a picked garage is not the whole list: the cached copy stays as it was
+      if (term || garageId) return;
       const now = new Date().toISOString();
       setFetchedAt(now);
       try {
@@ -85,15 +86,16 @@ export function useTicketList(userId: string, list: TicketList, search = '', ena
       // Child 0001, AC-1: the details follow in the background, so every ticket opens offline
       if (list === 'mine' || (list === 'done' && page === 1)) void prefetchDetails(userId).catch(() => undefined);
     },
-    [list, term, userId],
+    [garageId, list, term, userId],
   );
 
   const showCached = useCallback(async (force = false) => {
     const cached = await readList(userId, list);
+    if (garageId) return 0;
     if (gotServer.current && !force) return cached.length;
     setTickets(term ? cached.filter((ticket) => matchesSearch(ticket, term)) : cached);
     return cached.length;
-  }, [list, term, userId]);
+  }, [garageId, list, term, userId]);
 
   const refresh = useCallback(
     async (pull = false) => {

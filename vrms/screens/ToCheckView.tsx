@@ -39,13 +39,15 @@ type Props = {
   onAllChecked: () => void;
   /** Goes up on a pull to refresh or a push. */
   pulled: number;
+  /** Spec 0046: the garage picked on this tab; null is all. */
+  garageId: string | null;
 };
 
 const CHECKED_SHOWN = 3;
 
-export function ToCheckView({ onCount, navigation, checked, onAllChecked, pulled }: Props) {
+export function ToCheckView({ onCount, navigation, checked, onAllChecked, pulled, garageId }: Props) {
   const { userId, offline, permissions } = useVrmsSession();
-  const signoff = useTicketList(userId, 'signoff');
+  const signoff = useTicketList(userId, 'signoff', '', true, garageId);
   const [queue, setQueue] = useState<TransferQueue | null>(null);
   const [deciding, setDeciding] = useState<Deciding | null>(null);
   const decideSheet = useRef<SheetHandle>(null);

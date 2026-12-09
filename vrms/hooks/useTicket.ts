@@ -19,6 +19,7 @@ import { applyWaiting, waitingMove } from '../sync/overlay';
 import type { OutboxRow, TimePausePayload } from '../sync/replayRules';
 import type { TicketDetail, TicketView } from '../types';
 import { showToast } from '../ui/feedback';
+import { otherGarageOf } from '../logic/garagePick';
 
 // VRMS spec 0035, AC-6 to AC-8 and AC-11, and child 0001: one ticket, cache first, then the
 // server's detail. Every write goes into the outbox first (online too, so there is one path),
@@ -34,6 +35,8 @@ export function useTicket(userId: string, ticketId: string, online = true) {
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Spec 0046, AC-5: the ticket is at another garage this person doesn't work in. */
+  const [otherGarage, setOtherGarage] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const [waiting, setWaiting] = useState<OutboxRow[]>([]);
@@ -76,7 +79,9 @@ export function useTicket(userId: string, ticketId: string, online = true) {
         break;
       }
     } catch (failure) {
-      if (isOfflineError(failure)) setOffline(true);
+      const refused = otherGarageOf(failure);
+      if (refused) setOtherGarage(refused.garage);
+      else if (isOfflineError(failure)) setOffline(true);
       else setError(vrmsErrorMessage(failure, 'Unable to load this ticket.'));
     } finally {
       setLoading(false);
@@ -238,6 +243,7 @@ export function useTicket(userId: string, ticketId: string, online = true) {
     loading,
     offline,
     error,
+    otherGarage,
     notice,
     moving,
     /** Child 0001, AC-3: this ticket's waiting changes. */
