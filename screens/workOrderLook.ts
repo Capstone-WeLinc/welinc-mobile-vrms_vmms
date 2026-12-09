@@ -6,7 +6,7 @@ import type { WorkOrder, WorkOrderStatus } from "./workOrderModel";
 // one cue (late red, soon amber), never on the status itself.
 
 const STATUS_TEXT: Record<WorkOrderStatus, string> = {
-  Pending: "Pending",
+  Upcoming: "Upcoming",
   Due: "Due",
   "In Progress": "In progress",
   "For Verification": "For verification",

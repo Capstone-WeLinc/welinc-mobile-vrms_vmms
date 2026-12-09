@@ -48,7 +48,7 @@ const STATUS_TABS = [
   { key: "Overdue", filter: "Overdue" },
   { key: "In-progress", filter: "In-progress" },
   { key: "Due", filter: "Due" },
-  { key: "Pending", filter: "Pending" },
+  { key: "Upcoming", filter: "Upcoming" },
   { key: "Done", filter: "Done" },
   { key: "Completed", filter: "Completed" },
   { key: "Returned", filter: "Returned" },
@@ -369,7 +369,7 @@ function workOrderStatusColors(status: WorkOrder["status"]): { backgroundColor: 
     case "Returned":
     case "For Repair":
       return { backgroundColor: ui.soonBg, color: ui.soonFg };
-    case "Pending":
+    case "Upcoming":
     case "Cancelled":
       return { backgroundColor: ui.soft, color: ui.body };
   }

@@ -19,7 +19,7 @@ import { VehicleRepository } from "../repositories/VehicleRepository";
 import { VehicleStatus, type ChecklistItem, type MaintenanceSchedule } from "../database/tables";
 
 export type WorkOrderStatus =
-  | "Pending"
+  | "Upcoming"
   | "Due"
   | "In Progress"
   | "For Verification"
@@ -749,8 +749,8 @@ export async function loadWorkOrdersFromCache(
               scheduleTriggerType: schedule.triggerType,
               scheduleDueAt,
               scheduleDueOdometer,
-              status: schedule.status === "PENDING"
-                ? "Pending"
+              status: schedule.status === "UPCOMING" || schedule.status === "PENDING"
+                ? "Upcoming"
                 : schedule.status === "DUE"
                   ? "Due"
                   : schedule.status === "OVERDUE"
@@ -759,7 +759,9 @@ export async function loadWorkOrdersFromCache(
                       ? "Completed"
                       : schedule.status === "CANCELLED"
                         ? "Cancelled"
-                        : savedProgress.status ?? "In Progress",
+                        : savedProgress.status === "Pending"
+                          ? "Upcoming"
+                          : savedProgress.status ?? "In Progress",
               priority: schedule.priority ?? "MEDIUM",
               partsCost: schedule.partsCost,
               laborCost: savedProgress.laborCost ?? schedule.laborCost,
