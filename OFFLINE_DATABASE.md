@@ -88,28 +88,61 @@ VMMS's offline save (a pending flag in each schedule's progress, last write wins
 one field) already follows this rule for a single field and keeps working as is.
 `sync_outbox` is generic (its `system` column) so VMMS can move onto it later.
 
-## VRMS tables (Repairs tab, VRMS spec 0035 and its child 0001)
+## VRMS tables (Repairs tab, VRMS spec 0035 and spec 0046)
 
 VRMS creates its own tables in `vmms_mobile.db` with `CREATE TABLE IF NOT EXISTS`
-(`vrms/repositories/ticketCache.ts`) and versions them with the
-`vrms_schema_version` row in `sync_metadata`, never with `PRAGMA user_version`.
+(`vrms/repositories/ticketCache.ts`) and versions them with the `vrms_schema_version`
+row in `sync_metadata` (currently `3`), never with `PRAGMA user_version`. Upgrades
+from version 1 or 2 run in place with idempotent `ALTER TABLE` steps, keeping queued
+outbox rows intact. Each connection sets `PRAGMA busy_timeout = 5000` so VRMS writes
+wait if VMMS sync holds the lock.
 
-| Table | What it holds |
+| Table | Columns and what it holds |
 |---|---|
-| `vrms_tickets` | The signed in person's My tickets and History, list copy or full detail, plus `pending_count` (their waiting changes). |
-| `sync_outbox` | One row per change made on the phone: `kind` (`ticket.status`, `ticket.step`, `ticket.photo`, `ticket.checklist`, `photo.move`, `photo.remove`, `transfer.request`, `transfer.withdraw`, `knowledge.suggestion`, `time.start`, `time.pause`), the request body, the status the person saw (`base_status`, moves only), the queued photo file, `state` (`waiting`, `sending`, `not_applied`), `attempts`, `next_try_at`, `last_error`. |
+| `vrms_tickets` | `id`, `owner_user_id`, `json` (list copy or full detail), `has_detail`, `in_mine`, `in_history`, `in_signoff`, `in_done`, `sort_key`, `updated_at`, `fetched_at`, `pending_count`. Holds cached tickets across the four independent lists, indexed by `(owner_user_id, in_mine, sort_key)`. Page 1 of a list replaces that list's flag in one transaction; a row is deleted only when all four flags are 0 and no outbox row targets it. `pending_count` counts this ticket's non-`not_applied` outbox rows. |
+| `sync_outbox` | `id`, `system` (`vrms`), `owner_user_id`, `kind`, `target_id` (ticket id), `payload` (JSON body without `lastUpdatedAt`), `base_status` (moves only), `file_path` (queued photo path), `state` (`waiting`, `sending`, `not_applied`), `attempts`, `next_try_at`, `last_error`, `created_at`, `updated_at`. Indexed by `(owner_user_id, state, target_id, created_at)`. |
+| `vrms_transfer_requests` | `id`, `owner_user_id`, `json` (`TransferQueueItem`), `fetched_at`. The chief's transfer queue copy, replaced in one transaction on refresh; a request decided on the phone is deleted locally at once. |
+| `vrms_knowledge_entries` | `id`, `owner_user_id`, `json` (`KnowledgeEntryDetail`), `fetched_at`. Cached known fixes linked from cached ticket details. A 404 drops the copy; rows no cached ticket links are deleted on list refresh. |
 
-- `time.start` and `time.pause` stay in the ticket's lane (`target_id` is the ticket) with the tap time and client-generated `entryId` fixed at the tap. Starting on truck B while truck A runs also writes truck A's `time.pause` at the same time in one transaction. Start work and Resume carry `clockEntryId`, `clockAt` and `clockSource` on `ticket.status` (and leaving In progress carries `clockAt` and `clockSource`), so no extra time row is queued; if a move into In progress is already done at replay, it sends `time.start` with the same id and time.
-- On `time.start` / `time.pause` replay: `alreadyRunning: true` rewrites waiting time rows of that ticket (in SQLite and in the current pass) to the server's entry id; a non-empty `trimmed` answer saves a dismissible `not_applied` note while counting the row as sent; a failed move marks later `time.*` rows Not applied, and a failed `time.start` marks only the matching `time.pause` Not applied without blocking later moves, ticks or photos.
+VRMS also keeps per-person metadata in `sync_metadata` under `vrms_*` keys:
 
-- Every write goes into `sync_outbox` first, online too, and is drawn on top of the
-  cached ticket until it is sent (`vrms/sync/overlay.ts`). A row is deleted only once
-  the server took it, or the person dismissed or removed it.
-- Changes of one ticket are sent in order; tickets are independent
-  (`vrms/sync/replay.ts`). No answer, a timeout or a 5xx waits 5 s, 30 s, 2 min, then
-  every 10 min, starting over when the network comes back.
-- Queued photos live in `documentDirectory/vrms-outbox/<id>.jpg` and are deleted
-  when sent, removed or the queue is cleared.
-- Rows belong to one person. A sign out the person chose deletes them (after a
-  warning); one forced by the session ending keeps them; another person signing in
-  on the phone gets an empty queue.
+- `vrms_schema_version` (`3`, kept across sign outs) and `vrms_meta_owner` (the signed in user id; another person signing in deletes the other `vrms_*` keys and other owners' table rows).
+- `vrms_mine_fetched_at`, `vrms_history_fetched_at`, `vrms_signoff_fetched_at`, `vrms_done_fetched_at`: last list refresh timestamps.
+- `vrms_permissions`: last `GET /vrms/permissions/me` reply (`keys`, `version`, `modules`, `inRoster`, and `garages`).
+- `vrms_garage_pick`: the garage id picked on To check and Team (`""` for all garages). Remembered per person and cleared on sign out or person switch; if the person loses access to that garage, the picker falls back to all garages. While a single garage is picked, To check and Team do not overwrite the all-garages cache (`in_signoff` and `vrms_team`); offline, the phone filters the cached all-garages lists by that pick.
+- `vrms_transfers_meta` (`waitingCount`, `fetchedAt`), `vrms_team` (last all-garages open tickets and roster snapshot), `vrms_checked_by_you` (first page of jobs the chief verified), `vrms_inbox_page` (first page of grouped VRMS inbox items for offline fallback).
+- `vrms_last_worked_ticket` (working-on bar fallback when no clock runs), `vrms_suggestions_local` (dismissed or sent suggestions by issue id), `vrms_transfer_options` (cached transfer reasons and available mechanics), `vrms_recent_people` (recently suggested mechanic ids), `vrms_send_draft_<ticketId>` (unsent Send for verification answers), and `vrms_review_marks_<ticketId>` (issue review marks for the current verification pass).
+
+### VRMS outbox kinds and replay rules
+
+Every mechanic write goes into `sync_outbox` first, online too, and is drawn on top of
+the cached ticket until it is sent (`vrms/sync/overlay.ts`). A row is deleted only once
+the server takes it, or the person cancels, dismisses or removes it. Chief decisions
+(Verify and close, Return, Approve, Reject, Reassign, Move due date) are never queued
+and require a connection.
+
+| `kind` | Replay rule (`vrms/sync/replay.ts`, `vrms/sync/replayRules.ts`) |
+|---|---|
+| `ticket.status` | Reads the fresh ticket first. Already at target status counts as done (and if moving into In progress with `clockEntryId`/`clockAt`, sends `time.start`). A status other than `base_status` becomes Not applied and marks later queued `ticket.status`, `time.start` and `time.pause` rows on that ticket Not applied. Otherwise sends with fresh `lastUpdatedAt`. |
+| `ticket.step` | Last write wins. Writes the returned `checkedAt` into the cached ticket before deleting the outbox row. |
+| `ticket.photo` | Uploads the resized JPEG at `file_path` with its fixed `group` and `takenAt`, then refreshes the cached detail. A missing file becomes Not applied. Moving or removing a photo while it is still `waiting` edits its `group` or deletes the queued row and file instead of queuing another row. |
+| `ticket.checklist` | Reads the fresh ticket first and checks `checklistVersion` (or matches `after` when edited on top of an earlier queued edit). Already matching steps count as done; a stale version or `STALE_CHECKLIST` becomes Not applied ("Someone changed these steps"). |
+| `photo.move` | Sends `PATCH .../attachments/:attachmentId` with `VEHICLE_PHOTO` (Before) or `PROOF` (After) and refreshes the cached detail. `BEFORE_PHOTO_PROTECTED`, `NOT_YOUR_FILE` or other 4xx becomes Not applied. |
+| `photo.remove` | Sends `DELETE .../attachments/:attachmentId` and refreshes the cached detail. A 404 counts as done. |
+| `transfer.request` | Sends `POST .../transfer-requests` and refreshes the cached detail. Can be cancelled while `waiting`. `TRANSFER_PENDING`, `TRANSFER_NOT_ALLOWED` or other 4xx becomes Not applied. |
+| `transfer.withdraw` | Sends `POST /vrms/transfer-requests/:id/withdraw` and refreshes the cached detail. `TRANSFER_DECIDED` becomes Not applied ("The chief already decided"). |
+| `knowledge.suggestion` | Sends `POST /vrms/knowledge/suggestions`. Any 4xx becomes Not applied with the server's message. |
+| `time.start`, `time.pause` | Stay in the ticket's lane with the tap time and client-generated `entryId` fixed at tap. Starting on truck B while truck A runs writes truck A's `time.pause` in the same transaction. Start work and Resume carry `clockEntryId`, `clockAt` and `clockSource` on `ticket.status` (leaving In progress carries `clockAt` and `clockSource`). On replay, `alreadyRunning: true` rewrites waiting time rows of that ticket to the server's entry id; a non-empty `trimmed` reply saves a dismissible `not_applied` note while counting the row as sent; a failed `time.start` marks only its matching `time.pause` Not applied without blocking later moves, ticks or photos. |
+
+- Changes of one ticket are sent in order; tickets are independent (`vrms/sync/replay.ts`).
+  No answer, a timeout, 401, 408, 429 or a 5xx retries after 5 s, 30 s, 2 min, then every
+  10 min, starting over when the network comes back. On app start, `sending` rows reset
+  to `waiting`.
+- After a `mine` or page-1 `done` refresh, background prefetch (`vrms/sync/prefetch.ts`)
+  fetches missing ticket details (up to 50, 4 at a time), transfer options (if older than
+  12 h), and linked knowledge entries.
+- Queued photos live in `documentDirectory/vrms-outbox/<id>.jpg` and are deleted when
+  sent, cancelled, removed or when the queue is cleared.
+- Rows belong to one person. A sign out the person chose deletes them (after a warning);
+  one forced by the session ending keeps them; another person signing in on the phone
+  gets an empty cache and queue.

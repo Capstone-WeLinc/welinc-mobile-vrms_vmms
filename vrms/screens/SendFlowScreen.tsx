@@ -273,7 +273,7 @@ function IssuePage({ plate, issue, form, error, onChange }: { plate: string; iss
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.toggleText}>Followed the known fix</Text>
             {issue.knowledgeEntry.name ? (
-              <Text style={styles.small} numberOfLines={1}>
+              <Text style={styles.small}>
                 {issue.knowledgeEntry.name}
               </Text>
             ) : null}
@@ -307,7 +307,7 @@ function IssuePage({ plate, issue, form, error, onChange }: { plate: string; iss
             <Text style={[styles.error, { flexShrink: 1 }]}>{error}</Text>
           </View>
         ) : fromSteps ? (
-          <Text style={[styles.small, { flex: 1 }]}>From the steps you ticked. Change anything.</Text>
+          <Text style={[styles.small, { flex: 1, minWidth: 0 }]}>From the steps you ticked. Change anything.</Text>
         ) : null}
         <Text style={[styles.small, { marginLeft: 'auto' }]}>{form.whatFixedIt.trim().length} / 500</Text>
       </View>
@@ -322,7 +322,7 @@ function HoursField({ hours, quick, typical, onChange }: { hours: number | null;
   return (
     <View style={{ gap: 10, marginTop: 12 }}>
       <View style={styles.hoursRow}>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.hoursLabel}>Hours on this issue</Text>
           <Text style={styles.small}>{typical ? `Usually about ${hoursText(typical)}` : 'Optional, in quarter hours'}</Text>
         </View>
@@ -366,7 +366,7 @@ function HoursField({ hours, quick, typical, onChange }: { hours: number | null;
               accessibilityState={{ selected: on }}
               accessibilityLabel={`${value} ${value === 1 ? 'hour' : 'hours'}`}
             >
-              <Text style={[styles.quickText, on && { color: '#ffffff' }]}>{value} h</Text>
+              <Text style={[styles.quickText, on && { color: '#ffffff' }]} maxFontSizeMultiplier={1.3}>{value} h</Text>
             </Pressable>
           );
         })}
@@ -415,19 +415,19 @@ const styles = StyleSheet.create({
   input: { minHeight: 150, borderRadius: 12, borderWidth: 1.5, borderColor: ui.trackerIdle, backgroundColor: ui.card, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, lineHeight: 22, color: ui.ink, textAlignVertical: 'top' },
   inputBad: { borderColor: ui.lateFg, borderWidth: 2 },
   under: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 6 },
-  errorRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  errorRow: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   error: { fontSize: 13, color: ui.lateFg, fontWeight: '600' },
   hoursRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   hoursLabel: { fontSize: 13, fontWeight: '600', color: ui.body },
-  stepper: { flexDirection: 'row', alignItems: 'center', width: 164, height: TOUCH, borderRadius: 12, borderWidth: 1.5, borderColor: ui.trackerIdle, backgroundColor: ui.card },
+  stepper: { flexDirection: 'row', alignItems: 'center', width: 164, minHeight: TOUCH, borderRadius: 12, borderWidth: 1.5, borderColor: ui.trackerIdle, backgroundColor: ui.card },
   stepButton: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
   hours: { flex: 1, padding: 0, textAlign: 'center', fontSize: 16, fontWeight: '600', color: ui.ink },
   quick: { flexDirection: 'row', gap: 8 },
-  quickChip: { flex: 1, minHeight: TOUCH, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ui.soft },
+  quickChip: { flex: 1, minHeight: TOUCH, paddingHorizontal: 4, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ui.soft },
   quickText: { fontSize: 14, fontWeight: '600', color: ui.navy },
   answer: { paddingHorizontal: 16, paddingVertical: 14, gap: 8 },
   answerHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  answerTitle: { flex: 1, fontSize: 16, fontWeight: '600', lineHeight: 21, color: ui.ink },
+  answerTitle: { flex: 1, minWidth: 0, fontSize: 16, fontWeight: '600', lineHeight: 21, color: ui.ink },
   edit: { minHeight: TOUCH, minWidth: TOUCH, alignItems: 'flex-end', justifyContent: 'center' },
   link: { color: ui.navy, fontWeight: '600', fontSize: 14, lineHeight: 21 },
   photos: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

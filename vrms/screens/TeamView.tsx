@@ -125,7 +125,7 @@ function Jobs({ jobs, onPress }: { jobs: TeamTicket[]; onPress: (ticket: TeamTic
           <Row label={`${job.vehiclePlate}, ${job.issueDescription}`} onPress={() => onPress(job)}>
             <View style={styles.middle}>
               <Plate plate={job.vehiclePlate} />
-              <Text style={styles.line} numberOfLines={1}>
+              <Text style={styles.line} numberOfLines={2}>
                 {job.issueDescription}
               </Text>
               {job.createdAt ? <Text style={styles.small}>Opened {ago(job.createdAt)}</Text> : null}
@@ -146,14 +146,16 @@ function PersonRow({ person, expanded, onPress, open }: { person: TeamPerson; ex
         <Text style={styles.avatarText}>{initials(person.name)}</Text>
       </View>
       <View style={styles.middle}>
-        <Text style={styles.name} numberOfLines={1}>
+        <Text style={styles.name}>
           {person.name}
         </Text>
-        <Text style={styles.line} numberOfLines={1}>
+        <Text style={styles.line}>
           {person.line}
         </Text>
       </View>
-      <Text style={[styles.chip, { backgroundColor, color }]}>{person.chip.text}</Text>
+      <Text style={[styles.chip, { backgroundColor, color }]} maxFontSizeMultiplier={1.3}>
+        {person.chip.text}
+      </Text>
     </>
   );
   // Nothing to open on someone with no jobs
@@ -174,7 +176,7 @@ function PersonRow({ person, expanded, onPress, open }: { person: TeamPerson; ex
             <Pressable key={job.id} onPress={() => open(job)} style={({ pressed }) => [styles.job, pressed && { backgroundColor: ui.soft }]} accessibilityRole="button" accessibilityLabel={`Open ${job.vehiclePlate}, ${job.issueDescription}`}>
               <View style={styles.middle}>
                 <Plate plate={job.vehiclePlate} size={14} />
-                <Text style={styles.line} numberOfLines={1}>
+                <Text style={styles.line} numberOfLines={2}>
                   {job.issueDescription}
                 </Text>
                 <Text style={styles.small}>{jobState(job)}</Text>

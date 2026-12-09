@@ -263,7 +263,7 @@ function StepRow({
   return (
     <View style={[styles.row, index === 0 && styles.rowFirst, index === count - 1 && styles.rowLast, index > 0 && styles.rowLine, active && styles.rowActive]}>
       {editable ? (
-        <Pressable onLongPress={drag} delayLongPress={150} style={styles.grip} accessibilityRole="button" accessibilityLabel={`Drag step ${index + 1}`} accessibilityHint="Hold, then move up or down">
+        <Pressable onLongPress={drag} delayLongPress={150} hitSlop={{ left: 6, right: 6 }} style={styles.grip} accessibilityRole="button" accessibilityLabel={`Drag step ${index + 1}`} accessibilityHint="Hold, then move up or down">
           <GripVertical size={20} color={ui.faint} />
         </Pressable>
       ) : (
@@ -285,8 +285,12 @@ function StepRow({
         ) : (
           <Pressable onPress={onOpen} disabled={!editable} style={styles.closed} accessibilityRole="button" accessibilityLabel={`Step ${index + 1}, ${step.text}`} accessibilityHint="Reword, move or remove it">
             <View style={[styles.box, Boolean(original?.checkedAt) && !edited && styles.boxOn]}>{original?.checkedAt && !edited ? <Check size={12} color="#ffffff" strokeWidth={3.2} /> : null}</View>
-            <Text style={[type.body, { flex: 1 }]}>{step.text || 'Empty step'}</Text>
-            {tag ? <Text style={styles.tag}>{tag}</Text> : null}
+            <Text style={[type.body, { flex: 1, minWidth: 0 }]}>{step.text || 'Empty step'}</Text>
+            {tag ? (
+              <Text style={styles.tag} maxFontSizeMultiplier={1.3}>
+                {tag}
+              </Text>
+            ) : null}
             {editable ? <ChevronDown size={16} color={ui.faint} /> : null}
           </Pressable>
         )}

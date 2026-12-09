@@ -81,8 +81,8 @@ const styles = StyleSheet.create({
   suggestCard: { marginHorizontal: 12, marginTop: 10, paddingHorizontal: 14, paddingVertical: 12, gap: 6, borderRadius: 14, borderWidth: 1, borderColor: '#e4defc', backgroundColor: '#f5f3ff', elevation: 0 },
   title: { fontSize: 15, fontWeight: '600', color: '#3b1d8f' },
   text: { fontSize: 14, lineHeight: 20, color: '#4c3a8f' },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
-  button: { minHeight: TOUCH, borderRadius: 12 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 4 },
+  button: { minHeight: TOUCH, borderRadius: 12, flexShrink: 1 },
   notNow: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 10 },
   notNowText: { fontSize: 14, fontWeight: '600', color: '#4c3a8f' },
 });

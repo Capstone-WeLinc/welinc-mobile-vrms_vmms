@@ -202,7 +202,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               <View style={{ flex: 1 }} />
               <DueChip chip={dueChip(ticket)} />
             </View>
-            <Text style={styles.truck} numberOfLines={1}>
+            <Text style={styles.truck}>
               {[ticket.vehicleModel, ticket.garageLocation].filter(Boolean).join(' · ')}
             </Text>
             {tracker.kind === 'path' ? (
@@ -374,7 +374,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                   icon={move.to === 'CLOSED' ? Check : deciding ? Undo2 : ticket.status === 'ASSIGNED' ? Play : undefined}
                   tone={deciding && move.to === 'IN_PROGRESS' ? 'line' : 'navy'}
                   disabled={blocked}
-                  style={deciding && move.to === 'IN_PROGRESS' && moves.length > 1 ? { width: 128 } : { flex: 1 }}
+                  style={deciding && move.to === 'IN_PROGRESS' && moves.length > 1 ? { minWidth: 112 } : { flex: 1 }}
                   onPress={() => {
                     if (extras.onMove?.(move.to, ticket)) return;
                     if (move.to === 'IN_PROGRESS' && ticket.status === 'ASSIGNED') startSheet.current?.open();
@@ -409,7 +409,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
       <Sheet ref={menu}>
         <View style={styles.menuHead}>
           <Text style={styles.menuPlate}>{ticket.vehiclePlate}</Text>
-          <Text style={styles.menuNumber} numberOfLines={1}>
+          <Text style={styles.menuNumber}>
             {ticket.repairNumber}
           </Text>
           <Pressable onPress={() => menu.current?.close()} style={styles.menuClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={6}>
@@ -430,7 +430,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                 <View style={styles.menuIcon}>
                   <Icon size={20} color={ui.navy} strokeWidth={2} />
                 </View>
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.menuLabel} maxFontSizeMultiplier={1.3}>
                     {label}
                   </Text>
@@ -545,8 +545,9 @@ function TopBar({ from, onBack, onMore, folded = null }: { from: string; onBack:
           <Plate plate={folded.plate} size={16} />
           <Text style={styles.foldCount}>{folded.count}</Text>
         </View>
-      ) : null}
-      <View style={{ flex: 1 }} />
+      ) : (
+        <View style={{ flex: 1 }} />
+      )}
       {onMore ? <IconButton icon={MoreHorizontal} label="More" tone="plain" onPress={onMore} /> : null}
     </View>
   );
@@ -563,7 +564,7 @@ const styles = StyleSheet.create({
   topbarFolded: { backgroundColor: ui.card, borderBottomWidth: 1, borderBottomColor: ui.chip },
   back: { flexDirection: 'row', alignItems: 'center', minHeight: TOUCH, paddingRight: 12 },
   backText: { color: ui.navy, fontWeight: '600', fontSize: 16 },
-  foldTitle: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  foldTitle: { flex: 1, minWidth: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
   foldCount: { fontFamily: 'monospace', fontSize: 13, fontWeight: '600', color: ui.muted },
   headerWrap: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 14, gap: 10 },
   header: { paddingTop: 14, paddingHorizontal: 14, paddingBottom: 12 },
@@ -610,7 +611,7 @@ const styles = StyleSheet.create({
   camera: { width: 56, minHeight: 52, borderRadius: 16, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
   menuHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: -6, paddingBottom: 4 },
   menuPlate: { ...type.plate, fontSize: 17 },
-  menuNumber: { flex: 1, fontFamily: 'monospace', fontSize: 12, color: ui.muted },
+  menuNumber: { flex: 1, minWidth: 0, fontFamily: 'monospace', fontSize: 12, color: ui.muted },
   menuClose: { width: TOUCH, height: TOUCH, borderRadius: TOUCH / 2, backgroundColor: ui.page, alignItems: 'center', justifyContent: 'center' },
   menuRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 14, marginHorizontal: -12, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14 },
   menuIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },

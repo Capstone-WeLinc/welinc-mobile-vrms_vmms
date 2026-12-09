@@ -84,14 +84,15 @@ export function FormScreen({
     <View style={styles.page}>
       <View style={[styles.bar, { paddingTop: insets.top }]}>
         <Pressable onPress={onCancel} style={styles.cancel} accessibilityRole="button" accessibilityLabel="Cancel">
-          <Text style={styles.cancelText}>Cancel</Text>
+          <Text style={styles.cancelText} maxFontSizeMultiplier={1.3}>Cancel</Text>
         </Pressable>
-        <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+        <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.3} accessibilityRole="header">
           {title}
         </Text>
         <Pressable
           onPress={action.onPress}
           disabled={action.disabled}
+          hitSlop={4}
           accessibilityRole="button"
           accessibilityState={{ disabled: Boolean(action.disabled) }}
           style={({ pressed }) => [styles.action, danger && { backgroundColor: ui.lateFg }, action.disabled && { opacity: 0.45 }, pressed && !action.disabled && { transform: [{ scale: 0.96 }] }]}
@@ -167,7 +168,7 @@ export function FormChips<T extends string>({ options, picked, onPick, label }: 
       {options.map((option) => {
         const on = option.id === picked;
         return (
-          <Pressable key={option.id} onPress={() => onPick(option.id)} style={[styles.chip, on && styles.chipOn]} accessibilityRole="radio" accessibilityState={{ selected: on }}>
+          <Pressable key={option.id} onPress={() => onPick(option.id)} hitSlop={4} style={[styles.chip, on && styles.chipOn]} accessibilityRole="radio" accessibilityState={{ selected: on }}>
             <Text style={[styles.chipText, on && { color: '#ffffff' }]}>{option.name}</Text>
           </Pressable>
         );
@@ -181,7 +182,7 @@ const styles = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: ui.navy, paddingHorizontal: 8, paddingBottom: 8, minHeight: 56 },
   cancel: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: 8 },
   cancelText: { color: '#ffffff', fontSize: 16, fontWeight: '500' },
-  title: { flex: 1, color: '#ffffff', fontSize: 17, fontWeight: '700', textAlign: 'center' },
+  title: { flex: 1, minWidth: 0, color: '#ffffff', fontSize: 17, fontWeight: '700', textAlign: 'center' },
   action: { minHeight: 40, minWidth: 72, paddingHorizontal: 16, borderRadius: 999, backgroundColor: ui.gold, alignItems: 'center', justifyContent: 'center', marginVertical: 4 },
   actionText: { color: ui.navyDeep, fontSize: 15, fontWeight: '700' },
   stack: { paddingHorizontal: 16, paddingTop: 16, gap: 14 },
@@ -194,7 +195,7 @@ const styles = StyleSheet.create({
   fieldInput: { flex: 1, fontFamily: 'monospace', fontSize: 16, color: ui.ink, paddingVertical: 12 },
   affix: { fontSize: 15, color: ui.muted },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { minHeight: TOUCH - 4, paddingHorizontal: 14, borderRadius: 999, backgroundColor: ui.card, borderWidth: 1, borderColor: ui.trackerIdle, justifyContent: 'center' },
+  chip: { minHeight: TOUCH - 4, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: ui.card, borderWidth: 1, borderColor: ui.trackerIdle, justifyContent: 'center' },
   chipOn: { backgroundColor: ui.navy, borderColor: ui.navy },
   chipText: { fontSize: 14, fontWeight: '600', color: ui.ink },
 });

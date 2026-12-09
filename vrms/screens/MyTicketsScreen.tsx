@@ -324,10 +324,14 @@ function TicketRow({ ticket, onPress }: { ticket: TicketView; onPress: () => voi
         <View style={styles.rowTop}>
           <Plate plate={ticket.vehiclePlate} />
           <PriorityTag label={priorityTag(ticket.priority)} />
-          {tag ? <Text style={styles.onHold}>{tag}</Text> : null}
+          {tag ? (
+            <Text style={styles.onHold} maxFontSizeMultiplier={1.3}>
+              {tag}
+            </Text>
+          ) : null}
           {ticket.pendingCount ? <Text style={styles.pending}>Waiting to send</Text> : null}
         </View>
-        <Text style={styles.issue} numberOfLines={next ? 1 : 2}>
+        <Text style={styles.issue} numberOfLines={2}>
           {issue.title}
         </Text>
         {issue.caption ? <Text style={styles.category}>{issue.caption}</Text> : null}
@@ -486,7 +490,7 @@ function DoneRow({ ticket, onPress, weekday = false }: { ticket: TicketView; onP
     <Row label={`${ticket.vehiclePlate}, ${doneLine(ticket)}`} onPress={onPress} style={{ alignItems: 'flex-start' }}>
       <View style={styles.rowMiddle}>
         <Plate plate={ticket.vehiclePlate} />
-        <Text style={[styles.issue, { color: ui.inkSoft }]} numberOfLines={1}>
+        <Text style={[styles.issue, { color: ui.inkSoft }]} numberOfLines={2}>
           {issueText(ticket.issueDescription)}
         </Text>
         <View style={styles.verified}>
@@ -521,13 +525,13 @@ const styles = StyleSheet.create({
   onHold: { fontSize: 12, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   pending: { fontSize: 12, color: ui.mutedStrong },
   notApplied: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginTop: 10, minHeight: 48, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, borderWidth: 1, borderColor: '#f1c4bf', backgroundColor: '#fef3f2' },
-  notAppliedText: { flex: 1, color: '#7a1a12', fontSize: 14 },
+  notAppliedText: { flex: 1, minWidth: 0, color: '#7a1a12', fontSize: 14 },
   cards: { paddingHorizontal: 16, paddingTop: 12, gap: 12 },
   waitCard: { padding: 16 },
   waitTitle: { fontSize: 15, color: ui.ink, marginTop: 2 },
   reason: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: ui.softPress, gap: 2 },
   cardActions: { flexDirection: 'row', gap: 10, marginTop: 12 },
   verified: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
-  verifiedText: { fontSize: 13, color: ui.ok, fontWeight: '600' },
+  verifiedText: { fontSize: 13, color: ui.ok, fontWeight: '600', flexShrink: 1 },
   date: { fontSize: 13, color: ui.mutedStrong, fontWeight: '500', paddingTop: 2 },
 });

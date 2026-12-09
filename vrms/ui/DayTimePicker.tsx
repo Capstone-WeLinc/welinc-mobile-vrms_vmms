@@ -36,7 +36,7 @@ export function DayTimePicker({ pick, now, onPick }: { pick: DuePick; now: Date;
 function FieldRow({ label, value, open, onPress }: { label: string; value: string; open: boolean; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.row, pressed && { backgroundColor: ui.softPress }]} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${label}, ${value}`}>
-      <Text style={[type.body, { flex: 1, fontWeight: '600' }]}>{label}</Text>
+      <Text style={[type.body, { flex: 1, minWidth: 0, fontWeight: '600' }]}>{label}</Text>
       <Text style={styles.value}>{value}</Text>
       <ChevronDown size={18} color={ui.muted} strokeWidth={2.2} style={open ? { transform: [{ rotate: '180deg' }] } : undefined} />
     </Pressable>
@@ -96,13 +96,14 @@ function MonthCalendar({
                 key={column}
                 disabled={!allowed}
                 onPress={() => onPickOffset(offset)}
+                hitSlop={2}
                 style={styles.cell}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on, disabled: !allowed }}
                 accessibilityLabel={new Date(year, month, day).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
               >
                 <View style={[styles.dayDot, offset === 0 && styles.today, on && styles.dayOn]}>
-                  <Text style={[styles.dayText, !allowed && { color: ui.faint }, on && { color: '#ffffff' }]}>{day}</Text>
+                  <Text style={[styles.dayText, !allowed && { color: ui.faint }, on && { color: '#ffffff' }]} maxFontSizeMultiplier={1.3}>{day}</Text>
                 </View>
               </Pressable>
             );
@@ -122,8 +123,8 @@ function TimeGrid({ minutes, onPick }: { minutes: number; onPick: (minutes: numb
         {HOURS.map((one) => {
           const on = one === hour;
           return (
-            <Pressable key={one} onPress={() => onPick(one * 60 + minute)} style={[styles.chip, on && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${one} hundred hours`}>
-              <Text style={[styles.chipText, on && { color: '#ffffff' }]}>{String(one).padStart(2, '0')}</Text>
+            <Pressable key={one} onPress={() => onPick(one * 60 + minute)} hitSlop={2} style={[styles.chip, on && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${one} hundred hours`}>
+              <Text style={[styles.chipText, on && { color: '#ffffff' }]} maxFontSizeMultiplier={1.3}>{String(one).padStart(2, '0')}</Text>
             </Pressable>
           );
         })}
@@ -133,7 +134,7 @@ function TimeGrid({ minutes, onPick }: { minutes: number; onPick: (minutes: numb
           const on = one === minute;
           return (
             <Pressable key={one} onPress={() => onPick(hour * 60 + one)} style={[styles.chip, styles.minute, on && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${one} minutes`}>
-              <Text style={[styles.chipText, on && { color: '#ffffff' }]}>:{String(one).padStart(2, '0')}</Text>
+              <Text style={[styles.chipText, on && { color: '#ffffff' }]} maxFontSizeMultiplier={1.3}>:{String(one).padStart(2, '0')}</Text>
             </Pressable>
           );
         })}

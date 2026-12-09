@@ -169,7 +169,7 @@ function PersonPicker({
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{initials(picked.name)}</Text>
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.personName}>{picked.name}</Text>
             <Text style={styles.personMeta}>{personLoad(picked)}</Text>
           </View>
@@ -200,11 +200,13 @@ function PersonPicker({
                 <Text style={styles.avatarText}>{initials(person.name)}</Text>
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.personName} numberOfLines={1}>
+                <Text style={styles.personName}>
                   {person.name}
                 </Text>
               </View>
-              <Text style={[styles.loadPill, person.busy ? null : styles.loadFree]}>{personLoad(person)}</Text>
+              <Text style={[styles.loadPill, person.busy ? null : styles.loadFree]} maxFontSizeMultiplier={1.3}>
+                {personLoad(person)}
+              </Text>
             </Pressable>
           ))}
         </View>
