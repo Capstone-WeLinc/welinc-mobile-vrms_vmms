@@ -1,6 +1,6 @@
 import { Check, Clock, WifiOff, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import type { DueChip as DueChipValue, DuePill } from '../logic/myTickets';
@@ -11,7 +11,7 @@ import { TOUCH, radius, type, ui } from './tokens';
 
 export function Plate({ plate, inverse = false, size = 15 }: { plate: string; inverse?: boolean; size?: number }) {
   return (
-    <Text style={[type.plate, { fontSize: size }, inverse && { color: '#ffffff' }]} numberOfLines={1}>
+    <Text style={[type.plate, { fontSize: size, flexShrink: 1 }, inverse && { color: '#ffffff' }]}>
       {plate}
     </Text>
   );
@@ -21,7 +21,7 @@ export function PriorityTag({ label }: { label: 'Critical' | 'High' | null }) {
   if (!label) return null;
   const critical = label === 'Critical';
   return (
-    <Text style={[styles.priority, critical ? styles.priorityCritical : styles.priorityHigh]} accessibilityLabel={`${label} priority`}>
+    <Text style={[styles.priority, critical ? styles.priorityCritical : styles.priorityHigh]} maxFontSizeMultiplier={1.3} accessibilityLabel={`${label} priority`}>
       {label.toUpperCase()}
     </Text>
   );
@@ -98,7 +98,7 @@ export function IconWell({ icon: Icon, bg = ui.soft, color = ui.body }: { icon: 
 export function SectionHead({ title, count, note, action }: { title: string; count?: number; note?: string; action?: { label: string; hint: string; onPress: () => void } }) {
   return (
     <View style={styles.sectionHead} accessibilityRole="header">
-      <Text style={type.h2}>{title}</Text>
+      <Text style={[type.h2, { flexShrink: 1 }]}>{title}</Text>
       {count !== undefined ? <Text style={type.cap}>{count}</Text> : null}
       {note ? <Text style={[type.cap, { marginLeft: 'auto' }]}>{note}</Text> : null}
       {action ? (
@@ -162,7 +162,9 @@ export function OfflinePill({ label = 'Offline' }: { label?: string }) {
   return (
     <View style={styles.offline} accessibilityRole="text">
       <WifiOff size={15} color="#ffffff" strokeWidth={2} />
-      <Text style={styles.offlineText}>{label}</Text>
+      <Text style={styles.offlineText} maxFontSizeMultiplier={1.3}>
+        {label}
+      </Text>
     </View>
   );
 }
@@ -235,7 +237,7 @@ export function UnderlineTabs<T extends string>({
   onChange: (key: T) => void;
 }) {
   return (
-    <View style={styles.tabs} accessibilityRole="tablist">
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabsBar} contentContainerStyle={styles.tabs} accessibilityRole="tablist">
       {tabs.map((tab) => {
         const on = tab.key === current;
         return (
@@ -249,11 +251,15 @@ export function UnderlineTabs<T extends string>({
             <Text style={[styles.tabText, on && styles.tabTextOn]} maxFontSizeMultiplier={1.3}>
               {tab.label}
             </Text>
-            {tab.count ? <Text style={tab.badge ? styles.tabBadge : styles.tabCount}>{tab.count}</Text> : null}
+            {tab.count ? (
+              <Text style={tab.badge ? styles.tabBadge : styles.tabCount} maxFontSizeMultiplier={1.3}>
+                {tab.count}
+              </Text>
+            ) : null}
           </Pressable>
         );
       })}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -268,7 +274,11 @@ export function Segments<T extends string>({ tabs, current, onChange }: { tabs: 
             <Text style={[styles.segmentText, on && { color: ui.navy }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
               {tab.label}
             </Text>
-            {tab.count ? <Text style={styles.tabBadge}>{tab.count}</Text> : null}
+            {tab.count ? (
+              <Text style={styles.tabBadge} maxFontSizeMultiplier={1.2}>
+                {tab.count}
+              </Text>
+            ) : null}
           </Pressable>
         );
       })}
@@ -324,7 +334,11 @@ export function Tracker({
             >
               {shown}
             </Text>
-            {notes[index] ? <Text style={styles.trackerNote}>{notes[index]}</Text> : null}
+            {notes[index] ? (
+              <Text style={styles.trackerNote} maxFontSizeMultiplier={1.3}>
+                {notes[index]}
+              </Text>
+            ) : null}
           </View>
         );
       })}
@@ -393,29 +407,29 @@ export const styles = StyleSheet.create({
   trackerNowDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: ui.navy },
   trackerLabel: { fontSize: 12, fontWeight: '600', color: ui.mutedStrong, textAlign: 'center' },
   trackerNote: { fontFamily: 'monospace', fontSize: 11, fontWeight: '600', color: ui.navy, textAlign: 'center' },
-  dueChip: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, borderRadius: radius.pill },
+  dueChip: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, flexShrink: 1 },
   dueChipText: { fontSize: 13, fontWeight: '600' },
-  button: { minHeight: 52, borderRadius: radius.button, borderWidth: 1.5, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 16 },
-  buttonText: { fontSize: 16, fontWeight: '700' },
+  button: { minHeight: 52, borderRadius: radius.button, borderWidth: 1.5, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
+  buttonText: { fontSize: 16, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
   priority: { fontSize: 11, fontWeight: '700', letterSpacing: 0.3, borderRadius: radius.tag, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
   priorityCritical: { backgroundColor: ui.lateFg, color: '#ffffff' },
   priorityHigh: { backgroundColor: ui.soonBg, color: ui.soonFg },
-  due: { minHeight: 26, paddingHorizontal: 9, borderRadius: radius.pill, justifyContent: 'center' },
+  due: { minHeight: 26, paddingHorizontal: 9, paddingVertical: 3, borderRadius: radius.pill, justifyContent: 'center' },
   dueText: { fontSize: 13, fontWeight: '700' },
   ringText: { flex: 1, textAlign: 'center', textAlignVertical: 'center', lineHeight: 44, fontFamily: 'monospace', fontSize: 12, fontWeight: '600' },
   well: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   sectionAction: { fontSize: 14, fontWeight: '600', color: ui.navy },
   segments: { flexDirection: 'row', gap: 4, padding: 4, marginHorizontal: 16, marginTop: 6, marginBottom: 4, borderRadius: 16, backgroundColor: ui.chip },
-  segment: { flex: 1, minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 12 },
+  segment: { flex: 1, minWidth: 0, minHeight: TOUCH, paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 12 },
   segmentOn: { backgroundColor: ui.card },
   segmentText: { fontSize: 14, fontWeight: '600', color: ui.body, flexShrink: 1 },
-  sectionHead: { flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 8 },
+  sectionHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 8 },
   card: { backgroundColor: ui.card, borderRadius: radius.card, overflow: 'hidden', elevation: 1, shadowColor: ui.navyDeep, shadowOpacity: 0.05, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } },
   cardInset: { marginHorizontal: 16 },
   divider: { height: 1, backgroundColor: ui.hairline },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 12, minHeight: 72, backgroundColor: ui.card },
   iconButton: { width: TOUCH, height: TOUCH, borderRadius: TOUCH / 2, alignItems: 'center', justifyContent: 'center' },
-  offline: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 30, paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: ui.navyDeep },
+  offline: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 30, paddingHorizontal: 12, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: ui.navyDeep },
   offlineText: { color: '#ffffff', fontSize: 13, fontWeight: '600' },
   skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 14 },
   sk: { backgroundColor: ui.skeleton, borderRadius: 8 },
@@ -424,14 +438,15 @@ export const styles = StyleSheet.create({
   emptyTitle: { fontSize: 18, fontWeight: '700', color: ui.ink, marginTop: 6, textAlign: 'center' },
   emptyBody: { fontSize: 14, color: ui.muted, textAlign: 'center', maxWidth: 280 },
   error: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginTop: 12, padding: 14, borderRadius: radius.field, backgroundColor: ui.lateBg },
-  errorText: { flex: 1, color: ui.lateFg, fontSize: 14 },
+  errorText: { flex: 1, minWidth: 0, color: ui.lateFg, fontSize: 14 },
   retry: { minHeight: TOUCH, minWidth: TOUCH, paddingHorizontal: 12, justifyContent: 'center' },
   retryText: { color: ui.navy, fontWeight: '700', fontSize: 14 },
-  tabs: { flexDirection: 'row', paddingHorizontal: 20, borderBottomWidth: 1, borderBottomColor: ui.tabLine, backgroundColor: ui.page },
+  tabsBar: { flexGrow: 0, borderBottomWidth: 1, borderBottomColor: ui.tabLine, backgroundColor: ui.page },
+  tabs: { flexDirection: 'row', paddingHorizontal: 20 },
   tab: { minHeight: TOUCH, marginRight: 24, flexDirection: 'row', alignItems: 'center', gap: 6, borderBottomWidth: 3, borderBottomColor: 'transparent' },
   tabOn: { borderBottomColor: ui.navy },
   tabText: { fontSize: 15, fontWeight: '500', color: ui.muted },
   tabTextOn: { color: ui.ink, fontWeight: '700' },
-  tabBadge: { minWidth: 20, lineHeight: 20, borderRadius: 10, paddingHorizontal: 6, textAlign: 'center', overflow: 'hidden', backgroundColor: ui.navy, color: '#ffffff', fontSize: 11, fontWeight: '700' },
+  tabBadge: { minWidth: 20, minHeight: 20, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2, textAlign: 'center', overflow: 'hidden', backgroundColor: ui.navy, color: '#ffffff', fontSize: 11, fontWeight: '700' },
   tabCount: { fontSize: 12, color: ui.mutedStrong },
 });

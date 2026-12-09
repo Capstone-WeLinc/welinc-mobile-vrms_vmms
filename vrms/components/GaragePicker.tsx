@@ -12,9 +12,15 @@ export function GaragePicker({ choices, garageId, onPick }: { choices: GarageCho
   const sheet = useRef<SheetHandle>(null);
   return (
     <>
-      <Pressable style={styles.chip} onPress={() => sheet.current?.open()} accessibilityRole="button" accessibilityLabel={`Garage: ${pickLabel(choices, garageId)}`}>
+      <Pressable
+        style={styles.chip}
+        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+        onPress={() => sheet.current?.open()}
+        accessibilityRole="button"
+        accessibilityLabel={`Garage: ${pickLabel(choices, garageId)}`}
+      >
         <MapPin size={15} color={ui.navy} strokeWidth={2.2} />
-        <Text style={styles.text} numberOfLines={1}>
+        <Text style={styles.text}>
           {pickLabel(choices, garageId)}
         </Text>
         <ChevronDown size={15} color={ui.navy} strokeWidth={2.2} />
@@ -33,7 +39,7 @@ export function GaragePicker({ choices, garageId, onPick }: { choices: GarageCho
                 sheet.current?.close();
               }}
             >
-              <Text style={[type.body, { flex: 1, fontWeight: on ? '700' : '500' }]}>{choice.label}</Text>
+              <Text style={[type.body, { flex: 1, minWidth: 0, fontWeight: on ? '700' : '500' }]}>{choice.label}</Text>
               {on ? <Check size={18} color={ui.navy} strokeWidth={2.6} /> : null}
             </Pressable>
           );
@@ -44,7 +50,7 @@ export function GaragePicker({ choices, garageId, onPick }: { choices: GarageCho
 }
 
 const styles = StyleSheet.create({
-  chip: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, marginHorizontal: 16, marginTop: 10, paddingHorizontal: 12, minHeight: 36, borderRadius: 18, backgroundColor: ui.soft },
-  text: { fontSize: 14, fontWeight: '600', color: ui.navy, maxWidth: 220 },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: 4 },
+  chip: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, marginHorizontal: 16, marginTop: 10, paddingHorizontal: 12, paddingVertical: 6, minHeight: 36, borderRadius: 18, backgroundColor: ui.soft },
+  text: { fontSize: 14, fontWeight: '600', color: ui.navy, flexShrink: 1, minWidth: 0 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 4, paddingVertical: 10 },
 });

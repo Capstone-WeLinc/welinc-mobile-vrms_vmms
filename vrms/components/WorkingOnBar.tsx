@@ -34,7 +34,11 @@ export function WorkingOnBar({ working, onContinue, onStart, onPause }: Props) {
         <View style={styles.middle}>
           <View style={styles.line}>
             <Plate plate={working.plate} inverse size={14} />
-            {working.late ? <Text style={styles.late}>{working.late}</Text> : null}
+            {working.late ? (
+              <Text style={styles.late} maxFontSizeMultiplier={1.3}>
+                {working.late}
+              </Text>
+            ) : null}
           </View>
           {working.next ? (
             <Text style={styles.next} numberOfLines={1}>
@@ -44,7 +48,9 @@ export function WorkingOnBar({ working, onContinue, onStart, onPause }: Props) {
         </View>
         {!hasClock ? (
           <View style={styles.continue}>
-            <Text style={styles.continueText}>Continue</Text>
+            <Text style={styles.continueText} maxFontSizeMultiplier={1.3}>
+              Continue
+            </Text>
           </View>
         ) : null}
       </Pressable>
@@ -55,7 +61,11 @@ export function WorkingOnBar({ working, onContinue, onStart, onPause }: Props) {
             <Text style={styles.clockTime} maxFontSizeMultiplier={1.2}>
               {working.clock.durationText}
             </Text>
-            {working.clock.waiting ? <Text style={styles.clockWaiting}>Waiting</Text> : null}
+            {working.clock.waiting ? (
+              <Text style={styles.clockWaiting} maxFontSizeMultiplier={1.2}>
+                Waiting
+              </Text>
+            ) : null}
           </View>
           <Pressable
             onPress={pause}
@@ -115,7 +125,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   middle: { flex: 1, minWidth: 0 },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  line: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   late: { color: ui.lateOnDark, fontSize: 12, fontWeight: '700' },
   next: { color: 'rgba(255,255,255,0.8)', fontSize: 14, marginTop: 1 },
   continue: { minHeight: TOUCH - 8, paddingHorizontal: 14, borderRadius: 999, backgroundColor: ui.gold, justifyContent: 'center' },

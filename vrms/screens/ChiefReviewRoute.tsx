@@ -108,7 +108,7 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
             <View style={styles.avatar}>
               <Text style={styles.avatarText}>{who ? initials(who) : '?'}</Text>
             </View>
-            <Text style={styles.senderName} numberOfLines={1}>
+            <Text style={styles.senderName}>
               {who ?? 'No mechanic'}
               {others > 0 ? ` +${others}` : ''}
             </Text>
@@ -155,7 +155,7 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
           <ClipboardList size={20} color={ui.muted} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.fullTitle}>Full ticket</Text>
-            <Text style={type.cap} numberOfLines={1}>
+            <Text style={type.cap}>
               {[ticket.vehicleModel, ticket.repairNumber].filter(Boolean).join(' · ')}
             </Text>
           </View>
@@ -170,7 +170,7 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
                 label="Return"
                 icon={Undo2}
                 tone={bar.returnMain ? 'navy' : 'soft'}
-                style={canCloseMove ? { width: 128 } : { flex: 1 }}
+                style={canCloseMove ? { minWidth: 112 } : { flex: 1 }}
                 onPress={() => (offline ? showNeedsConnection() : navigation.navigate('ReturnForm', { ticketId, remarks: returnNoteFrom(ticket.issues, marks) }))}
               />
             ) : null}
@@ -250,7 +250,7 @@ function VerifyChecksCard({ ticket, checks }: { ticket: TicketDetail; checks: Ve
         <View style={styles.pillRow}>
           {ticketPills.map((pill) => (
             <View key={pill.flag} style={styles.amberPill}>
-              <Text style={styles.amberPillText}>{pill.label}</Text>
+              <Text style={styles.amberPillText} maxFontSizeMultiplier={1.3}>{pill.label}</Text>
             </View>
           ))}
         </View>
@@ -278,7 +278,7 @@ function VerifyChecksCard({ ticket, checks }: { ticket: TicketDetail; checks: Ve
                 {pills.map((pill) => (
                   <View key={pill.flag} style={styles.pillItem}>
                     <View style={styles.amberPill}>
-                      <Text style={styles.amberPillText}>{pill.label}</Text>
+                      <Text style={styles.amberPillText} maxFontSizeMultiplier={1.3}>{pill.label}</Text>
                     </View>
                     {pill.flag === 'STEPS_NOT_TICKED' && issueCheck.firstUntickedStep ? (
                       <Text style={styles.untickedStep} numberOfLines={2}>
@@ -326,7 +326,7 @@ function IssueCheck({
         <Pressable onPress={onReopen} style={styles.folded} accessibilityRole="button" accessibilityLabel={`${issueText(issue.description)}, ${bad ? 'not fixed' : 'looks good'}. Open it again`}>
           <View style={[styles.markDot, { backgroundColor: bad ? ui.lateBg : ui.okBg }]}>{bad ? <X size={16} color={ui.lateFg} strokeWidth={2.8} /> : <Check size={16} color={ui.ok} strokeWidth={2.8} />}</View>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.foldTitle} numberOfLines={1}>
+            <Text style={styles.foldTitle} numberOfLines={2}>
               {issueText(issue.description)}
             </Text>
             {bad ? <Text style={type.cap}>Goes in the return note</Text> : null}
@@ -347,7 +347,11 @@ function IssueCheck({
           <Text style={[styles.issueTitle, { flex: 0 }]}>{issueText(issue.description)}</Text>
           {issueCategory(issue) ? <Text style={[type.cap, { marginTop: 2 }]}>{issueCategory(issue)}</Text> : null}
         </View>
-        {issue.knowledgeEntry ? <Text style={styles.chip}>Known fix</Text> : null}
+        {issue.knowledgeEntry ? (
+          <Text style={styles.chip} maxFontSizeMultiplier={1.3}>
+            Known fix
+          </Text>
+        ) : null}
       </View>
       {fix ? <Text style={styles.fix}>{fix}</Text> : null}
       <View style={styles.facts}>
@@ -394,7 +398,7 @@ const styles = StyleSheet.create({
   sender: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   avatar: { width: 30, height: 30, borderRadius: 15, backgroundColor: ui.navyTint, alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontSize: 12, fontWeight: '700', color: ui.navy },
-  senderName: { flex: 1, fontSize: 15, fontWeight: '600', color: ui.ink },
+  senderName: { flex: 1, minWidth: 0, fontSize: 15, fontWeight: '600', color: ui.ink },
   again: { padding: 14, borderRadius: 16, backgroundColor: '#fff8e1', borderWidth: 1, borderColor: ui.backRing },
   againText: { fontSize: 14, lineHeight: 20, color: '#5c3800' },
   photosCard: { padding: 14 },
@@ -426,15 +430,15 @@ const styles = StyleSheet.create({
   issueTitle: { flex: 1, fontSize: 17, fontWeight: '600', color: ui.ink },
   chip: { fontSize: 12, fontWeight: '600', color: ui.navy, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden' },
   fix: { fontSize: 14, lineHeight: 20, color: ui.ink },
-  facts: { flexDirection: 'row', gap: 14, alignItems: 'center' },
+  facts: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, alignItems: 'center' },
   fact: { flexDirection: 'row', gap: 5, alignItems: 'center' },
   factText: { fontSize: 13, color: ui.body },
   marks: { flexDirection: 'row', gap: 8, marginTop: 2 },
-  markButton: { minHeight: TOUCH, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 14 },
+  markButton: { minHeight: TOUCH, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 8 },
   good: { flex: 1, backgroundColor: ui.okBg },
   notFixed: { backgroundColor: ui.card, borderWidth: 1.5, borderColor: ui.trackerIdle },
   pressed: { transform: [{ scale: 0.97 }] },
-  markLabel: { fontSize: 15, fontWeight: '600' },
+  markLabel: { fontSize: 15, fontWeight: '600', flexShrink: 1 },
   folded: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 14, paddingVertical: 8 },
   markDot: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   foldTitle: { fontSize: 16, fontWeight: '600', color: ui.ink },

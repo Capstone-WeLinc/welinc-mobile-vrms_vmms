@@ -71,7 +71,10 @@ export function ReturnFormScreen({ navigation, route }: RepairsScreenProps<'Retu
   const send = async () => {
     setTried(true);
     if (error) return haptic.warning();
-    if (offline) return setFailure('Decisions need a connection');
+    if (offline) {
+      haptic.warning();
+      return setFailure('Decisions need a connection');
+    }
     setBusy(true);
     setFailure(null);
     try {
@@ -139,7 +142,10 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
     setTried(true);
     setFailure(null);
     if (Object.keys(closeErrors(form, shape, opening)).length > 0) return haptic.warning();
-    if (offline) return setFailure('Decisions need a connection');
+    if (offline) {
+      haptic.warning();
+      return setFailure('Decisions need a connection');
+    }
     setBusy(true);
     try {
       const detail = await sendMove(ticket.id, closeBody(form, shape, ticket.updatedAt));
@@ -170,7 +176,7 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
           <FormLabel text="How did it end?" />
           <View style={styles.segment} accessibilityRole="radiogroup">
             {(['REPAIRED', 'BEYOND_REPAIR'] as const).map((outcome) => (
-              <Pressable key={outcome} onPress={() => set({ outcome })} style={[styles.segmentButton, form.outcome === outcome && styles.segmentOn]} accessibilityRole="radio" accessibilityState={{ selected: form.outcome === outcome }}>
+              <Pressable key={outcome} onPress={() => set({ outcome })} hitSlop={{ top: 2, bottom: 2 }} style={[styles.segmentButton, form.outcome === outcome && styles.segmentOn]} accessibilityRole="radio" accessibilityState={{ selected: form.outcome === outcome }}>
                 <Text style={[styles.segmentText, form.outcome === outcome && { color: ui.ink }]}>{outcome === 'REPAIRED' ? 'Repaired' : 'Can’t be repaired'}</Text>
               </Pressable>
             ))}
@@ -230,7 +236,10 @@ export function RejectTransferFormScreen({ navigation, route }: RepairsScreenPro
   const send = async () => {
     setTried(true);
     if (error) return haptic.warning();
-    if (offline) return setFailure('Decisions need a connection');
+    if (offline) {
+      haptic.warning();
+      return setFailure('Decisions need a connection');
+    }
     setBusy(true);
     setFailure(null);
     try {
@@ -296,7 +305,10 @@ export function DueDateFormScreen({ navigation, route }: RepairsScreenProps<'Due
     setTried(true);
     setFailure(null);
     if (reasonError || atError) return haptic.warning();
-    if (offline) return setFailure('Decisions need a connection');
+    if (offline) {
+      haptic.warning();
+      return setFailure('Decisions need a connection');
+    }
     setBusy(true);
     try {
       const detail = await moveDueDate(ticket.id, dueBody(at, reason, ticket.updatedAt));
@@ -343,11 +355,11 @@ const styles = StyleSheet.create({
   costHead: { fontSize: 15, fontWeight: '600', color: ui.ink, marginTop: 8 },
   costs: { flexDirection: 'row', gap: 10 },
   cost: { flex: 1, minWidth: 0 },
-  total: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: TOUCH, paddingHorizontal: 14, borderRadius: 12, backgroundColor: ui.soft },
+  total: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, minHeight: TOUCH, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: ui.soft },
   dueValue: { fontSize: 16, fontWeight: '700', color: ui.ink },
   totalValue: { fontFamily: 'monospace', fontSize: 16, fontWeight: '700', color: ui.ink },
   segment: { flexDirection: 'row', backgroundColor: ui.chip, borderRadius: 14, padding: 4, minHeight: TOUCH },
-  segmentButton: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  segmentButton: { flex: 1, minHeight: 44, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   segmentOn: { backgroundColor: ui.card },
-  segmentText: { fontSize: 15, fontWeight: '600', color: ui.mutedStrong },
+  segmentText: { fontSize: 15, fontWeight: '600', color: ui.mutedStrong, textAlign: 'center' },
 });

@@ -82,7 +82,7 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
             accessibilityLabel="Search your repairs"
           />
           {term ? (
-            <Pressable onPress={() => setTerm('')} accessibilityRole="button" accessibilityLabel="Clear the search" hitSlop={12}>
+            <Pressable onPress={() => setTerm('')} accessibilityRole="button" accessibilityLabel="Clear the search" hitSlop={15}>
               <X size={18} color={ui.muted} />
             </Pressable>
           ) : null}
@@ -107,9 +107,13 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <View style={styles.top}>
                         <Plate plate={ticket.vehiclePlate} />
-                        {group.key === 'done' ? null : <Text style={styles.status}>{statusLabel(ticket.status)}</Text>}
+                        {group.key === 'done' ? null : (
+                          <Text style={styles.status} maxFontSizeMultiplier={1.3}>
+                            {statusLabel(ticket.status)}
+                          </Text>
+                        )}
                       </View>
-                      <Text style={styles.line} numberOfLines={1}>
+                      <Text style={styles.line} numberOfLines={2}>
                         <Marked text={searchLine(ticket)} term={term} />
                       </Text>
                       {group.key === 'done' ? <Text style={styles.done}>{doneLine(ticket)}</Text> : null}
@@ -150,7 +154,7 @@ const styles = StyleSheet.create({
   inset: { marginHorizontal: 16 },
   line: { fontSize: 14, color: ui.body, marginTop: 2 },
   done: { fontSize: 13, color: ui.ok, marginTop: 4, fontWeight: '600' },
-  top: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  top: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   status: { fontSize: 11, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   mark: { backgroundColor: ui.soonBg, color: ui.ink },
 });

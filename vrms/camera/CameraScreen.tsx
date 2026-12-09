@@ -62,7 +62,7 @@ export default function CameraScreen({ groupLabel, onShot, onClose }: CapturePro
           <X size={24} color="#ffffff" strokeWidth={2.2} />
         </Pressable>
         <View style={styles.tag}>
-          <Text style={styles.tagText}>{groupLabel} photos</Text>
+          <Text style={styles.tagText} maxFontSizeMultiplier={1.3}>{groupLabel} photos</Text>
         </View>
         <Pressable onPress={() => setFlash(!flash)} style={styles.round} accessibilityRole="switch" accessibilityState={{ checked: flash }} accessibilityLabel="Flash">
           {flash ? <Zap size={22} color="#ffd166" strokeWidth={2.2} /> : <ZapOff size={22} color="#ffffff" strokeWidth={2.2} />}
@@ -74,7 +74,7 @@ export default function CameraScreen({ groupLabel, onShot, onClose }: CapturePro
           {last ? (
             <View>
               <Image source={{ uri: last }} style={styles.thumb} accessibilityLabel={`${taken.length} taken`} />
-              <Text style={styles.count}>{taken.length}</Text>
+              <Text style={styles.count} maxFontSizeMultiplier={1.1}>{taken.length}</Text>
             </View>
           ) : null}
         </View>
@@ -98,7 +98,7 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#000000' },
   top: { position: 'absolute', left: 0, right: 0, top: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
   round: { width: TOUCH, height: TOUCH, borderRadius: TOUCH / 2, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
-  tag: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.45)' },
+  tag: { paddingHorizontal: 12, paddingVertical: 6, marginHorizontal: 8, flexShrink: 1, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.45)' },
   tagText: { color: '#ffffff', fontSize: 14, fontWeight: '600' },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24, paddingTop: 20, backgroundColor: 'rgba(0,0,0,0.35)' },
   side: { flex: 1 },

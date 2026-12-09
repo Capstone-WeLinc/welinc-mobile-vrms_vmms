@@ -209,10 +209,10 @@ function TransferRow({ item, onPress }: { item: TransferQueueItem; onPress: () =
           <Plate plate={item.vehiclePlate} />
           <Text style={type.cap}>{ago(item.createdAt)}</Text>
         </View>
-        <Text style={styles.line} numberOfLines={1}>
+        <Text style={styles.line}>
           {item.reason}
         </Text>
-        <Text style={[type.cap, { marginTop: 2 }]} numberOfLines={1}>
+        <Text style={[type.cap, { marginTop: 2 }]}>
           From {item.requesterName}
         </Text>
       </View>
@@ -238,7 +238,11 @@ function VerifyRow({ ticket, readAt, onPress }: { ticket: TicketView; readAt: nu
             <ImageIcon size={18} color={ui.faint} />
           </View>
         )}
-        {ticket.afterPhotoCount ? <Text style={styles.thumbCount}>{ticket.afterPhotoCount}</Text> : null}
+        {ticket.afterPhotoCount ? (
+          <Text style={styles.thumbCount} maxFontSizeMultiplier={1.2}>
+            {ticket.afterPhotoCount}
+          </Text>
+        ) : null}
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         {/* The due pill shares the plate's line, so the facts below keep the row's full width (R5) */}
@@ -246,10 +250,10 @@ function VerifyRow({ ticket, readAt, onPress }: { ticket: TicketView; readAt: nu
           <Plate plate={ticket.vehiclePlate} />
           <DueTag pill={duePill(ticket)} />
         </View>
-        <Text style={styles.line} numberOfLines={1}>
+        <Text style={styles.line} numberOfLines={2}>
           {issueText(ticket.issueDescription)}
         </Text>
-        <Text style={[type.cap, { marginTop: 2 }]} numberOfLines={1}>
+        <Text style={[type.cap, { marginTop: 2 }]}>
           {facts.join(' · ')}
           {ticket.sendBackCount ? <Text style={styles.again}> · sent again</Text> : null}
         </Text>
@@ -274,7 +278,7 @@ function SignedThumb({ uri, readAt }: { uri: string; readAt: number }) {
 
 const styles = StyleSheet.create({
   inset: { marginHorizontal: 16 },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
   line: { fontSize: 14, color: ui.body, marginTop: 2 },
   again: { fontWeight: '600', color: ui.soonFg },
   thumbCount: { position: 'absolute', right: 4, bottom: 4, fontSize: 11, fontWeight: '700', color: '#ffffff', backgroundColor: 'rgba(15,20,69,0.7)', borderRadius: 999, paddingHorizontal: 6, overflow: 'hidden' },

@@ -16,10 +16,10 @@ export function CheckedRows({ rows, open }: { rows: CheckedRow[]; open: (ticket:
           <Row label={`${row.vehiclePlate}, ${checkedLine(row)}`} onPress={() => open(row)}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Plate plate={row.vehiclePlate} />
-              <Text style={styles.line} numberOfLines={1}>
+              <Text style={styles.line} numberOfLines={2}>
                 {issueText(row.issueDescription ?? '') || row.vehicleModel}
               </Text>
-              <Text style={[type.cap, { marginTop: 2 }]} numberOfLines={1}>
+              <Text style={[type.cap, { marginTop: 2 }]}>
                 {checkedLine(row)}
               </Text>
             </View>

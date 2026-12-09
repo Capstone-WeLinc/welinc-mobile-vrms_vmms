@@ -94,7 +94,7 @@ export function StepsBanner({
     return (
       <View style={[styles.banner, styles.bannerWarn]} accessibilityRole="alert">
         <AlertTriangle size={18} color={ui.soonFg} strokeWidth={2.2} />
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={[styles.bannerTitle, { color: '#5c3800' }]}>Your step changes weren’t applied</Text>
           <Text style={[styles.bannerText, { color: '#5c3800' }]}>Someone changed these steps before yours were sent. These are the latest.</Text>
           <View style={styles.refusedLinks}>
@@ -119,7 +119,7 @@ export function StepsBanner({
   return (
     <View style={[styles.banner, { backgroundColor: ui.page }]}>
       <CloudOff size={18} color={ui.inkSoft} strokeWidth={2.2} />
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.bannerTitle}>Step changes waiting to send</Text>
         <Text style={styles.bannerText}>Saved on this phone. They send when you’re back.</Text>
       </View>
@@ -129,7 +129,7 @@ export function StepsBanner({
 
 function Link({ label, onPress }: { label: string; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} style={styles.linkTap} accessibilityRole="button">
+    <Pressable onPress={onPress} hitSlop={{ left: 12, right: 12 }} style={styles.linkTap} accessibilityRole="button">
       <Text style={styles.link}>{label}</Text>
     </Pressable>
   );
@@ -148,8 +148,13 @@ export function TransferCard({ ticket, userId, waiting, offline }: { ticket: Tic
     confirm.current?.close();
     if (queued) {
       const cancelled = await cancelQueuedRow(queued.id);
-      if (cancelled) showToast('Request cancelled');
-      else showToast('It’s sending now', { kind: 'err', description: 'Try again in a moment' });
+      if (cancelled) {
+        haptic.success();
+        showToast('Request cancelled');
+      } else {
+        haptic.warning();
+        showToast('It’s sending now', { kind: 'err', description: 'Try again in a moment' });
+      }
       return;
     }
     if (!mine) return;
@@ -198,10 +203,10 @@ const styles = StyleSheet.create({
   bannerTitle: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: ui.body },
   bannerText: { fontSize: 14, lineHeight: 20, color: ui.body },
   offline: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, backgroundColor: ui.navyDeep },
-  offlineText: { flex: 1, color: '#ffffff', fontSize: 14, fontWeight: '500' },
+  offlineText: { flex: 1, minWidth: 0, color: '#ffffff', fontSize: 14, fontWeight: '500' },
   refused: { borderRadius: 16, borderWidth: 1, borderColor: '#f1c4bf', backgroundColor: ui.card, overflow: 'hidden' },
   refusedHead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: '#fef3f2' },
-  refusedTitle: { fontSize: 15, fontWeight: '600', color: '#7a1a12' },
+  refusedTitle: { flex: 1, minWidth: 0, fontSize: 15, fontWeight: '600', color: '#7a1a12' },
   refusedRow: { flexDirection: 'row', gap: 12, paddingHorizontal: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#f6dcd9' },
   refusedIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
   refusedName: { fontSize: 15, fontWeight: '600', color: ui.ink },

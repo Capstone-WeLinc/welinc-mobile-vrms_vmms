@@ -171,14 +171,20 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
   const move = async () => {
     more.current?.close();
     const ok = await queuePhotoMove(userId, ticketId, target, other);
-    if (!ok) return showToast('This photo is sending', { kind: 'err', description: 'Try again in a moment' });
+    if (!ok) {
+      haptic.warning();
+      return showToast('This photo is sending', { kind: 'err', description: 'Try again in a moment' });
+    }
     haptic.tick();
     showToast(`Moved to ${otherWord}`);
   };
   const remove = async () => {
     confirm.current?.close();
     const ok = await queuePhotoRemove(userId, ticketId, target);
-    if (!ok) return showToast('This photo is sending', { kind: 'err', description: 'Try again in a moment' });
+    if (!ok) {
+      haptic.warning();
+      return showToast('This photo is sending', { kind: 'err', description: 'Try again in a moment' });
+    }
     showToast('Photo removed');
     setState({ key: null, index });
   };
@@ -216,7 +222,7 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
           </View>
 
           <RNAnimated.View pointerEvents={chrome ? 'box-none' : 'none'} style={[styles.viewerTop, { paddingTop: insets.top + 6, opacity: fade }]}>
-            <Pressable onPress={onClose} style={styles.roundButton} accessibilityRole="button" accessibilityLabel="Close the photo">
+            <Pressable onPress={onClose} hitSlop={4} style={styles.roundButton} accessibilityRole="button" accessibilityLabel="Close the photo">
               <X size={22} color="#ffffff" strokeWidth={2.2} />
             </Pressable>
             <View style={styles.viewerHeading}>
@@ -224,7 +230,7 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
               <Text style={styles.viewerCount}>{pageLabel(index, pages.length)}</Text>
             </View>
             {canMove || canRemove ? (
-              <Pressable onPress={() => more.current?.open()} style={styles.roundButton} accessibilityRole="button" accessibilityLabel="More for this photo">
+              <Pressable onPress={() => more.current?.open()} hitSlop={4} style={styles.roundButton} accessibilityRole="button" accessibilityLabel="More for this photo">
                 <MoreHorizontal size={22} color="#ffffff" strokeWidth={2.4} />
               </Pressable>
             ) : (
@@ -241,7 +247,7 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
               {pages.map((page, at) => (
                 <Pressable key={page.key} onPress={() => goTo(at)} accessibilityRole="imagebutton" accessibilityLabel={`${page.group === 'BEFORE' ? 'Before' : 'After'} photo ${pageLabel(at, pages.length)}`}>
                   <Image source={{ uri: thumbOf(page) }} style={[styles.stripThumb, at === index && styles.stripOn]} />
-                  <Text style={styles.stripBadge}>{page.group === 'BEFORE' ? 'B' : 'A'}</Text>
+                  <Text style={styles.stripBadge} maxFontSizeMultiplier={1.2}>{page.group === 'BEFORE' ? 'B' : 'A'}</Text>
                 </Pressable>
               ))}
             </ScrollView>
@@ -321,7 +327,7 @@ export function InfoTab({ ticket }: { ticket: TicketView | TicketDetail }) {
                 {index > 0 ? <Divider inset={16} /> : null}
                 <View style={styles.infoRow}>
                   <Text style={styles.infoLabel}>{row.label}</Text>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={[styles.infoValue, row.mono && { fontFamily: 'monospace' }, row.late && { color: ui.lateFg, fontWeight: '600' }]}>{row.value}</Text>
                     {row.note ? <Text style={type.cap}>{row.note}</Text> : null}
                   </View>
@@ -373,7 +379,7 @@ export function HistoryTab({ ticket, userId, offline, initial }: { ticket: Ticke
       {truckAllowed ? (
         <View style={styles.segment} accessibilityRole="tablist">
           {(['truck', 'repair'] as const).map((key) => (
-            <Pressable key={key} onPress={() => setView(key)} style={[styles.segmentButton, view === key && styles.segmentOn]} accessibilityRole="tab" accessibilityState={{ selected: view === key }}>
+            <Pressable key={key} onPress={() => setView(key)} hitSlop={4} style={[styles.segmentButton, view === key && styles.segmentOn]} accessibilityRole="tab" accessibilityState={{ selected: view === key }}>
               <Text style={[styles.segmentText, view === key && { color: ui.ink }]}>{key === 'truck' ? 'This truck' : 'This repair'}</Text>
             </Pressable>
           ))}
@@ -401,7 +407,7 @@ export function HistoryTab({ ticket, userId, offline, initial }: { ticket: Ticke
                   <Text style={styles.pastDate}>{new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</Text>
                   <Text style={type.cap}>{monthsAgo(at)}</Text>
                   {row.issues[0]?.categoryName ? (
-                    <Text style={[styles.area, same && styles.areaSame]}>
+                    <Text style={[styles.area, same && styles.areaSame]} maxFontSizeMultiplier={1.3}>
                       {row.issues[0].categoryName}
                       {same ? ' · same area' : ''}
                     </Text>
@@ -431,7 +437,7 @@ export function HistoryTab({ ticket, userId, offline, initial }: { ticket: Ticke
               <View style={styles.railDot}>
                 <Icon size={13} color={ui.navy} strokeWidth={2.2} />
               </View>
-              <View style={{ flex: 1, paddingBottom: 16 }}>
+              <View style={{ flex: 1, minWidth: 0, paddingBottom: 16 }}>
                 <Text style={[type.body, { fontWeight: '600' }]}>{eventTitle(event)}</Text>
                 <Text style={type.cap}>
                   {event.actor?.name ?? 'System'} · {photoWhen(event.at)}
@@ -451,10 +457,10 @@ export function HistoryTab({ ticket, userId, offline, initial }: { ticket: Ticke
 const styles = StyleSheet.create({
   stack: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24, gap: 12 },
   photoGroup: { gap: 8, marginTop: 4 },
-  photoHead: { flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingHorizontal: 4 },
+  photoHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, paddingHorizontal: 4 },
   needed: { marginLeft: 'auto', fontSize: 13, fontWeight: '600', color: ui.soonFg },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  infoLabel: { width: 84, fontSize: 14, color: ui.muted },
+  infoLabel: { minWidth: 84, maxWidth: '40%', flexShrink: 0, fontSize: 14, color: ui.muted },
   rail: { flexDirection: 'row', gap: 12 },
   railLine: { position: 'absolute', left: 11, top: 24, bottom: 0, width: 2, backgroundColor: ui.ringTrack },
   railDot: { width: 24, height: 24, borderRadius: 12, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
@@ -465,7 +471,7 @@ const styles = StyleSheet.create({
   pastDate: { fontSize: 14, fontWeight: '600', color: ui.ink },
   pastIssue: { fontSize: 15, fontWeight: '500', color: ui.ink },
   pastNumber: { fontFamily: 'monospace', fontSize: 12, color: ui.mutedStrong, marginTop: 2 },
-  area: { marginLeft: 'auto', fontSize: 12, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
+  area: { marginLeft: 'auto', fontSize: 12, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden', flexShrink: 1 },
   areaSame: { color: ui.soonFg, backgroundColor: ui.soonBg },
   viewer: { flex: 1, backgroundColor: '#05070f' },
   viewerTop: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingBottom: 10, backgroundColor: 'rgba(5,7,15,0.55)' },
@@ -484,11 +490,11 @@ const styles = StyleSheet.create({
   stripBadge: { position: 'absolute', left: 4, bottom: 4, fontSize: 10, fontWeight: '700', color: '#ffffff', backgroundColor: 'rgba(5,7,15,0.7)', borderRadius: 4, paddingHorizontal: 4, overflow: 'hidden' },
   sheetRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 14, marginHorizontal: -12, paddingHorizontal: 12, borderRadius: 14 },
   sheetIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: ui.soft, alignItems: 'center', justifyContent: 'center' },
-  sheetLabel: { fontSize: 16, fontWeight: '600', color: ui.ink },
+  sheetLabel: { flex: 1, minWidth: 0, fontSize: 16, fontWeight: '600', color: ui.ink },
   infoRow: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: TOUCH, alignItems: 'flex-start' },
   infoValue: { flex: 1, fontSize: 15, color: ui.ink },
   segment: { flexDirection: 'row', backgroundColor: ui.chip, borderRadius: 999, padding: 4, minHeight: TOUCH },
-  segmentButton: { flex: 1, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  segmentButton: { flex: 1, minHeight: 40, paddingVertical: 6, paddingHorizontal: 8, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   segmentOn: { backgroundColor: ui.card },
   segmentText: { fontSize: 14, fontWeight: '600', color: ui.mutedStrong },
   note: { fontSize: 14, color: ui.body, marginTop: 2 },

@@ -72,11 +72,11 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
       </View>
       {category || issue.knowledgeEntry ? (
         <View style={styles.under}>
-          <Text style={[type.cap, { flex: 1 }]}>{category}</Text>
+          <Text style={[type.cap, { flex: 1, minWidth: 0 }]}>{category}</Text>
           {issue.knowledgeEntry ? (
             <Pressable onPress={() => fixSheet.current?.open()} hitSlop={12} style={({ pressed }) => [styles.fixChip, pressed && { opacity: 0.7 }]} accessibilityRole="button" accessibilityLabel={`Known fix: ${issue.knowledgeEntry.name ?? 'open it'}`}>
               <BookOpen size={14} color={ui.navy} strokeWidth={2.2} />
-              <Text style={styles.fixChipText}>Known fix</Text>
+              <Text style={styles.fixChipText} maxFontSizeMultiplier={1.3}>Known fix</Text>
             </Pressable>
           ) : null}
         </View>
@@ -111,12 +111,20 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, onSuggestChange,
             style={({ pressed }) => [styles.step, pressed && { backgroundColor: ui.softPress }]}
           >
             <View style={[styles.box, mode === 'dimmed' && styles.boxLocked, done && styles.boxOn]}>{done ? <Check size={16} color="#ffffff" strokeWidth={3} /> : null}</View>
-            <View style={{ flex: 1, paddingTop: 2 }}>
+            <View style={{ flex: 1, minWidth: 0, paddingTop: 2 }}>
               <Text style={[styles.stepText, done && { color: ui.muted }, isNext && { fontWeight: '600' }]}>{step.text}</Text>
               {isNext || tag ? (
                 <View style={styles.pills}>
-                  {isNext ? <Text style={styles.next}>NEXT</Text> : null}
-                  {tag ? <Text style={styles.tag}>{tag}</Text> : null}
+                  {isNext ? (
+                    <Text style={styles.next} maxFontSizeMultiplier={1.3}>
+                      NEXT
+                    </Text>
+                  ) : null}
+                  {tag ? (
+                    <Text style={styles.tag} maxFontSizeMultiplier={1.3}>
+                      {tag}
+                    </Text>
+                  ) : null}
                 </View>
               ) : null}
             </View>
@@ -232,7 +240,7 @@ const KnowledgeSheet = ({
           {entry.safetyNotes ? (
             <View style={[styles.callout, { backgroundColor: ui.soonBg }]}>
               <AlertTriangle size={18} color={ui.soonFg} strokeWidth={2.2} />
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.calloutTitle, { color: '#4a3000' }]}>Safety</Text>
                 <Text style={[styles.calloutText, { color: '#4a3000' }]}>{entry.safetyNotes}</Text>
               </View>
@@ -241,7 +249,7 @@ const KnowledgeSheet = ({
           {repeat ? (
             <View style={[styles.callout, { backgroundColor: ui.lateBg }]}>
               <History size={18} color={ui.lateFg} strokeWidth={2.2} />
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.calloutTitle, { color: ui.lateFg }]}>Came back on this truck</Text>
                 <Text style={[styles.calloutText, { color: ui.ink }]}>
                   {plate} had this {repeat.count} {repeat.count === 1 ? 'time' : 'times'}. Look past the usual cause.
@@ -266,7 +274,7 @@ const KnowledgeSheet = ({
             </Block>
           ) : null}
           <Pressable onPress={() => setFolded(!folded)} style={styles.kfFold} accessibilityRole="button" accessibilityState={{ expanded: !folded }}>
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={type.h2}>
                 The fix’s {entry.steps.length} {entry.steps.length === 1 ? 'step' : 'steps'}
               </Text>
@@ -278,14 +286,14 @@ const KnowledgeSheet = ({
             <View style={{ gap: 12 }}>
               {entry.steps.map((step) => (
                 <View key={step.position} style={styles.kfStep}>
-                  <Text style={styles.kfNumber}>{step.position}</Text>
-                  <Text style={[type.body, { flex: 1, paddingTop: 3 }]}>{step.text}</Text>
+                  <Text style={styles.kfNumber} maxFontSizeMultiplier={1.2}>{step.position}</Text>
+                  <Text style={[type.body, { flex: 1, minWidth: 0, paddingTop: 3 }]}>{step.text}</Text>
                 </View>
               ))}
               {added.map((step) => (
                 <View key={step.id} style={styles.kfStep}>
-                  <Text style={styles.kfNumber}>+</Text>
-                  <View style={{ flex: 1, paddingTop: 3 }}>
+                  <Text style={styles.kfNumber} maxFontSizeMultiplier={1.2}>+</Text>
+                  <View style={{ flex: 1, minWidth: 0, paddingTop: 3 }}>
                     <Text style={type.body}>{step.text}</Text>
                     <Text style={type.cap}>Added on this job. It isn’t in the fix.</Text>
                   </View>
@@ -330,7 +338,7 @@ const styles = StyleSheet.create({
   hintText: { fontSize: 14, color: ui.inkSoft },
   issue: { paddingBottom: 12 },
   issueHead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16, paddingRight: 8, paddingTop: 8, minHeight: 52 },
-  issueTitle: { flex: 1, fontSize: 16, fontWeight: '700', color: ui.ink, lineHeight: 21 },
+  issueTitle: { flex: 1, minWidth: 0, fontSize: 16, fontWeight: '700', color: ui.ink, lineHeight: 21 },
   count: { fontFamily: 'monospace', fontSize: 13, fontWeight: '600', color: ui.muted },
   safety: { flexDirection: 'row', gap: 8, alignItems: 'flex-start', marginHorizontal: 12, marginTop: 2, marginBottom: 6, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, backgroundColor: ui.soonBg },
   safetyText: { flex: 1, color: '#4a3000', fontSize: 14, lineHeight: 19 },
@@ -339,14 +347,14 @@ const styles = StyleSheet.create({
   boxOn: { backgroundColor: ui.navy, borderColor: ui.navy },
   stepText: { fontSize: 15, lineHeight: 20, color: ui.ink },
   boxLocked: { backgroundColor: ui.page, borderColor: '#dde2ea' },
-  pills: { flexDirection: 'row', gap: 6, marginTop: 4 },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
   next: { fontSize: 11, fontWeight: '700', letterSpacing: 0.4, color: ui.navy, backgroundColor: ui.navyTint, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   tag: { fontSize: 11, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   fixed: { marginHorizontal: 12, marginTop: 6 },
   under: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingBottom: 8 },
-  fixChip: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 28, paddingHorizontal: 10, borderRadius: 999, backgroundColor: ui.navyTint },
+  fixChip: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 28, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: ui.navyTint },
   fixChipText: { fontSize: 12, fontWeight: '600', color: ui.navy },
-  link: { color: ui.navy, fontWeight: '700', fontSize: 14 },
+  link: { color: ui.navy, fontWeight: '700', fontSize: 14, flexShrink: 1 },
   kfCap: { fontSize: 13, fontWeight: '600', color: ui.mutedStrong },
   kfName: { fontSize: 19, fontWeight: '700', lineHeight: 25, color: ui.ink, marginVertical: 2 },
   callout: { flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14 },

@@ -96,7 +96,7 @@ export function DecideSheet({
       footer={
         deciding ? (
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Button label="Decline" tone="line" style={{ width: 120, minHeight: TOUCH }} disabled={busy || offline} onPress={() => onDecline(deciding)} />
+            <Button label="Decline" tone="line" style={{ minWidth: 104, minHeight: TOUCH }} disabled={busy || offline} onPress={() => onDecline(deciding)} />
             <Button
               label={chosenName ? `Hand to ${firstName(chosenName)}` : 'Approve'}
               tone="navy"
@@ -119,7 +119,7 @@ export function DecideSheet({
             <Text style={[type.cap, { marginLeft: 'auto' }]}>{ago(deciding.createdAt)}</Text>
           </View>
           <View style={styles.jobLine}>
-            <Text style={[type.body, { flex: 1, color: ui.body }]} numberOfLines={1}>
+            <Text style={[type.body, { flex: 1, minWidth: 0, color: ui.body }]} numberOfLines={2}>
               {issueText(detail?.issueDescription ?? ' ')}
             </Text>
             {onOpenTicket ? (
@@ -175,10 +175,14 @@ export function MechanicPicks({
             )}
             <View style={{ flex: 1, minWidth: 0 }}>
               <View style={styles.pickName}>
-                <Text style={[type.body, { fontWeight: '600', flexShrink: 1 }]} numberOfLines={1}>
+                <Text style={[type.body, { fontWeight: '600', flexShrink: 1 }]}>
                   {row.name}
                 </Text>
-                {tag ? <Text style={styles.suggested}>{tag}</Text> : null}
+                {tag ? (
+                  <Text style={styles.suggested} maxFontSizeMultiplier={1.3}>
+                    {tag}
+                  </Text>
+                ) : null}
               </View>
               <Text style={type.cap}>
                 {row.total} open · <Text style={{ fontWeight: '600', color: row.occupied ? ui.soonFg : ui.ok }}>{row.occupied ? 'On a job' : 'Free now'}</Text>
@@ -283,7 +287,7 @@ export function TicketTransferDecision({
         <View style={styles.lead}>
           <ArrowLeftRight size={18} color={ui.soonFg} strokeWidth={2.2} />
         </View>
-        <Text style={[type.body, { flex: 1 }]} numberOfLines={1}>
+        <Text style={[type.body, { flex: 1, minWidth: 0 }]}>
           <Text style={{ fontWeight: '700' }}>{firstName(request.requester.name)} asks to hand over</Text>
           <Text style={{ color: ui.muted }}> · {request.reason.name}</Text>
         </Text>
@@ -337,5 +341,5 @@ const styles = StyleSheet.create({
   pickName: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   pick: { minHeight: TOUCH + 12, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, borderWidth: 1.5, borderColor: ui.tabLine },
   pickOn: { backgroundColor: ui.soft, borderColor: ui.navy },
-  suggested: { fontSize: 12, fontWeight: '600', color: ui.navy, backgroundColor: ui.navyTint, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
+  suggested: { fontSize: 12, fontWeight: '600', color: ui.navy, backgroundColor: ui.navyTint, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden', flexShrink: 1 },
 });

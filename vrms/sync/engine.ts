@@ -1,7 +1,7 @@
 import { vrmsApi } from '../api/client';
 import { outboxStore } from '../repositories/outbox';
 import type { TicketDetail, TimePauseResponse, TimeStartResponse, TimeSwitched } from '../types';
-import { showToast } from '../ui/feedback';
+import { haptic, showToast } from '../ui/feedback';
 import { replayPass, type PassResult, type ReplayApi } from './replay';
 
 // VRMS spec 0035 child 0001, AC-4: one send at a time over the whole queue, and a signal the
@@ -141,6 +141,7 @@ export function syncNow(owner: string): Promise<PassResult> {
       };
       if (pass.sent || pass.notApplied) outboxChanged();
     } while (again);
+    if (total.notApplied > 0) haptic.warning();
     return total;
   })().finally(() => {
     running = null;

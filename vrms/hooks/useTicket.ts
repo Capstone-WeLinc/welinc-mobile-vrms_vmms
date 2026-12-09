@@ -18,7 +18,7 @@ import { markSwitchNotified, onOutboxChange, outboxChanged, syncNow } from '../s
 import { applyWaiting, waitingMove } from '../sync/overlay';
 import type { OutboxRow, TimePausePayload } from '../sync/replayRules';
 import type { TicketDetail, TicketView } from '../types';
-import { showToast } from '../ui/feedback';
+import { haptic, showToast } from '../ui/feedback';
 import { otherGarageOf } from '../logic/garagePick';
 
 // VRMS spec 0035, AC-6 to AC-8 and AC-11, and child 0001: one ticket, cache first, then the
@@ -211,6 +211,7 @@ export function useTicket(userId: string, ticketId: string, online = true) {
         await readQueue();
         await send();
       } catch {
+        haptic.warning();
         setNotice('That step could not be saved.');
       }
     },

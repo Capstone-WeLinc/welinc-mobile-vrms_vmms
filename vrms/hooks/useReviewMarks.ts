@@ -5,6 +5,7 @@ import type { Marks } from '../logic/review';
 import { effectiveMarks } from '../logic/review';
 import { readMeta, writeMeta } from '../repositories/ticketCache';
 import type { IssueMark, TicketDetail } from '../types';
+import { haptic } from '../ui/feedback';
 
 // Board D2 V2b: the chief's Looks good / Not fixed per issue. Kept on this phone per send (a new
 // Send for verification starts clean, as the server resets its marks then) and saved on the server
@@ -44,7 +45,10 @@ export function useReviewMarks(ticket: TicketDetail | null, online: boolean, onS
       if (!online) return;
       saveIssueReview(ticketId, issueId, { mark, lastUpdatedAt: updatedAt }).catch((error: unknown) => {
         const { status, code } = failureParts(error);
-        if (status === 409 && (code === 'TICKET_NOT_FOR_VERIFICATION' || code === 'STALE_TICKET')) onStale();
+        if (status === 409 && (code === 'TICKET_NOT_FOR_VERIFICATION' || code === 'STALE_TICKET')) {
+          haptic.warning();
+          onStale();
+        }
       });
     },
     [onStale, online, sentAt, stored, ticketId, updatedAt],
