@@ -42,6 +42,7 @@ export interface NotificationInboxPage {
 export interface VmmsNotificationPreferences {
   inApp: true;
   required: { email: true; push: true };
+  delivery: { emailAvailable: boolean; pushDeviceRegistered: boolean };
   optional: {
     odometerReminder: { email: boolean; push: boolean };
     scheduledReport: { email: boolean; push: boolean };

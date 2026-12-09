@@ -1,5 +1,5 @@
 export const dashboardWorkOrderStatuses = [
-  "Pending",
+  "Upcoming",
   "Due",
   "In Progress",
   "Overdue",
@@ -50,7 +50,7 @@ export function matchesWorkOrderDashboardFilter(
   if (!statusFilter) return true;
 
   switch (statusFilter) {
-    case "Pending":
+    case "Upcoming":
       return (
         ![
           "Completed",

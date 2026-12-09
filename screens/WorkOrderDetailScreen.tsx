@@ -106,6 +106,14 @@ type Props = {
 
 type Attachment = PartDetailEntry["attachments"][number];
 
+function normalizeNumericEntry(value: string, decimalPlaces = 0): string {
+  const normalized = value.replace(/[^0-9.]/g, "");
+  const [whole = "", ...fractionParts] = normalized.split(".");
+  if (decimalPlaces === 0) return whole;
+  const fraction = fractionParts.join("").slice(0, decimalPlaces);
+  return fractionParts.length > 0 ? `${whole}.${fraction}` : whole;
+}
+
 function isImageAttachment(attachment: Attachment): boolean {
   return attachment.contentType?.startsWith("image/") === true ||
     /\.(avif|gif|jpe?g|png|webp)$/i.test(attachment.name);
@@ -588,6 +596,25 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       return;
     }
     if (
+      action === "START" &&
+      selectedOrder.scheduleTriggerType === "ODOMETER" &&
+      (selectedOrder.currentVehicleOdometer == null ||
+        selectedOrder.scheduleDueOdometer == null ||
+        selectedOrder.currentVehicleOdometer < selectedOrder.scheduleDueOdometer)
+    ) {
+      const current = selectedOrder.currentVehicleOdometer;
+      const due = selectedOrder.scheduleDueOdometer;
+      haptic.warning();
+      notify({
+        kind: "refused",
+        title: "Odometer threshold not reached",
+        sub: current == null || due == null
+          ? "Current and due odometer readings are required before this work order can start. Refresh the schedule or ask Operations to update the readings."
+          : `This work order stays queued until ${due.toLocaleString()} km. Current odometer: ${current.toLocaleString()} km.`,
+      });
+      return;
+    }
+    if (
       action === "SUBMIT" &&
       (!Number.isSafeInteger(selectedOrder.serviceOdometerReading) ||
         selectedOrder.serviceOdometerReading == null ||
@@ -812,7 +839,8 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   };
 
   const updateLaborCost = (orderId: string, rawValue: string) => {
-    const parsed = rawValue.trim() === "" ? null : Number(rawValue);
+    const normalized = normalizeNumericEntry(rawValue, 2);
+    const parsed = normalized.trim() === "" || normalized === "." ? null : Number(normalized);
     updateWorkOrder(orderId, (order) => ({
       ...order,
       laborCost: parsed !== null && Number.isFinite(parsed) && parsed >= 0 ? parsed : null,
@@ -820,7 +848,8 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   };
 
   const updateServiceOdometer = (orderId: string, rawValue: string) => {
-    const parsed = rawValue.trim() === "" ? null : Number(rawValue);
+    const normalized = normalizeNumericEntry(rawValue);
+    const parsed = normalized.trim() === "" ? null : Number(normalized);
     updateWorkOrder(orderId, (order) => ({
       ...order,
       serviceOdometerReading: parsed !== null && Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null,
@@ -1440,7 +1469,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   };
 
   if (selectedOrder) {
-    const canManuallyStart = ["Pending", "Due", "Overdue", "Rejected", "Returned", "For Repair"].includes(selectedOrder.status) &&
+    const canManuallyStart = ["Upcoming", "Due", "Overdue", "Rejected", "Returned", "For Repair"].includes(selectedOrder.status) &&
       !selectedOrder.mechanicSubmitted;
     const activeBlockers = findActiveWorkOrderBlockers(selectedOrder, workOrders);
     const queueBlocked = isStartBlockedByWorkOrderQueue({
@@ -1456,6 +1485,13 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     const blockerSummary = formatQueueBlockerSummary(activeBlockers);
     const remainingBlockers = activeBlockers.length - Math.min(activeBlockers.length, 2);
     const startDateReached = isWorkOrderStartDateReached(selectedOrder.startDate);
+    const dueOdometer = selectedOrder.scheduleDueOdometer;
+    const currentOdometer = selectedOrder.currentVehicleOdometer;
+    const odometerStartReady = selectedOrder.scheduleTriggerType !== "ODOMETER" ||
+      (currentOdometer != null && dueOdometer != null && currentOdometer >= dueOdometer);
+    const odometerStartBlockMessage = currentOdometer == null || dueOdometer == null
+      ? "Current and due odometer readings are required before this work order can start. Refresh the schedule or ask Operations to update the readings."
+      : `This work order stays queued until ${dueOdometer.toLocaleString()} km. Current odometer: ${currentOdometer.toLocaleString()} km.`;
     const mechanicOrderLocked =
       isMechanicRole &&
       (selectedOrder.status === "Cancelled" || (
@@ -1517,7 +1553,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     const actionDisabled = savingAction || selectedOrder.status === "Completed" || selectedOrder.status === "Cancelled" ||
       (isChiefMechanicRole && (!selectedOrder.mechanicSubmitted || inspectionRemark === "Unverified")) ||
       (isMechanicRole && selectedOrder.mechanicSubmitted) || queueBlocked || repairBlocked ||
-      (isMechanicRole && canManuallyStart && !startDateReached);
+      (isMechanicRole && canManuallyStart && (!startDateReached || !odometerStartReady));
     const actionLabel = savingAction
       ? "Saving…"
       : isMechanicRole
@@ -1637,6 +1673,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                     <Text style={styles.queueBody}>
                       {blockerSummary || "Another work order"}{remainingBlockers > 0 ? `, and ${remainingBlockers} more` : ""} must be completed and reviewed first. This order stays {statusText(selectedOrder.status)} with its due information unchanged. Pull down to refresh after the active work closes; it will not start automatically.
                     </Text>
+                  </View>
+                ) : isMechanicRole && canManuallyStart && !odometerStartReady ? (
+                  <View style={styles.queueNotice}>
+                    <Text style={styles.queueTitle}>Waiting for due odometer</Text>
+                    <Text style={styles.queueBody}>{odometerStartBlockMessage}</Text>
                   </View>
                 ) : null}
                 {isMechanicRole && selectedOrder.rejectionRemarks.trim() ? (
@@ -2116,7 +2157,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                                 editable={!executionReadOnly}
                                 value={partEntry.quantity}
                                 keyboardType="numeric"
-                                onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "quantity", text)}
+                                onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "quantity", normalizeNumericEntry(text, 3))}
                                 onFocus={() => setActivePartSuggestionItemId(null)}
                                 placeholder="0"
                                 placeholderTextColor={ui.faint}
@@ -2129,7 +2170,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                                 editable={!executionReadOnly}
                                 value={partEntry.materialCost}
                                 keyboardType="decimal-pad"
-                                onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "materialCost", text)}
+                                onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "materialCost", normalizeNumericEntry(text, 2))}
                                 onFocus={() => setActivePartSuggestionItemId(null)}
                                 placeholder="0.00"
                                 placeholderTextColor={ui.faint}
@@ -2323,6 +2364,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                     ? `Can start on ${formatReadableDate(selectedOrder.startDate)}`
                     : "Can start once Operations sets a start date"}
                 </Text>
+              ) : null}
+              {isMechanicRole && canManuallyStart && startDateReached && !odometerStartReady ? (
+                <Text style={styles.barNote}>{odometerStartBlockMessage}</Text>
               ) : null}
               <Button label={actionLabel} tone={actionTone} disabled={actionDisabled} onPress={runAction} />
             </View>

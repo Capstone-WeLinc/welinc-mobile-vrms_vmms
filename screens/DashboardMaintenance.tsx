@@ -14,7 +14,7 @@ type MechanicPerformanceSummary = {
   key: string;
   mechanic: string;
   totalOrders: number;
-  pending: number;
+  upcoming: number;
   due: number;
   inProgress: number;
   overdue: number;
@@ -40,7 +40,7 @@ function summarizeMechanicWork(workOrders: WorkOrder[]): MechanicPerformanceSumm
         key,
         mechanic: workOrder.mechanic || "Assigned mechanic",
         totalOrders: 0,
-        pending: 0,
+        upcoming: 0,
         due: 0,
         inProgress: 0,
         overdue: 0,
@@ -61,7 +61,7 @@ function summarizeMechanicWork(workOrders: WorkOrder[]): MechanicPerformanceSumm
       else if (status === "In Progress") summary.inProgress += 1;
       else if (status === "Due") summary.due += 1;
       else if (status === "Overdue") summary.overdue += 1;
-      else if (status !== "Cancelled") summary.pending += 1;
+      else if (status === "Upcoming") summary.upcoming += 1;
       summaries.set(key, summary);
     });
   return Array.from(summaries.values()).sort((left, right) => left.mechanic.localeCompare(right.mechanic));
@@ -71,7 +71,7 @@ function getMechanicWorkMetrics(
   summary: MechanicPerformanceSummary,
   prioritizeReview = false,
 ): MechanicWorkMetric[] {
-  const pending = { label: "Pending", value: summary.pending } satisfies MechanicWorkMetric;
+  const upcoming = { label: "Upcoming", value: summary.upcoming } satisfies MechanicWorkMetric;
   const due = { label: "Due", value: summary.due } satisfies MechanicWorkMetric;
   const inProgress = { label: "In Progress", value: summary.inProgress } satisfies MechanicWorkMetric;
   const overdue = { label: "Overdue", value: summary.overdue } satisfies MechanicWorkMetric;
@@ -80,8 +80,8 @@ function getMechanicWorkMetrics(
   const returned = { label: "Returned", value: summary.returned } satisfies MechanicWorkMetric;
 
   return prioritizeReview
-    ? [awaitingReview, overdue, inProgress, due, pending, returned, completed]
-    : [pending, due, inProgress, overdue, awaitingReview, completed, returned];
+    ? [awaitingReview, overdue, inProgress, due, upcoming, returned, completed]
+    : [upcoming, due, inProgress, overdue, awaitingReview, completed, returned];
 }
 
 type OpenWorkOrders = (filter: DashboardWorkOrderFilter) => void;
