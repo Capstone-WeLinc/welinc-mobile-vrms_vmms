@@ -9,6 +9,8 @@ export type RosterRow = {
   /** The welinc-auth user id, so a chief's own row can be left out of Team. */
   authUserId?: string | null;
   name: string;
+  /** Spec 0046: the mechanic's home garage. */
+  garage?: { id: string; name: string } | null;
   isActive: boolean;
   assignable: boolean;
   total: number;

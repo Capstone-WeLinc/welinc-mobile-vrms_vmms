@@ -10,12 +10,13 @@ import { byDue } from './myTickets';
 export type TeamTicket = Pick<
   TicketView,
   'id' | 'vehiclePlate' | 'issueDescription' | 'status' | 'priority' | 'dueAt' | 'dueSoonAt' | 'statusChangedAt' | 'createdAt' | 'updatedAt' | 'mechanics' | 'transferPending'
->;
+> &
+  Partial<Pick<TicketView, 'garage' | 'garageLocation'>>;
 
 /** What the phone keeps of an open ticket for Team. */
 export function teamTicket(ticket: TicketView): TeamTicket {
-  const { id, vehiclePlate, issueDescription, status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending } = ticket;
-  return { id, vehiclePlate, issueDescription: issueText(issueDescription), status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending };
+  const { id, vehiclePlate, issueDescription, status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending, garage, garageLocation } = ticket;
+  return { id, vehiclePlate, issueDescription: issueText(issueDescription), status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending, garage, garageLocation };
 }
 
 export type TeamTone = 'late' | 'soon' | 'ok' | 'plain';
