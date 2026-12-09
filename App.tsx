@@ -446,24 +446,33 @@ export default function App() {
   // S9: a notification may name a work order this person can't open (VMMS escalates an overdue
   // one to every chief mechanic), so it opens only when saved here for them; otherwise it says why
   const openNotificationWorkOrder = async (scheduleId: string, tab: "work-orders" | "notifications") => {
-    if (!user) return;
+    if (!user) return false;
     const role = user.roles.some((item) => item.system === "VMMS" && item.role === "CHIEF_MECHANIC") ? "chiefMechanic" : "mechanic";
-    const opens = await canOpenFromNotification(scheduleId, role, user.id, () => syncService.sync()).catch(() => false);
+    // A notification only needs a fresh work-order assignment snapshot. A full sync can fail on
+    // unrelated vehicle/checklist data and leave a valid notification target unavailable.
+    const opens = await canOpenFromNotification(scheduleId, role, user.id, () => syncService.syncWorkOrders()).catch(() => false);
     if (opens) {
       openWorkOrder(scheduleId, tab);
-      return;
+      return true;
     }
     const { title, description } = notOpenableMessage(role);
     notify({ kind: "refused", title, sub: description });
+    return false;
   };
 
   const openNotification = (notification: MaintenanceNotification) => {
-    void inbox.markRead(notification);
     const scheduleId =
       notification.actionTarget?.type === "MAINTENANCE_SCHEDULE"
         ? notification.actionTarget.id
         : notification.scheduleId;
-    if (scheduleId) void openNotificationWorkOrder(scheduleId, "notifications");
+    if (scheduleId) {
+      void openNotificationWorkOrder(scheduleId, "notifications").then((opened) => {
+        // Keep stale or reassigned alerts unread so they do not disappear after a refused action.
+        if (opened) void inbox.markRead(notification);
+      });
+    } else {
+      void inbox.markRead(notification);
+    }
   };
 
   useEffect(() => {
@@ -563,9 +572,14 @@ export default function App() {
             notificationsError={inbox.error}
             onOpenWorkOrder={(id) => openWorkOrder(id)}
             onOpenNotification={(notification) => {
-              void inbox.markRead(notification);
-              if (notification.scheduleId) void openNotificationWorkOrder(notification.scheduleId, "work-orders");
-              else navigateTo("notifications");
+              if (notification.scheduleId) {
+                void openNotificationWorkOrder(notification.scheduleId, "work-orders").then((opened) => {
+                  if (opened) void inbox.markRead(notification);
+                });
+              } else {
+                void inbox.markRead(notification);
+                navigateTo("notifications");
+              }
             }}
             onClose={closeSearch}
           />
