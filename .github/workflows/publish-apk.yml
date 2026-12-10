@@ -1,0 +1,51 @@
+# VRMS spec 0047, AC-23: the VRMS dashboard's phone app card links to this repo's latest
+# release APK. After each native build (a new app version), run this once with the build's
+# APK link from EAS, so the link always serves the newest APK.
+name: publish-apk
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "APK link from the EAS build page (https://expo.dev/artifacts/eas/...apk)"
+        required: true
+      build:
+        description: "Build number, for the release name (for example 6)"
+        required: true
+
+concurrency:
+  group: publish-apk
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download the APK
+        env:
+          APK_URL: ${{ inputs.apk_url }}
+        run: |
+          case "$APK_URL" in
+            https://expo.dev/artifacts/eas/*.apk) ;;
+            *) echo "Use the APK link from the EAS build page"; exit 1 ;;
+          esac
+          curl -fsSL "$APK_URL" -o welinc-fleet.apk
+          test "$(head -c 2 welinc-fleet.apk)" = "PK"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          case "$BUILD" in ''|*[!0-9]*) echo "Build must be a number"; exit 1 ;; esac
+          VERSION=$(node -p "require('./app.json').expo.version")
+          TAG="v${VERSION}-build${BUILD}"
+          gh release create "$TAG" welinc-fleet.apk \
+            --target "$GITHUB_SHA" \
+            --title "WeLinc Fleet ${VERSION} (build ${BUILD})" \
+            --notes "Android test build ${BUILD}, app version ${VERSION}, pointed at staging. JavaScript changes arrive over the air; install this only when the app version changes." \
+            --latest
