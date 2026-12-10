@@ -6,8 +6,9 @@ import type { TicketDetail, TicketView } from '../types';
 /**
  * 2: `sync_outbox` and `vrms_tickets.pending_count` (child 0001).
  * 3: `in_signoff`, `in_done`, `vrms_transfer_requests`, `vrms_knowledge_entries` (child 0002, AC-39).
+ * 4: the knowledge copies hold spec 0044's fix (version, headline, Unsafe, parts, Applies to), AC-47.
  */
-export const VRMS_SCHEMA_VERSION = 3;
+export const VRMS_SCHEMA_VERSION = 4;
 
 /** The cached lists; each has its own flag on `vrms_tickets`, independent of the others. */
 export type TicketList = 'mine' | 'history' | 'signoff' | 'done';

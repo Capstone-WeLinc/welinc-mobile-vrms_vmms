@@ -102,6 +102,9 @@ export const liveApi: ReplayApi = {
   async suggest(body) {
     await vrmsApi.post('/vrms/knowledge/suggestions', body);
   },
+  async feedback(body) {
+    await vrmsApi.post('/vrms/knowledge/feedback', body);
+  },
   // Spec 0039
   async startTime(ticketId, body) {
     const { data } = await vrmsApi.post<TimeStartResponse>(`/vrms/repairs/${ticketId}/time/start`, body);

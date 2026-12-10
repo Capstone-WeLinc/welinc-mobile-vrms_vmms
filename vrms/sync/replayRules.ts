@@ -15,6 +15,9 @@ export type OutboxKind =
   | 'transfer.request'
   | 'transfer.withdraw'
   | 'knowledge.suggestion'
+  // Spec 0044, AC-46
+  | 'knowledge.flag'
+  | 'knowledge.not_followed'
   // Spec 0039, AC-10
   | 'time.start'
   | 'time.pause';
@@ -83,6 +86,16 @@ export type SuggestionPayload = {
   body: string;
 };
 
+/** Spec 0044 AC-31 and AC-33: the body of `POST /vrms/knowledge/feedback`. */
+export type FixReason = 'WRONG_PROBLEM' | 'STEPS_DIDNT_FIT' | 'STEP_MISSING' | 'WRONG_PARTS' | 'TOO_VAGUE' | 'OUT_OF_DATE' | 'UNSAFE' | 'OTHER';
+export type FeedbackPayload = {
+  entryId: string;
+  kind: 'FLAG' | 'NOT_FOLLOWED';
+  reason: FixReason;
+  note?: string;
+  issueId?: string;
+};
+
 export const STALE_STEPS_REASON = 'Someone changed these steps';
 
 /** AC-38: a server code that means the world moved on, in the phone's words. */
@@ -101,6 +114,8 @@ const NEW_KINDS = new Set<OutboxKind>([
   'transfer.request',
   'transfer.withdraw',
   'knowledge.suggestion',
+  'knowledge.flag',
+  'knowledge.not_followed',
 ]);
 
 /** The server trims a step and joins its spaces. */
@@ -219,7 +234,7 @@ function newKindFailure(kind: OutboxKind, status: number, serverMessage: string 
   if (kind === 'photo.remove' && status === 404) return { outcome: 'done' };
   if (code && CODE_REASONS[code]) return { outcome: 'not_applied', reason: CODE_REASONS[code] };
   if (code && MESSAGE_CODES.has(code) && serverMessage) return { outcome: 'not_applied', reason: serverMessage };
-  if (status === 403 && kind !== 'knowledge.suggestion') return { outcome: 'not_applied', reason: NO_LONGER_ON_TICKET };
+  if (status === 403 && kind !== 'knowledge.suggestion' && kind !== 'knowledge.flag') return { outcome: 'not_applied', reason: NO_LONGER_ON_TICKET };
   return { outcome: 'not_applied', reason: serverMessage ?? 'Not applied' };
 }
 

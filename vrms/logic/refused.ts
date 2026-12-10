@@ -9,6 +9,8 @@ const TITLES: Record<string, string> = {
   'transfer.request': 'Transfer request',
   'transfer.withdraw': 'Transfer request withdrawn',
   'knowledge.suggestion': 'Known fix suggestion',
+  'knowledge.flag': 'Known fix flag',
+  'knowledge.not_followed': 'Why you didn’t follow the fix',
   'time.start': 'Clock started',
   'time.pause': 'Clock paused',
 };
