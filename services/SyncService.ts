@@ -63,6 +63,7 @@ interface ServerMaintenanceSchedule {
   triggerType?: string | null;
   intervalType?: string | null;
   status: string;
+  computedStatus?: string | null;
   priority?: "HIGH" | "MEDIUM" | "LOW" | null;
   partsCost?: number | string | null;
   laborCost?: number | string | null;
@@ -519,6 +520,8 @@ function mapMaintenanceSchedule(
     status: normalizeMaintenanceStatus(
       requireText(
         extractStringValue(scheduleRecord, [
+          "computedStatus",
+          "computed_status",
           "status",
           "scheduleStatus",
           "statusCode",
