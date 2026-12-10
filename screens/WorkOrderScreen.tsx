@@ -163,8 +163,11 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
     };
   }, [isChief, syncService, isFocused]);
 
-  const supervised = workOrders.filter((order) => order.chiefMechanicId === user.id);
-  const toReview = workOrders.filter((order) => isAwaitingChiefReview(order, user.id));
+  const visibleWorkOrders = workOrders.filter(
+    (order) => order.status !== "Cancelled" && order.status !== "CANCELLED",
+  );
+  const supervised = visibleWorkOrders.filter((order) => order.chiefMechanicId === user.id);
+  const toReview = visibleWorkOrders.filter((order) => isAwaitingChiefReview(order, user.id));
   const tab: ChiefTab =
     pickedTab ??
     (initialDashboardFilter
@@ -173,7 +176,7 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
   const reviewing = isChief && tab === "review";
   const visible = isChief
     ? reviewing ? toReview : supervised
-    : workOrders.filter((order) => order.assignedMechanicId === user.id);
+    : visibleWorkOrders.filter((order) => order.assignedMechanicId === user.id);
 
   const filtered = sortWorkOrdersForQueue(
     visible.filter(
@@ -196,10 +199,7 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
   };
 
   // The Dashboard's statuses already group the rest (Returned holds sent back and sent to repair)
-  const statusOptions = [
-    ...dashboardWorkOrderStatuses,
-    ...(visible.some((order) => order.status === "Cancelled") ? ["Cancelled"] : []),
-  ];
+  const statusOptions = dashboardWorkOrderStatuses;
   const typeOptions = [...new Set(visible.map((order) => order.maintenanceType))].sort();
   const countText = `${filtered.length} ${filtered.length === 1 ? "work order" : "work orders"}`;
 
