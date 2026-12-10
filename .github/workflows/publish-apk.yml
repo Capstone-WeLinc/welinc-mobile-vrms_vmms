@@ -34,8 +34,8 @@ jobs:
             https://expo.dev/artifacts/eas/*.apk) ;;
             *) echo "Use the APK link from the EAS build page"; exit 1 ;;
           esac
-          curl -fsSL "$APK_URL" -o welinc-fleet.apk
-          test "$(head -c 2 welinc-fleet.apk)" = "PK"
+          curl -fsSL "$APK_URL" -o welinc-garage.apk
+          test "$(head -c 2 welinc-garage.apk)" = "PK"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,8 +44,8 @@ jobs:
           case "$BUILD" in ''|*[!0-9]*) echo "Build must be a number"; exit 1 ;; esac
           VERSION=$(node -p "require('./app.json').expo.version")
           TAG="v${VERSION}-build${BUILD}"
-          gh release create "$TAG" welinc-fleet.apk \
+          gh release create "$TAG" welinc-garage.apk \
             --target "$GITHUB_SHA" \
-            --title "WeLinc Fleet ${VERSION} (build ${BUILD})" \
+            --title "WeLinc Garage ${VERSION} (build ${BUILD})" \
             --notes "Android test build ${BUILD}, app version ${VERSION}, pointed at staging. JavaScript changes arrive over the air; install this only when the app version changes." \
             --latest
