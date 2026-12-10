@@ -26,6 +26,7 @@ import {
 } from "./workOrderDashboardFilter";
 import { WORK_ORDER_ROUTE, type WorkOrderRouteParams } from "./workOrderDeps";
 import { checklistCount, priorityTag, statusText } from "./workOrderLook";
+import { WorkOrderStatusTag } from "./WorkOrderStatusTag";
 import { loadWorkOrdersFromCache, type WorkOrder } from "./workOrderModel";
 import { sortWorkOrdersForQueue } from "./workOrderPriority";
 import { isAwaitingChiefReview } from "./workOrderReview";
@@ -341,40 +342,6 @@ export function WorkOrderRow({ order, chief, reviewing = false, onPress }: { ord
   );
 }
 
-function WorkOrderStatusTag({ status }: { status: WorkOrder["status"] }) {
-  const colors = workOrderStatusColors(status);
-  return (
-    <View style={[styles.statusBadge, { backgroundColor: colors.backgroundColor }]}>
-      <Text style={[styles.statusBadgeText, { color: colors.color }]} maxFontSizeMultiplier={1.2}>
-        {statusText(status)}
-      </Text>
-    </View>
-  );
-}
-
-function workOrderStatusColors(status: WorkOrder["status"]): { backgroundColor: string; color: string } {
-  switch (status) {
-    case "Overdue":
-      return { backgroundColor: ui.lateBg, color: ui.lateFg };
-    case "In Progress":
-      return { backgroundColor: "#e8f1fe", color: "#175cd3" };
-    case "Due":
-      return { backgroundColor: ui.soonBg, color: ui.soonFg };
-    case "Done":
-    case "For Verification":
-      return { backgroundColor: "#f3e8ff", color: "#6b21a8" };
-    case "Completed":
-      return { backgroundColor: "#dcfce7", color: "#166534" };
-    case "Rejected":
-    case "Returned":
-    case "For Repair":
-      return { backgroundColor: ui.soonBg, color: ui.soonFg };
-    case "Upcoming":
-    case "Cancelled":
-      return { backgroundColor: ui.soft, color: ui.body };
-  }
-}
-
 /** One filter as chips; tapping the picked chip clears it. */
 function FilterGroup({
   label,
@@ -435,8 +402,6 @@ const styles = StyleSheet.create({
   last: { borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card },
   middle: { flex: 1, minWidth: 0 },
   top: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  statusBadge: { minHeight: 24, justifyContent: "center", paddingHorizontal: 9, borderRadius: radius.pill },
-  statusBadgeText: { fontSize: 11, fontWeight: "700", includeFontPadding: false },
   task: { fontSize: 14, color: ui.body, marginTop: 2 },
   facts: { fontSize: 13, color: ui.muted, marginTop: 2 },
   clear: { alignSelf: "center", minWidth: 160 },

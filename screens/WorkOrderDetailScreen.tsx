@@ -1,6 +1,5 @@
 import {
   getChangedExecutionItems,
-  getChangedPartsSubmissionError,
   getChecklistSubmissionError,
   calculatePartLineTotal,
   mergeUploadedAttachments,
@@ -22,8 +21,6 @@ import {
   isStartBlockedByWorkOrderQueue,
 } from "./workOrderQueue";
 import { formatWorkOrderDate as formatReadableDate } from "../services/workOrderDates";
-import { isLaterDateOnly, todayDateOnly } from "./scheduleExtensionDate";
-import { ExtensionDatePicker } from "./ExtensionDatePicker";
 import { buildWorkOrderPdfHtml } from "./workOrderPdf";
 import {
   getAutomaticInspectionRemark,
@@ -37,6 +34,7 @@ import { Sheet, type SheetHandle } from "../vrms/ui/Sheet";
 import { Button, Card, DueTag, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from "../vrms/ui/primitives";
 import { TOUCH, radius, type, ui } from "../vrms/ui/tokens";
 import { WORK_ORDER_TRACKER, checklistCount, priorityTag, statusText, workOrderCue, workOrderTrack } from "./workOrderLook";
+import { WorkOrderStatusTag } from "./WorkOrderStatusTag";
 import {
   ActivityIndicator,
   Image,
@@ -218,7 +216,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     useState<MaintenanceScheduleExtensionHistory | null>(null);
   const [extensionHistoryLoading, setExtensionHistoryLoading] = useState(false);
   const [extensionHistoryError, setExtensionHistoryError] = useState<string | null>(null);
-  const [extensionRequestedDueDate, setExtensionRequestedDueDate] = useState("");
   const [extensionReason, setExtensionReason] = useState("");
   const [extensionSubmitting, setExtensionSubmitting] = useState(false);
   const [extensionSuccessMessage, setExtensionSuccessMessage] = useState<string | null>(null);
@@ -657,19 +654,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         return;
       }
     }
-    if (action === "SUBMIT") {
-      const partsError = getChangedPartsSubmissionError(
-        selectedOrder.executionItems,
-        selectedOrder.partDetails,
-      );
-      if (partsError) {
-        setActivePartSuggestionItemId(null);
-        setActiveStep("parts");
-        haptic.warning();
-        notify({ kind: "refused", title: "Parts details incomplete", sub: partsError });
-        return;
-      }
-    }
     actionInFlight.current = true;
     setSavingAction(true);
     try {
@@ -862,6 +846,13 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     field: keyof PartDetailEntry,
     value: string,
   ) => {
+    if (
+      !isChiefMechanicRole ||
+      !selectedOrder ||
+      selectedOrder.id !== orderId ||
+      selectedOrder.chiefMechanicId !== user.id ||
+      !selectedOrder.mechanicSubmitted
+    ) return;
     updateWorkOrder(orderId, (order) => ({
       ...order,
       partDetails: {
@@ -1176,12 +1167,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
 
   const submitExtensionRequest = async () => {
     if (!selectedOrder || !extensionHistory) return;
-    const requestedDueDate = extensionRequestedDueDate.trim();
     const reason = extensionReason.trim();
-    if (!isLaterDateOnly(requestedDueDate, extensionHistory.currentTargetDueDate)) {
-      setExtensionHistoryError("Enter a valid date later than the current target due date.");
-      return;
-    }
     if (!reason || reason.length > 2000) {
       setExtensionHistoryError("Enter a request reason of 1 to 2000 characters.");
       return;
@@ -1202,7 +1188,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const created: CreatedMaintenanceScheduleExtension =
         await new AuthService(API_BASE_URL).requestMaintenanceScheduleExtension(
           selectedOrder.id,
-          { requestedDueDate, reason },
+          { reason },
         );
       if (requestId !== extensionHistoryRequestId.current) return;
       const newRequest: MaintenanceScheduleExtensionRequest = {
@@ -1216,9 +1202,8 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
           ? { ...current, requests: [newRequest, ...current.requests] }
           : current,
       );
-      setExtensionRequestedDueDate("");
       setExtensionReason("");
-      setExtensionSuccessMessage("Request sent for Admin review.");
+      setExtensionSuccessMessage("Request sent to Operations for review.");
     } catch (error) {
       if (requestId === extensionHistoryRequestId.current) {
         setExtensionHistoryError(
@@ -1274,7 +1259,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
           ...(selectedOrder && selectedOrder.executionItems.some((item) =>
             item.status === "changed" || item.requiresPhoto,
           )
-            ? [{ key: "parts" as StepKey, label: "Parts & photos" }]
+            ? [{ key: "parts" as StepKey, label: "Photos" }]
             : []),
         ]
       : selectedOrder
@@ -1436,6 +1421,25 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     if (!selectedOrder || !isChiefMechanicRole) return;
     const remark = getAutomaticInspectionRemark(selectedOrder.inspectionItems);
     if (remark === "Unverified") return;
+    if (remark === "Verified") {
+      const missingParts = selectedOrder.executionItems.filter((item) => {
+        if (item.status !== "changed") return false;
+        const entry = selectedOrder.partDetails[item.id];
+        const unitPrice = Number(entry?.materialCost);
+        const quantity = Number(entry?.quantity);
+        return !entry?.partsUsed.trim() || !Number.isFinite(quantity) || quantity <= 0 ||
+          !Number.isFinite(unitPrice) || unitPrice < 0;
+      });
+      if (missingParts.length) {
+        haptic.warning();
+        notify({
+          kind: "refused",
+          title: "Parts details incomplete",
+          sub: `Enter the part, quantity, and unit price for: ${missingParts.map((item) => item.label).join(", ")}.`,
+        });
+        return;
+      }
+    }
     if (
       ["Rejected", "For Repair", "Returned"].includes(remark) &&
       !selectedOrder.inspectorRemarks.trim()
@@ -1526,19 +1530,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       (request) => request.reviewStatus === "PENDING",
     ) ?? false;
     const extensionLimitReached = (extensionHistory?.requests.length ?? 0) >= 2;
-    const extensionDateValid = Boolean(
-      extensionHistory?.currentTargetDueDate &&
-        isLaterDateOnly(
-          extensionRequestedDueDate.trim(),
-          extensionHistory.currentTargetDueDate,
-        ),
-    );
     const canSubmitExtension = Boolean(
       canRequestExtension &&
         extensionHistory?.currentTargetDueDate &&
         !hasPendingExtension &&
         !extensionLimitReached &&
-        extensionDateValid &&
         extensionReason.trim().length > 0 &&
         !extensionSubmitting,
     );
@@ -1583,13 +1579,21 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         handleInspectionAction();
       }
     };
-    const materials = calculateWorkOrderPartsCost(selectedOrder);
+    const changedPartItems = selectedOrder.executionItems.filter((item) => item.status === "changed");
+    const hasCompleteParts = changedPartItems.every((item) => {
+      const entry = selectedOrder.partDetails[item.id];
+      const quantity = Number(entry?.quantity);
+      const unitPrice = Number(entry?.materialCost);
+      return Boolean(entry?.partsUsed.trim()) && Number.isFinite(quantity) && quantity > 0 &&
+        Number.isFinite(unitPrice) && unitPrice >= 0;
+    });
+    const materials = hasCompleteParts ? calculateWorkOrderPartsCost(selectedOrder) : null;
     const laborNumber = Number(selectedOrder.laborCost);
     const hasLaborCost = selectedOrder.laborCost != null && Number.isFinite(laborNumber) && laborNumber >= 0;
     const costRows = [
-      { label: "Materials", value: materials as number | null },
+      { label: "Materials", value: materials },
       { label: "Labor", value: hasLaborCost ? laborNumber : null },
-      { label: "Total", value: hasLaborCost ? Math.round((materials + laborNumber + Number.EPSILON) * 100) / 100 : null },
+      { label: "Total", value: hasLaborCost && materials != null ? Math.round((materials + laborNumber + Number.EPSILON) * 100) / 100 : null },
     ];
     const renderCosts = () => (
       <View style={styles.card} accessibilityLabel="Materials, labor and total cost">
@@ -1644,12 +1648,13 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                 <View style={styles.headerTop}>
                   <Plate plate={selectedOrder.plate} size={24} />
                   <PriorityTag label={priorityTag(selectedOrder.priority)} />
+                  <WorkOrderStatusTag status={selectedOrder.status} />
                   <View style={styles.flex} />
                   <DueTag pill={workOrderCue(selectedOrder)} />
                 </View>
                 <Text style={styles.headerTitle}>{selectedOrder.maintenanceType}</Text>
                 <Text style={styles.headerLine}>
-                  {statusText(selectedOrder.status)} · <Text style={styles.mono}>{selectedOrder.number}</Text>
+                  <Text style={styles.mono}>{selectedOrder.number}</Text>
                 </Text>
                 {track.kind === "path" ? (
                   <Tracker
@@ -1860,19 +1865,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                             !hasPendingExtension &&
                             !extensionLimitReached ? (
                               <View style={styles.extension}>
-                                <Text style={styles.label}>New due date</Text>
-                                <ExtensionDatePicker
-                                  selectedDate={extensionRequestedDueDate}
-                                  minimumDate={todayDateOnly()}
-                                  onSelect={(value) => {
-                                    setExtensionRequestedDueDate(value);
-                                    setExtensionHistoryError(null);
-                                    setExtensionSuccessMessage(null);
-                                  }}
-                                />
-                                {extensionRequestedDueDate.trim() && !extensionDateValid ? (
-                                  <Text style={styles.errorText}>Choose a date after {extensionHistory.currentTargetDueDate}.</Text>
-                                ) : null}
                                 <Text style={styles.label}>Why it needs more time</Text>
                                 <TextInput
                                   accessibilityLabel="Why it needs more time"
@@ -1889,7 +1881,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                                   maxLength={2000}
                                 />
                                 <Text style={styles.rowHint}>
-                                  {2 - extensionHistory.requests.length} of 2 requests left. The due date changes only when the Admin approves.
+                                  {2 - extensionHistory.requests.length} of 2 requests left. Operations sets the new due date if the request is approved.
                                 </Text>
                                 <Button
                                   label={extensionSubmitting ? "Sending…" : "Send request"}
@@ -1899,7 +1891,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                               </View>
                             ) : null}
                             {canRequestExtension && hasPendingExtension ? (
-                              <Text style={styles.rowHint}>A request is waiting for the Admin.</Text>
+                              <Text style={styles.rowHint}>A request is waiting for Operations to review.</Text>
                             ) : null}
                             {canRequestExtension && extensionLimitReached ? (
                               <Text style={styles.rowHint}>This schedule has used both of its requests.</Text>
@@ -1916,7 +1908,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                               <View key={request.id} style={[styles.historyItem, index > 0 && styles.line]}>
                                 <View style={styles.infoRow}>
                                   <Text style={styles.rowTitle}>{sentence(request.reviewStatus)}</Text>
-                                  <Text style={styles.mono}>{request.requestedDueDate}</Text>
+                                  <Text style={styles.mono}>{request.approvedDueDate ?? request.requestedDueDate ?? (request.reviewStatus === "PENDING" ? "Date set by Operations if approved" : "No new date")}</Text>
                                 </View>
                                 <Text style={styles.rowHint}>
                                   Asked {formatManilaTimestamp(request.requestedAt)} by {request.actorName}
@@ -2114,7 +2106,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                           Photo required - {partEntry.attachments.length}/5 uploaded
                         </Text>
                       ) : null}
-                      {item.status === "changed" ? (
+                      {item.status === "changed" && isChiefMechanicRole && canChiefReviewSelectedOrder ? (
                         <>
                           <Text style={[styles.label, styles.labelGap]}>Part used</Text>
                           <TextInput
@@ -2223,8 +2215,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                   );
                 })}
 
-                {getChangedExecutionItems(selectedOrder.executionItems).length > 0 ? renderCosts() : null}
-
                 {selectedOrder.executionItems.every((item) =>
                   item.status !== "changed" && !item.requiresPhoto,
                 ) ? (
@@ -2254,7 +2244,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                 {canChiefReviewSelectedOrder ? renderCosts() : null}
                 {canChiefReviewSelectedOrder ? (
                   <Card style={styles.card}>
-                    <Text style={type.h2}>Parts and photos</Text>
+                    <Text style={type.h2}>Parts details and mechanic photos</Text>
                     {selectedOrder.executionItems.every((item) =>
                       item.status !== "changed" &&
                         !(item.requiresPhoto && selectedOrder.partDetails[item.id]?.attachments.length),
@@ -2270,6 +2260,41 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                           <Text style={styles.rowTitle}>{item.label}</Text>
                           {item.status === "changed" ? (
                             <>
+                              <Text style={[styles.label, styles.labelGap]}>Part used</Text>
+                              <TextInput
+                                accessibilityLabel={`Part used for ${item.label}`}
+                                style={styles.input}
+                                value={entry.partsUsed}
+                                onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "partsUsed", text)}
+                                placeholder="Part name"
+                                placeholderTextColor={ui.faint}
+                              />
+                              <View style={styles.fieldRow}>
+                                <View style={styles.flex}>
+                                  <Text style={styles.label}>Quantity</Text>
+                                  <TextInput
+                                    accessibilityLabel={`Part quantity for ${item.label}`}
+                                    style={styles.input}
+                                    value={entry.quantity}
+                                    keyboardType="numeric"
+                                    onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "quantity", normalizeNumericEntry(text, 3))}
+                                    placeholder="0"
+                                    placeholderTextColor={ui.faint}
+                                  />
+                                </View>
+                                <View style={styles.flex}>
+                                  <Text style={styles.label}>Unit price (PHP)</Text>
+                                  <TextInput
+                                    accessibilityLabel={`Part unit price for ${item.label}`}
+                                    style={styles.input}
+                                    value={entry.materialCost}
+                                    keyboardType="decimal-pad"
+                                    onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "materialCost", normalizeNumericEntry(text, 2))}
+                                    placeholder="0.00"
+                                    placeholderTextColor={ui.faint}
+                                  />
+                                </View>
+                              </View>
                               <Text style={styles.rowBody}>
                                 {entry.partsUsed || "Part name missing"} · {entry.quantity || "–"} × {formatPeso(Number.parseFloat(entry.materialCost || "0") || 0)}
                               </Text>
@@ -2469,7 +2494,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
           title="Cancel extension request?"
           body={
             extensionCancellationTarget
-              ? `Your request for ${extensionCancellationTarget.request.requestedDueDate} will be cancelled. The request will remain in its history.`
+              ? "Your extension request will be cancelled. The request will remain in its history."
               : undefined
           }
           confirmLabel="Cancel request"

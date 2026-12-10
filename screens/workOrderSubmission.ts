@@ -99,9 +99,7 @@ export function getChangedPartsSubmissionError(
     if (item.status !== "changed") return false;
     const entry = partDetails[item.id];
     const quantity = Number(entry?.quantity);
-    const cost = Number(entry?.materialCost);
-    return !entry?.partsUsed?.trim() || !Number.isFinite(quantity) || quantity <= 0 ||
-      !entry?.materialCost?.trim() || !Number.isFinite(cost) || cost < 0;
+    return !entry?.partsUsed?.trim() || !Number.isFinite(quantity) || quantity <= 0;
   });
   const missingPhotos = items.filter((item) =>
     (item.requiresPhoto || item.status === "changed") && !partDetails[item.id]?.attachments?.length,
@@ -109,7 +107,7 @@ export function getChangedPartsSubmissionError(
   if (!incompleteParts.length && !missingPhotos.length) return null;
   const messages: string[] = [];
   if (incompleteParts.length) {
-    messages.push("Record the part, quantity, and unit price for each changed item:\n" +
+    messages.push("Record the part and quantity for each changed item:\n" +
       incompleteParts.map((item) => "- " + item.label).join("\n"));
   }
   if (missingPhotos.length) {
