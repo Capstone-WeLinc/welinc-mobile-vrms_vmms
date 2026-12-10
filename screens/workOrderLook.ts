@@ -1,9 +1,9 @@
 import type { DuePill } from "../vrms/logic/myTickets";
+import { ui } from "../vrms/ui/tokens";
 import type { WorkOrder, WorkOrderStatus } from "./workOrderModel";
 
-// VRMS spec 0035 child 0002, row 76 (qa 8, 9, 14): how a VMMS work order reads in the shared
-// phone look, the same words and cues as a Repairs ticket. Sentence case; colour only on the
-// one cue (late red, soon amber), never on the status itself.
+// Keep VMMS work-order labels in sentence case and use the same semantic status palette in the
+// list and detail views. Text remains present so status meaning does not depend on color alone.
 
 const STATUS_TEXT: Record<WorkOrderStatus, string> = {
   Upcoming: "Upcoming",
@@ -21,6 +21,30 @@ const STATUS_TEXT: Record<WorkOrderStatus, string> = {
 
 export function statusText(status: WorkOrderStatus): string {
   return STATUS_TEXT[status] ?? status;
+}
+
+export function workOrderStatusColors(status: WorkOrderStatus) {
+  switch (status) {
+    case "Overdue":
+      return { backgroundColor: ui.statusErrorBg, color: ui.statusErrorFg };
+    case "In Progress":
+    case "Done":
+    case "For Verification":
+      return { backgroundColor: ui.statusInfoBg, color: ui.statusInfoFg };
+    case "Due":
+      return { backgroundColor: ui.soonBg, color: ui.soonFg };
+    case "Completed":
+      return { backgroundColor: ui.okBg, color: ui.ok };
+    case "Rejected":
+    case "Returned":
+      return { backgroundColor: ui.statusErrorBg, color: ui.statusErrorFg };
+    case "For Repair":
+      return { backgroundColor: ui.statusCautionBg, color: ui.statusCautionFg };
+    case "Upcoming":
+    case "Cancelled":
+      return { backgroundColor: ui.soft, color: ui.body };
+  }
+  return { backgroundColor: ui.soft, color: ui.body };
 }
 
 /** Only High gets a tag, as on a repair ticket (Medium and Low carry none). */

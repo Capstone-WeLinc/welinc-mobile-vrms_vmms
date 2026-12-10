@@ -57,7 +57,8 @@ export interface MaintenanceScheduleExtensionRequest {
   id: string;
   actorId?: string;
   actorName: string;
-  requestedDueDate: string;
+  requestedDueDate: string | null;
+  approvedDueDate: string | null;
   reason: string;
   reviewStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
   reviewedByName: string | null;
@@ -378,13 +379,13 @@ export class AuthService {
 
   async requestMaintenanceScheduleExtension(
     scheduleId: string,
-    input: { requestedDueDate: string; reason: string },
+    input: { reason: string },
   ): Promise<CreatedMaintenanceScheduleExtension> {
     const token = await this.getAccessToken();
     if (!token) throw new Error("Please log in again.");
     const response = await this.api.post<CreatedMaintenanceScheduleExtension>(
       `/maintenance-schedules/${encodeURIComponent(scheduleId)}/extensions`,
-      { requestedDueDate: input.requestedDueDate, reason: input.reason.trim() },
+      { reason: input.reason.trim() },
       { headers: { Authorization: `Bearer ${token}` } },
     );
     return response.data;
