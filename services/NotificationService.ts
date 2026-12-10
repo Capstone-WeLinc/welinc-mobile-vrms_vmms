@@ -46,7 +46,6 @@ export interface VmmsNotificationPreferences {
   optional: {
     odometerReminder: { email: boolean; push: boolean };
     scheduledReport: { email: boolean; push: boolean };
-    systemAnnouncement: { email: boolean; push: boolean };
   };
 }
 
@@ -54,9 +53,7 @@ export type OptionalNotificationPreferenceKey =
   | "odometerReminderEmail"
   | "odometerReminderPush"
   | "scheduledReportEmail"
-  | "scheduledReportPush"
-  | "systemAnnouncementEmail"
-  | "systemAnnouncementPush";
+  | "scheduledReportPush";
 
 export interface FuelAnomalyApproval {
   id: string;

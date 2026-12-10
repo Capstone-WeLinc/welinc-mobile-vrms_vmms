@@ -8,20 +8,9 @@ export type VmmsMobileNotificationEvent = {
   label: string;
   description: string;
   required: boolean;
-  preference?: "odometerReminder" | "systemAnnouncement";
+  preference?: "odometerReminder";
   emailKey?: OptionalNotificationPreferenceKey;
   pushKey?: OptionalNotificationPreferenceKey;
-};
-
-const announcement: VmmsMobileNotificationEvent = {
-  id: "system-announcement",
-  group: "VMMS updates",
-  label: "System announcements",
-  description: "Sent when an authorized publisher includes your account in the audience.",
-  required: false,
-  preference: "systemAnnouncement",
-  emailKey: "systemAnnouncementEmail",
-  pushKey: "systemAnnouncementPush",
 };
 
 export function vmmsMobileNotificationEvents(role: VmmsMobileRole): VmmsMobileNotificationEvent[] {
@@ -51,7 +40,6 @@ export function vmmsMobileNotificationEvents(role: VmmsMobileRole): VmmsMobileNo
           description: "When VRMS rejects a repair referral for a work order assigned to you.",
           required: true,
         },
-        announcement,
       ]
     : [
         {
@@ -68,7 +56,6 @@ export function vmmsMobileNotificationEvents(role: VmmsMobileRole): VmmsMobileNo
           description: "Accepted referrals and repair completion or cancellation updates for work orders assigned to you for review.",
           required: true,
         },
-        announcement,
       ];
   return events;
 }
@@ -80,5 +67,9 @@ export function vmmsMobileNotificationSummary(
   const optional = vmmsMobileNotificationEvents(role).filter((event) => !event.required && event.preference);
   const channelCount = (channel: "email" | "push") => optional.filter((event) => preferences.optional[event.preference!][channel]).length;
   if (!optional.length) return "Inbox and required alerts are always on";
-  return `Push ${channelCount("push")} of ${optional.length} · Email ${channelCount("email")} of ${optional.length}`;
+  const channels = [
+    preferences.delivery.pushDeviceRegistered ? `Push ${channelCount("push")} of ${optional.length}` : null,
+    preferences.delivery.emailAvailable ? `Email ${channelCount("email")} of ${optional.length}` : null,
+  ].filter(Boolean);
+  return channels.length ? channels.join(" · ") : "Inbox and required alerts are always on";
 }
