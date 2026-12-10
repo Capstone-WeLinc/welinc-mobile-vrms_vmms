@@ -15,6 +15,7 @@ import { useTicket } from '../hooks/useTicket';
 import { MultiShotCamera } from '../camera/MultiShotCamera';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { markLastWorked } from '../hooks/useWorkingOn';
+import { knowledgeOn } from '../logic/knownFixes';
 import { lateBarActions } from '../logic/chiefActions';
 import { moveDoneText, phoneMoves } from '../logic/moves';
 import { dueChip, priorityTag, stepProgress } from '../logic/myTickets';
@@ -286,10 +287,14 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
         />
         {tab === 'work' ? (
           <WorkTab
-            userId={userId}
             ticket={ticket}
             mode={mode}
-            offline={offline}
+            guides={knowledgeOn(permissions)}
+            onGuide={(issue) =>
+              issue.knowledgeEntry
+                ? navigation.navigate('KnownFix', { entryId: issue.knowledgeEntry.id, ticketId, issueId: issue.id })
+                : navigation.navigate('KnownFixes', { ticketId, issueId: issue.id })
+            }
             canEdit={canEditSteps(ticket)}
             onTick={(issueId, stepId, checked) => {
               void markLastWorked(ticketId).catch(() => undefined);
@@ -314,7 +319,6 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               }
             }}
             onEditSteps={(issueId) => navigation.navigate('EditSteps', { ticketId, issueId })}
-            onSuggestChange={(issue) => extras.onMenu?.('suggest', { ...ticket, issues: [issue] })}
             renderIssueTop={(issue) => (
               <StepsBanner
                 issueId={issue.id}
@@ -524,7 +528,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
 const MENU: Record<MenuItem, { label: string; hint: string; Icon: LucideIcon }> = {
   transfer: { label: 'Ask for a transfer', hint: 'Hand this truck to another mechanic', Icon: ArrowLeftRight },
   editSteps: { label: 'Edit steps', hint: 'Add, reword or reorder the checklist', Icon: ListChecks },
-  suggest: { label: 'Suggest a known fix', hint: 'Save what worked for the next mechanic', Icon: Lightbulb },
+  suggest: { label: 'Suggest a guide', hint: 'Save what worked for the next mechanic', Icon: Lightbulb },
   reassign: { label: 'Who’s on this job', hint: 'Add a helper or swap someone', Icon: UserRoundCog },
   moveDue: { label: 'Move due date', hint: 'Set a new date, with a reason', Icon: CalendarClock },
 };

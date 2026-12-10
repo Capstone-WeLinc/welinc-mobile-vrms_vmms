@@ -411,6 +411,13 @@ export async function readKnowledgeEntry(
   return row ? { entry: JSON.parse(row.json) as KnowledgeEntryDetail, fetchedAt: row.fetched_at } : null;
 }
 
+/** Every known fix saved on this phone: what the Knowledge base lists offline (spec 0044 AC-47). */
+export async function readKnowledgeEntries(ownerUserId: string): Promise<KnowledgeEntryDetail[]> {
+  const database = await vrmsDb();
+  const rows = await database.getAllAsync<{ json: string }>('SELECT json FROM vrms_knowledge_entries WHERE owner_user_id = ?', ownerUserId);
+  return rows.map((row) => JSON.parse(row.json) as KnowledgeEntryDetail);
+}
+
 // --- The chief's transfer queue (AC-25) ---
 
 /** Replaced on each refresh, in one transaction. */

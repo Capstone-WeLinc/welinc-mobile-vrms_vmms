@@ -125,7 +125,7 @@ describe("the outbox kinds", () => {
     expect(failureOutcome("knowledge.flag", 403, "You can't flag guides.")).toEqual({ outcome: "not_applied", reason: "You can't flag guides." });
     expect(failureOutcome("knowledge.not_followed", 403, "no")).toEqual({ outcome: "not_applied", reason: NO_LONGER_ON_TICKET });
     expect(failureOutcome("knowledge.not_followed", 400, "This issue is not linked to that guide.")).toEqual({ outcome: "not_applied", reason: "This issue is not linked to that guide." });
-    expect(refusedTitle({ kind: "knowledge.flag", payload: "{}" }, { issues: [] })).toBe("Known fix flag");
+    expect(refusedTitle({ kind: "knowledge.flag", payload: "{}" }, { issues: [] })).toBe("Guide flag");
   });
 });
 

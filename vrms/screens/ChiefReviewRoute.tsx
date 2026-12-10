@@ -349,7 +349,7 @@ function IssueCheck({
         </View>
         {issue.knowledgeEntry ? (
           <Text style={styles.chip} maxFontSizeMultiplier={1.3}>
-            Known fix
+            Guide
           </Text>
         ) : null}
       </View>

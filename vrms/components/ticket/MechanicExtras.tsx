@@ -57,11 +57,11 @@ export function useMechanicExtras(navigation: RepairsScreenProps<'Ticket'>['navi
       const came = issue.knowledgeHint?.recurringCount ?? 0;
       return (
         <Card style={styles.suggestCard}>
-          <Text style={styles.title}>{reason.kind === 'CHANGE' ? 'Your steps worked. Update the known fix?' : 'No known fix for this yet'}</Text>
+          <Text style={styles.title}>{reason.kind === 'CHANGE' ? 'Your steps worked. Update the guide?' : 'No guide for this yet'}</Text>
           <Text style={styles.text}>
             {reason.kind === 'CHANGE'
               ? `You changed ${reason.added.length + reason.reworded.length}. Pass them on so the next mechanic gets them?`
-              : `${came > 1 ? `This came up ${came} times with no known fix. ` : ''}Save what worked for the next mechanic?`}
+              : `${came > 1 ? `This came up ${came} times with no guide. ` : ''}Save what worked for the next mechanic?`}
           </Text>
           <View style={styles.actions}>
             <Button label={reason.kind === 'CHANGE' ? 'Suggest the change' : 'Suggest a fix'} style={styles.button} onPress={() => navigation.navigate('SuggestFixForm', { ticketId: row.id, issueId: issue.id })} />

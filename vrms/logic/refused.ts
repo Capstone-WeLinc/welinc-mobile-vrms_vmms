@@ -8,9 +8,9 @@ const TITLES: Record<string, string> = {
   'photo.remove': 'Photo removed',
   'transfer.request': 'Transfer request',
   'transfer.withdraw': 'Transfer request withdrawn',
-  'knowledge.suggestion': 'Known fix suggestion',
-  'knowledge.flag': 'Known fix flag',
-  'knowledge.not_followed': 'Why you didn’t follow the fix',
+  'knowledge.suggestion': 'Guide suggestion',
+  'knowledge.flag': 'Guide flag',
+  'knowledge.not_followed': 'Why you didn’t follow the guide',
   'time.start': 'Clock started',
   'time.pause': 'Clock paused',
 };

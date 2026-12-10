@@ -1,5 +1,5 @@
 import type { FeedbackPayload, FixReason } from '../sync/replayRules';
-import type { KnowledgeEntryDetail, TicketDetail, TicketIssue, VrmsPermissions } from '../types';
+import type { KnowledgeEntryDetail, KnownFixRow, TicketDetail, TicketIssue, VrmsPermissions } from '../types';
 import { hasKey } from './permissions';
 
 // VRMS spec 0044, AC-45 to AC-47: the phone's Known fixes rules, kept pure so they test without
@@ -94,3 +94,22 @@ export const saidReason = (said: SaidWhy | null, issue: Pick<TicketIssue, 'id' |
   const row = said?.[issue.id];
   return row && row.entryId === issue.knowledgeEntry?.id ? row.reason : null;
 };
+
+/** AC-47, offline: the saved fixes as list rows, Active only, matched on the typed words. */
+export function savedRows(entries: KnowledgeEntryDetail[], term: string, system: string | null): KnownFixRow[] {
+  const words = term.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return entries
+    .filter((entry) => entry.status === 'ACTIVE' && (!system || entry.category?.id === system))
+    .filter((entry) => {
+      const text = `${entry.name} ${entry.symptoms ?? ''}`.toLowerCase();
+      return words.every((word) => text.includes(word));
+    })
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      category: entry.category ?? { id: '', name: '' },
+      component: entry.component ?? null,
+      fixedFirstTime: entry.headline?.percent ?? null,
+    }));
+}

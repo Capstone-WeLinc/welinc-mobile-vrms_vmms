@@ -220,7 +220,7 @@ export function SuggestFixFormScreen({ navigation, route }: RepairsScreenProps<'
   const state = useTicket(userId, route.params.ticketId, !offline);
   const ticket = state.hasDetail ? (state.ticket as TicketDetail | null) : null;
   const issue = ticket?.issues.find((one) => one.id === route.params.issueId) ?? null;
-  if (!ticket || !issue) return <Loading title="Suggest a known fix" error={state.error} onRetry={() => void state.reload()} onCancel={() => navigation.goBack()} />;
+  if (!ticket || !issue) return <Loading title="Suggest a guide" error={state.error} onRetry={() => void state.reload()} onCancel={() => navigation.goBack()} />;
   return <SuggestFixForm navigation={navigation} offline={offline} userId={userId} ticket={ticket} issueId={issue.id} permissions={permissions} />;
 }
 
@@ -251,7 +251,7 @@ function SuggestFixForm({ navigation, offline, userId, ticket, issueId, permissi
 
   return (
     <FormScreen
-      title={reason.kind === 'CHANGE' ? 'Suggest a change' : 'Suggest a known fix'}
+      title={reason.kind === 'CHANGE' ? 'Suggest a change' : 'Suggest a guide'}
       plate={ticket.vehiclePlate}
       hint={`Issue · ${issueText(issue.description)}`}
       action={{ label: 'Send', onPress: () => void send(), disabled: busy || length < SUGGESTION_MIN }}
