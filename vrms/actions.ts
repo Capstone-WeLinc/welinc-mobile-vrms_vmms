@@ -1,11 +1,13 @@
 import { allWaitingRows, cancelQueued, changeQueuedPhoto, enqueue, enqueueBatch, newId, notAppliedRows, waitingRowsFor } from './repositories/outbox';
-import { readCachedTickets } from './repositories/ticketCache';
+import { readCachedTickets, readMeta, writeMeta } from './repositories/ticketCache';
+import { rememberNotFollowed, type SaidWhy } from './logic/knownFixes';
 import { computeMyClock } from './logic/timeLog';
 import { currentServerToday } from './sync/clockStore';
 import { markSwitchNotified, outboxChanged, syncNow } from './sync/engine';
 import {
   attachmentKindFor,
   type ChecklistPayload,
+  type FeedbackPayload,
   type OutboxRow,
   type SuggestionPayload,
   type TimePausePayload,
@@ -96,6 +98,22 @@ export function queueTransferWithdraw(owner: string, ticketId: string, requestId
 
 export function queueSuggestion(owner: string, ticketId: string, payload: SuggestionPayload) {
   return queue(owner, 'knowledge.suggestion', ticketId, payload);
+}
+
+/**
+ * Spec 0044 AC-46: a Flag. One raised away from a ticket has no ticket to queue behind, so it
+ * takes the fix's own lane.
+ */
+export function queueFlag(owner: string, ticketId: string | undefined, payload: FeedbackPayload) {
+  return queue(owner, 'knowledge.flag', ticketId ?? `knowledge:${payload.entryId}`, payload);
+}
+
+/** Spec 0044 AC-33: why a linked fix wasn't followed, remembered for the send flow's prefill. */
+export async function queueNotFollowed(owner: string, ticketId: string, payload: FeedbackPayload & { issueId: string }) {
+  const id = await queue(owner, 'knowledge.not_followed', ticketId, payload);
+  const said = await readMeta<SaidWhy>('vrms_not_followed').catch(() => null);
+  await writeMeta('vrms_not_followed', rememberNotFollowed(said, payload)).catch(() => undefined);
+  return id;
 }
 
 /** AC-21: Cancel request on a transfer still waiting to send. */

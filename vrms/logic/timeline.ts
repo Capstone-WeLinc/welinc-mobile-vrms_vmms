@@ -21,7 +21,7 @@ const LABELS: Record<string, string> = {
   STEP_REMOVED: 'Step removed',
   STEP_EDITED: 'Step reworded',
   STEP_MOVED: 'Step moved',
-  KNOWLEDGE_LINK: 'Known fix linked',
+  KNOWLEDGE_LINK: 'Guide linked',
   GARAGE_CHANGE: 'Garage changed',
   LOCKED: 'Locked',
   UNLOCK: 'Unlocked',

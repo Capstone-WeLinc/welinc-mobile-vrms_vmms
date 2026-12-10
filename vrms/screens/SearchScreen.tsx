@@ -1,10 +1,11 @@
-import { ArrowLeft, Search as SearchIcon, X } from 'lucide-react-native';
+import { ArrowLeft, BookOpen, ChevronRight, Search as SearchIcon, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { isOfflineError, vrmsApi } from '../api/client';
 import { doneLine, duePill, mergeServerDone, searchCache, searchLine, type SearchResult, type SearchTab } from '../logic/myTickets';
+import { knowledgeOn } from '../logic/knownFixes';
 import { statusLabel } from '../logic/moves';
 import type { RepairsScreenProps } from '../navigation';
 import { readCachedTickets } from '../repositories/ticketCache';
@@ -24,7 +25,7 @@ const GROUPS: { key: SearchTab; title: string }[] = [
 ];
 
 export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
-  const { userId, offline } = useVrmsSession();
+  const { userId, offline, permissions } = useVrmsSession();
   const insets = useSafeAreaInsets();
   const [term, setTerm] = useState('');
   const [entries, setEntries] = useState<{ ticket: TicketView; lists: string[] }[]>([]);
@@ -95,6 +96,15 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
         </View>
       ) : null}
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }} keyboardShouldPersistTaps="handled">
+        {knowledgeOn(permissions) ? (
+          <Card style={[styles.inset, { marginTop: 8 }]}>
+            <Row label="Search guides" onPress={() => navigation.navigate('KnownFixes', { q: term.trim() || undefined })}>
+              <BookOpen size={18} color={ui.navy} />
+              <Text style={styles.guides}>{term.trim() ? `Search guides for “${term.trim()}”` : 'Search guides'}</Text>
+              <ChevronRight size={18} color={ui.faint} />
+            </Row>
+          </Card>
+        ) : null}
         {term.trim() && total === 0 ? <EmptyState icon={SearchIcon} title="No matches" body="Try the plate or the repair number." /> : null}
         {GROUPS.filter((group) => result[group.key].length > 0).map((group) => (
           <View key={group.key}>
@@ -156,5 +166,6 @@ const styles = StyleSheet.create({
   done: { fontSize: 13, color: ui.ok, marginTop: 4, fontWeight: '600' },
   top: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   status: { fontSize: 11, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
+  guides: { flex: 1, minWidth: 0, fontSize: 15, fontWeight: '600', color: ui.ink },
   mark: { backgroundColor: ui.soonBg, color: ui.ink },
 });

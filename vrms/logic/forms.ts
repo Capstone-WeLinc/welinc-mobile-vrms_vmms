@@ -1,4 +1,4 @@
-import { cleanStep, type ChecklistPayload } from '../sync/replayRules';
+import { cleanStep, type ChecklistPayload, type FixReason } from '../sync/replayRules';
 import type { TicketDetail, TicketIssue, TicketStep } from '../types';
 
 // VRMS spec 0035 child 0002: the phone's field rules and the bodies it sends, for the send flow
@@ -12,7 +12,7 @@ const between = (text: string, min: number, max: number) => {
 
 // --- Send for verification (AC-19) ---
 
-export type SendIssueForm = { followedKnownFix: boolean; whatFixedIt: string; hours: number | null };
+export type SendIssueForm = { followedKnownFix: boolean; whatFixedIt: string; hours: number | null; notFollowedReason?: FixReason | null };
 
 export const HOURS_MIN = 0.25;
 export const HOURS_MAX = 200;
@@ -78,7 +78,7 @@ export function startSendForm(
 
 /** Same values as far as the person can tell: the text compares trimmed. */
 export function sameSendForm(a: SendIssueForm, b: SendIssueForm): boolean {
-  return a.followedKnownFix === b.followedKnownFix && a.hours === b.hours && a.whatFixedIt.trim() === b.whatFixedIt.trim();
+  return a.followedKnownFix === b.followedKnownFix && (a.notFollowedReason ?? null) === (b.notFollowedReason ?? null) && a.hours === b.hours && a.whatFixedIt.trim() === b.whatFixedIt.trim();
 }
 
 /** "What fixed it" is 5 to 500, required unless the known fix was followed (linked issues only). */
@@ -103,6 +103,8 @@ export function sendBody(issues: Pick<TicketIssue, 'id' | 'knowledgeEntry'>[], f
         ...(form?.whatFixedIt.trim() ? { resolutionNote: form.whatFixedIt.trim() } : {}),
         ...(form?.hours != null ? { hoursSpent: form.hours } : {}),
         ...(issue.knowledgeEntry ? { followedKnownFix: followed } : {}),
+        // Spec 0044 AC-33: the optional one tap reason, only when the fix was not followed
+        ...(issue.knowledgeEntry && !followed && form?.notFollowedReason ? { notFollowedReason: form.notFollowedReason } : {}),
       };
     }),
   };

@@ -14,6 +14,7 @@ import {
   type PhotoPayload,
   type StepPayload,
   type ChecklistPayload,
+  type FeedbackPayload,
   type PhotoMovePayload,
   type PhotoRemovePayload,
   type SuggestionPayload,
@@ -73,6 +74,8 @@ export interface ReplayApi {
   withdrawTransfer(body: TransferWithdrawPayload): Promise<void>;
   /** `POST /vrms/knowledge/suggestions`. */
   suggest(body: SuggestionPayload): Promise<void>;
+  /** `POST /vrms/knowledge/feedback` (spec 0044, AC-46). */
+  feedback?(body: FeedbackPayload): Promise<void>;
   // Spec 0039
   /** `POST /vrms/repairs/:id/time/start`. */
   startTime?(ticketId: string, body: TimeStartPayload): Promise<TimeStartResponse>;
@@ -359,6 +362,11 @@ async function sendRow(
   }
   if (row.kind === 'knowledge.suggestion') {
     await api.suggest(JSON.parse(row.payload) as SuggestionPayload);
+    return { kind: 'done' };
+  }
+  if (row.kind === 'knowledge.flag' || row.kind === 'knowledge.not_followed') {
+    if (!api.feedback) throw new Error('feedback is not configured');
+    await api.feedback(JSON.parse(row.payload) as FeedbackPayload);
     return { kind: 'done' };
   }
   // AC-8: the same file and the group and time fixed when it was taken

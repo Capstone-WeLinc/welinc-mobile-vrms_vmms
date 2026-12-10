@@ -22,6 +22,11 @@ export type RepairsStackParamList = {
   TransferForm: { ticketId: string };
   DueDateForm: { ticketId: string };
   SuggestFixForm: { ticketId: string; issueId: string };
+  /** Spec 0044 AC-45: the Knowledge base; with an issue it opens on that issue's matches. */
+  KnownFixes: { ticketId?: string; issueId?: string; q?: string } | undefined;
+  KnownFix: { entryId: string; ticketId?: string; issueId?: string };
+  /** AC-46: Flag, or Not followed when the reason needs words. */
+  FixFlagForm: { entryId: string; kind: 'FLAG' | 'NOT_FOLLOWED'; ticketId?: string; issueId?: string };
 };
 
 export type RepairsScreenProps<Name extends keyof RepairsStackParamList> = NativeStackScreenProps<RepairsStackParamList, Name>;
@@ -31,7 +36,7 @@ export type RepairsScreenProps<Name extends keyof RepairsStackParamList> = Nativ
  * Ticket and Review) with `gestureEnabled: false`, so a swipe can't drop typed text; Cancel and
  * the Android back button ask first.
  */
-export const FORM_ROUTES = ['EditSteps', 'ReturnForm', 'VerifyCloseForm', 'RejectTransferForm', 'TransferForm', 'DueDateForm', 'SuggestFixForm'] as const satisfies readonly (keyof RepairsStackParamList)[];
+export const FORM_ROUTES = ['EditSteps', 'ReturnForm', 'VerifyCloseForm', 'RejectTransferForm', 'TransferForm', 'DueDateForm', 'SuggestFixForm', 'FixFlagForm'] as const satisfies readonly (keyof RepairsStackParamList)[];
 
 /** Screens that cover the tab bar and the working on bar (AC-10, AC-13). */
-export const FULL_SCREEN_ROUTES: (keyof RepairsStackParamList)[] = ['Ticket', 'Review', 'SendFlow', 'Search', ...FORM_ROUTES];
+export const FULL_SCREEN_ROUTES: (keyof RepairsStackParamList)[] = ['Ticket', 'Review', 'SendFlow', 'Search', 'KnownFixes', 'KnownFix', ...FORM_ROUTES];

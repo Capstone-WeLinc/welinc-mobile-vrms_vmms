@@ -280,7 +280,10 @@ export type TransferQueueItem = {
 
 export type TransferQueue = { items: TransferQueueItem[]; waitingCount: number };
 
-/** `GET /vrms/knowledge/entries/:id` (the known fix sheet, AC-24). */
+/**
+ * `GET /vrms/knowledge/entries/:id` (spec 0044 AC-46), cached with the ticket (AC-47). The 0044
+ * fields are optional: a copy saved before cache version 4 lacks them until it is fetched again.
+ */
 export type KnowledgeEntryDetail = {
   id: string;
   name: string;
@@ -289,10 +292,30 @@ export type KnowledgeEntryDetail = {
   safetyNotes: string | null;
   estimatedHours: number | null;
   steps: { position: number; text: string }[];
-  parts: { position: number; name: string }[];
+  parts: { position: number; name: string; quantity?: number; partNumber?: string | null }[];
   stats: { seenCount: number; typicalHours: number | null; lastSeenAt?: string | null };
   repeatVehicles: { plate: string; count: number }[];
+  version?: number | null;
+  category?: { id: string; name: string } | null;
+  component?: { id: string; name: string } | null;
+  appliesTo?: {
+    truckModels: { label: string }[];
+    trucks: { vehicleId: string; plate: string; model: string; retired: boolean }[];
+  };
+  headline?: { percent: number | null; label: string };
+  openUnsafe?: { flaggedAt: string; note: string | null } | null;
 };
+
+/** One row of `GET /vrms/knowledge/search` and `/entries` (spec 0044 AC-45). */
+export type KnownFixRow = {
+  id: string;
+  name: string;
+  category: { id: string; name: string };
+  component: { id: string; name: string } | null;
+  fixedFirstTime: number | null;
+};
+
+export type KnownFixSystem = { id: string; name: string };
 
 /** `GET /vrms/permissions/me` (spec 0011 AC-16, spec 0027): read at sign in and on foreground. */
 export type VrmsPermissions = {

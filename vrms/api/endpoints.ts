@@ -11,7 +11,7 @@ import {
   writeMeta,
 } from '../repositories/ticketCache';
 import { runLimited } from '../sync/runLimited';
-import type { KnowledgeEntryDetail, TicketPage, TransferQueue, VrmsPermissions } from '../types';
+import type { KnowledgeEntryDetail, KnownFixRow, KnownFixSystem, TicketDetail, TicketPage, TransferQueue, VrmsPermissions } from '../types';
 import { vrmsApi } from './client';
 
 // VRMS spec 0035 child 0002: the reads the redesigned Repairs tab adds, each writing the cache
@@ -56,6 +56,43 @@ export async function prefetchKnowledgeEntries(ownerUserId: string): Promise<voi
   await runLimited(ids, 4, async (id) => {
     await fetchKnowledgeEntry(ownerUserId, id);
   });
+}
+
+export type KnownFixQuery = { q?: string; issueId?: string; system?: string };
+export type FixOffer = { entryId: string; rank: number; source: 'WORD_SEARCH'; surface: 'PHONE' };
+
+/**
+ * Spec 0044 AC-45: Active fixes only. Typed words or an issue's text go to `/search`; with
+ * neither, the library's own list, most used first.
+ */
+export async function fetchKnownFixes({ q, issueId, system }: KnownFixQuery): Promise<KnownFixRow[]> {
+  const words = q?.trim();
+  const { data } =
+    words || issueId
+      ? await vrmsApi.get<{ data: KnownFixRow[] }>('/vrms/knowledge/search', {
+          params: { ...(words ? { q: words } : { issueId }), ...(system ? { system } : {}) },
+        })
+      : await vrmsApi.get<{ data: KnownFixRow[] }>('/vrms/knowledge/entries', {
+          params: { sort: 'used', ...(system ? { categoryId: system } : {}) },
+        });
+  return data.data;
+}
+
+export async function fetchFixSystems(): Promise<KnownFixSystem[]> {
+  const { data } = await vrmsApi.get<KnownFixSystem[]>('/vrms/knowledge/categories');
+  return data;
+}
+
+/** Spec 0044 AC-38: the matches shown for an issue. The server drops them for anyone else. */
+export async function recordOffers(issueId: string, offers: FixOffer[]): Promise<void> {
+  if (!offers.length) return;
+  await vrmsApi.post('/vrms/knowledge/offers', { issueId, offers });
+}
+
+/** Spec 0044 AC-37: Use this fix. Needs a connection; answers the ticket as it now is. */
+export async function linkKnownFix(ticketId: string, issueId: string, knowledgeEntryId: string, lastUpdatedAt: string): Promise<TicketDetail> {
+  const { data } = await vrmsApi.patch<TicketDetail>(`/vrms/repairs/${ticketId}/issues/${issueId}/knowledge`, { knowledgeEntryId, lastUpdatedAt });
+  return data;
 }
 
 /** AC-25: the chief's transfer queue, replacing the cached copy. */

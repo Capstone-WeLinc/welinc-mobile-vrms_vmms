@@ -92,8 +92,8 @@ one field) already follows this rule for a single field and keeps working as is.
 
 VRMS creates its own tables in `vmms_mobile.db` with `CREATE TABLE IF NOT EXISTS`
 (`vrms/repositories/ticketCache.ts`) and versions them with the `vrms_schema_version`
-row in `sync_metadata` (currently `3`), never with `PRAGMA user_version`. Upgrades
-from version 1 or 2 run in place with idempotent `ALTER TABLE` steps, keeping queued
+row in `sync_metadata` (currently `4`), never with `PRAGMA user_version`. Upgrades
+from version 1 to 3 run in place with idempotent `ALTER TABLE` steps, keeping queued
 outbox rows intact. Each connection sets `PRAGMA busy_timeout = 5000` so VRMS writes
 wait if VMMS sync holds the lock.
 
@@ -102,16 +102,16 @@ wait if VMMS sync holds the lock.
 | `vrms_tickets` | `id`, `owner_user_id`, `json` (list copy or full detail), `has_detail`, `in_mine`, `in_history`, `in_signoff`, `in_done`, `sort_key`, `updated_at`, `fetched_at`, `pending_count`. Holds cached tickets across the four independent lists, indexed by `(owner_user_id, in_mine, sort_key)`. Page 1 of a list replaces that list's flag in one transaction; a row is deleted only when all four flags are 0 and no outbox row targets it. `pending_count` counts this ticket's non-`not_applied` outbox rows. |
 | `sync_outbox` | `id`, `system` (`vrms`), `owner_user_id`, `kind`, `target_id` (ticket id), `payload` (JSON body without `lastUpdatedAt`), `base_status` (moves only), `file_path` (queued photo path), `state` (`waiting`, `sending`, `not_applied`), `attempts`, `next_try_at`, `last_error`, `created_at`, `updated_at`. Indexed by `(owner_user_id, state, target_id, created_at)`. |
 | `vrms_transfer_requests` | `id`, `owner_user_id`, `json` (`TransferQueueItem`), `fetched_at`. The chief's transfer queue copy, replaced in one transaction on refresh; a request decided on the phone is deleted locally at once. |
-| `vrms_knowledge_entries` | `id`, `owner_user_id`, `json` (`KnowledgeEntryDetail`), `fetched_at`. Cached known fixes linked from cached ticket details. A 404 drops the copy; rows no cached ticket links are deleted on list refresh. |
+| `vrms_knowledge_entries` | `id`, `owner_user_id`, `json` (`KnowledgeEntryDetail`), `fetched_at`. Cached guides (spec 0044): those linked from cached ticket details, plus any opened online. A 404 drops the copy; rows no cached ticket links are deleted on list refresh. Since version 4 the JSON holds the guide's version, headline, Unsafe flag, parts and Applies to; an older copy, or one of an open ticket older than 15 minutes, is fetched again by the prefetch. |
 
 VRMS also keeps per-person metadata in `sync_metadata` under `vrms_*` keys:
 
-- `vrms_schema_version` (`3`, kept across sign outs) and `vrms_meta_owner` (the signed in user id; another person signing in deletes the other `vrms_*` keys and other owners' table rows).
+- `vrms_schema_version` (`4`, kept across sign outs) and `vrms_meta_owner` (the signed in user id; another person signing in deletes the other `vrms_*` keys and other owners' table rows).
 - `vrms_mine_fetched_at`, `vrms_history_fetched_at`, `vrms_signoff_fetched_at`, `vrms_done_fetched_at`: last list refresh timestamps.
 - `vrms_permissions`: last `GET /vrms/permissions/me` reply (`keys`, `version`, `modules`, `inRoster`, and `garages`).
 - `vrms_garage_pick`: the garage id picked on To check and Team (`""` for all garages). Remembered per person and cleared on sign out or person switch; if the person loses access to that garage, the picker falls back to all garages. While a single garage is picked, To check and Team do not overwrite the all-garages cache (`in_signoff` and `vrms_team`); offline, the phone filters the cached all-garages lists by that pick.
 - `vrms_transfers_meta` (`waitingCount`, `fetchedAt`), `vrms_team` (last all-garages open tickets and roster snapshot), `vrms_checked_by_you` (first page of jobs the chief verified), `vrms_inbox_page` (first page of grouped VRMS inbox items for offline fallback).
-- `vrms_last_worked_ticket` (working-on bar fallback when no clock runs), `vrms_suggestions_local` (dismissed or sent suggestions by issue id), `vrms_transfer_options` (cached transfer reasons and available mechanics), `vrms_recent_people` (recently suggested mechanic ids), `vrms_send_draft_<ticketId>` (unsent Send for verification answers), and `vrms_review_marks_<ticketId>` (issue review marks for the current verification pass).
+- `vrms_last_worked_ticket` (working-on bar fallback when no clock runs), `vrms_suggestions_local` (dismissed or sent suggestions by issue id), `vrms_transfer_options` (cached transfer reasons and available mechanics), `vrms_recent_people` (recently suggested mechanic ids), `vrms_not_followed` (the "why not" reason this phone last gave per issue, since the server doesn't send it back), `vrms_send_draft_<ticketId>` (unsent Send for verification answers), and `vrms_review_marks_<ticketId>` (issue review marks for the current verification pass).
 
 ### VRMS outbox kinds and replay rules
 
@@ -132,6 +132,7 @@ and require a connection.
 | `transfer.request` | Sends `POST .../transfer-requests` and refreshes the cached detail. Can be cancelled while `waiting`. `TRANSFER_PENDING`, `TRANSFER_NOT_ALLOWED` or other 4xx becomes Not applied. |
 | `transfer.withdraw` | Sends `POST /vrms/transfer-requests/:id/withdraw` and refreshes the cached detail. `TRANSFER_DECIDED` becomes Not applied ("The chief already decided"). |
 | `knowledge.suggestion` | Sends `POST /vrms/knowledge/suggestions`. Any 4xx becomes Not applied with the server's message. |
+| `knowledge.flag`, `knowledge.not_followed` | Sends `POST /vrms/knowledge/feedback`. Any 4xx becomes Not applied with the server's message. A flag raised away from a ticket queues in its own lane (`target_id` `knowledge:<entryId>`); its waiting or refused state shows on the guide's screen. |
 | `time.start`, `time.pause` | Stay in the ticket's lane with the tap time and client-generated `entryId` fixed at tap. Starting on truck B while truck A runs writes truck A's `time.pause` in the same transaction. Start work and Resume carry `clockEntryId`, `clockAt` and `clockSource` on `ticket.status` (leaving In progress carries `clockAt` and `clockSource`). On replay, `alreadyRunning: true` rewrites waiting time rows of that ticket to the server's entry id; a non-empty `trimmed` reply saves a dismissible `not_applied` note while counting the row as sent; a failed `time.start` marks only its matching `time.pause` Not applied without blocking later moves, ticks or photos. |
 
 - Changes of one ticket are sent in order; tickets are independent (`vrms/sync/replay.ts`).

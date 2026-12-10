@@ -5,6 +5,9 @@ import { ChiefReviewRoute } from './ChiefReviewRoute';
 import { DueDateFormScreen, RejectTransferFormScreen, ReturnFormScreen, VerifyCloseFormScreen } from './ChiefForms';
 import { EditStepsScreen } from './EditStepsScreen';
 import { SuggestFixFormScreen, TransferFormScreen } from './MechanicForms';
+import { FixFlagFormScreen } from './FixFlagForm';
+import { KnownFixesScreen } from './KnownFixesScreen';
+import { KnownFixScreen } from './KnownFixScreen';
 import { MechanicTicketRoute } from './MechanicTicketRoute';
 import { MyTicketsScreen } from './MyTicketsScreen';
 import { SearchScreen } from './SearchScreen';
@@ -29,6 +32,9 @@ export const repairsScreens: Partial<Record<keyof RepairsStackParamList, AnyScre
   TransferForm: TransferFormScreen,
   DueDateForm: DueDateFormScreen,
   SuggestFixForm: SuggestFixFormScreen,
+  KnownFixes: KnownFixesScreen,
+  KnownFix: KnownFixScreen,
+  FixFlagForm: FixFlagFormScreen,
 };
 
 export { WorkingOnBar } from '../components/WorkingOnBar';

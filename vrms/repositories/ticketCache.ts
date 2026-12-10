@@ -50,6 +50,7 @@ export type VrmsMetaKey =
   | 'vrms_team'
   | 'vrms_garage_pick'
   | 'vrms_checked_by_you'
+  | 'vrms_not_followed'
   | `vrms_send_draft_${string}`
   | `vrms_review_marks_${string}`;
 const META_OWNER = 'vrms_meta_owner';
@@ -345,19 +346,32 @@ export async function idsNeedingDetail(ownerUserId: string, limit: number): Prom
   return rows.map((row) => row.id);
 }
 
-/** The ids of known fixes linked by cached details whose copy is missing on the phone (AC-24). */
-export async function entryIdsNeedingCopy(ownerUserId: string): Promise<string[]> {
+/** How old a known fix of an open ticket gets before it is fetched again (spec 0044 AC-47). */
+const FIX_STALE_MS = 15 * 60_000;
+
+/**
+ * The known fixes to fetch: linked by a cached detail and missing on the phone or saved before
+ * cache version 4 (AC-24), or linked by an open ticket and older than 15 minutes (spec 0044
+ * AC-47, so a new Unsafe flag or version arrives).
+ */
+export async function entryIdsNeedingCopy(ownerUserId: string, now: Date = new Date()): Promise<string[]> {
   const database = await vrmsDb();
-  const rows = await database.getAllAsync<{ json: string }>(
-    'SELECT json FROM vrms_tickets WHERE owner_user_id = ? AND has_detail = 1',
+  const rows = await database.getAllAsync<{ json: string; in_mine: number }>(
+    'SELECT json, in_mine FROM vrms_tickets WHERE owner_user_id = ? AND has_detail = 1',
     ownerUserId,
   );
-  const linked = linkedEntryIds(rows.map((row) => JSON.parse(row.json) as TicketView));
-  const have = await database.getAllAsync<{ id: string }>(
-    'SELECT id FROM vrms_knowledge_entries WHERE owner_user_id = ?',
+  const tickets = rows.map((row) => ({ ...(JSON.parse(row.json) as TicketView), open: row.in_mine === 1 }));
+  const linked = linkedEntryIds(tickets);
+  const open = linkedEntryIds(tickets.filter((ticket) => ticket.open));
+  const have = await database.getAllAsync<{ id: string; json: string; fetched_at: string }>(
+    'SELECT id, json, fetched_at FROM vrms_knowledge_entries WHERE owner_user_id = ?',
     ownerUserId,
   );
-  for (const entry of have) linked.delete(entry.id);
+  for (const entry of have) {
+    const outdated = (JSON.parse(entry.json) as KnowledgeEntryDetail).version === undefined;
+    const stale = open.has(entry.id) && now.getTime() - new Date(entry.fetched_at).getTime() > FIX_STALE_MS;
+    if (!outdated && !stale) linked.delete(entry.id);
+  }
   return [...linked];
 }
 
@@ -395,6 +409,13 @@ export async function readKnowledgeEntry(
     ownerUserId,
   );
   return row ? { entry: JSON.parse(row.json) as KnowledgeEntryDetail, fetchedAt: row.fetched_at } : null;
+}
+
+/** Every known fix saved on this phone: what the Knowledge base lists offline (spec 0044 AC-47). */
+export async function readKnowledgeEntries(ownerUserId: string): Promise<KnowledgeEntryDetail[]> {
+  const database = await vrmsDb();
+  const rows = await database.getAllAsync<{ json: string }>('SELECT json FROM vrms_knowledge_entries WHERE owner_user_id = ?', ownerUserId);
+  return rows.map((row) => JSON.parse(row.json) as KnowledgeEntryDetail);
 }
 
 // --- The chief's transfer queue (AC-25) ---

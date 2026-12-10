@@ -13,6 +13,7 @@ import { useTicket } from '../hooks/useTicket';
 import { MultiShotCamera } from '../camera/MultiShotCamera';
 import { pendingPhotos, useTicketPhotos } from '../hooks/useTicketPhotos';
 import { fixedFromSteps, hoursQuick, parseHours, sendBody, sendIssueError, sameSendForm, startSendForm, stepHours, typicalHoursOf, type SendIssueForm } from '../logic/forms';
+import { NOT_FOLLOWED_REASONS, rememberNotFollowed, saidReason, type SaidWhy } from '../logic/knownFixes';
 import { phoneMoves } from '../logic/moves';
 import { hoursText, stepProgress } from '../logic/myTickets';
 import { photoGroupFor } from '../logic/photos';
@@ -20,10 +21,12 @@ import { suggestedHours } from '../logic/splitHours';
 import { effectiveTicketEntries } from '../logic/timeLog';
 import { blockedText } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
+import { readMeta, writeMeta } from '../repositories/ticketCache';
 import { useVrmsSession } from '../session';
 import { effectiveBlock } from '../sync/overlay';
 import type { TicketDetail, TicketIssue } from '../types';
 import { haptic, showQueued, showToast } from '../ui/feedback';
+import { FormChips } from '../ui/FormScreen';
 import { Button, Card, ErrorLine, SkeletonRows } from '../ui/primitives';
 import { closeTopSheet, type SheetHandle } from '../ui/Sheet';
 import { TOUCH, type, ui } from '../ui/tokens';
@@ -48,6 +51,10 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
   const addSheet = useRef<SheetHandle>(null);
   const sent = useRef(false);
   const typed = useRef(false);
+  const [said, setSaid] = useState<SaidWhy | null>(null);
+  useEffect(() => {
+    void readMeta<SaidWhy>('vrms_not_followed').then(setSaid).catch(() => undefined);
+  }, []);
 
   // Spec 0039, AC-21: the hours from the log. Saved hours win in startSendForm, and a form the
   // person touched is a draft, so later reads (the waiting rows, a refresh) only move untouched forms
@@ -100,7 +107,8 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
   }
 
   const baseForms = Object.fromEntries(
-    ticket.issues.map((one) => [one.id, startSendForm(one, logged.get(one.id) ?? null)]),
+    // Spec 0044 AC-33: the reason this phone already gave for the issue, if any
+    ticket.issues.map((one) => [one.id, { ...startSendForm(one, logged.get(one.id) ?? null), notFollowedReason: saidReason(said, one) }]),
   );
   const forms = Object.fromEntries(
     ticket.issues.map((one) => [one.id, draft.forms[one.id] ?? baseForms[one.id]!]),
@@ -120,6 +128,16 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
     setEditing(false);
   };
 
+  const rememberSent = async () => {
+    const all = ticket.issues.reduce((now, one) => {
+      const reason = forms[one.id]!.notFollowedReason;
+      return reason && one.knowledgeEntry && !forms[one.id]!.followedKnownFix
+        ? rememberNotFollowed(now, { entryId: one.knowledgeEntry.id, issueId: one.id, kind: 'NOT_FOLLOWED', reason })
+        : now;
+    }, said);
+    if (all !== said) await writeMeta('vrms_not_followed', all).catch(() => undefined);
+  };
+
   const send = async () => {
     setError(null);
     const wrong = ticket.issues.findIndex((one) => errorOf(one));
@@ -137,6 +155,7 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
       return;
     }
     sent.current = true;
+    await rememberSent();
     // A queued send can still be refused later: the draft stays until the server has it
     if (!result.waiting) await clear();
     haptic.success();
@@ -193,7 +212,7 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
                     <Text style={styles.link}>Edit</Text>
                   </Pressable>
                 </View>
-                <FixedBox label={`${followed ? 'Followed the known fix' : 'What fixed it'}${form.hours ? ` · ${hoursText(form.hours)}` : ''}`} text={form.whatFixedIt.trim() || (followed ? (one.knowledgeEntry?.name ?? null) : null)} />
+                <FixedBox label={`${followed ? 'Followed the guide' : 'What fixed it'}${form.hours ? ` · ${hoursText(form.hours)}` : ''}`} text={form.whatFixedIt.trim() || (followed ? (one.knowledgeEntry?.name ?? null) : null)} />
               </Card>
             );
           })}
@@ -271,7 +290,7 @@ function IssuePage({ plate, issue, form, error, onChange }: { plate: string; iss
         <View style={styles.toggle}>
           <BookOpen size={18} color={ui.navy} strokeWidth={2} />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.toggleText}>Followed the known fix</Text>
+            <Text style={styles.toggleText}>Followed the guide</Text>
             {issue.knowledgeEntry.name ? (
               <Text style={styles.small}>
                 {issue.knowledgeEntry.name}
@@ -283,9 +302,17 @@ function IssuePage({ plate, issue, form, error, onChange }: { plate: string; iss
             onValueChange={(value) => onChange({ ...form, followedKnownFix: value })}
             trackColor={{ true: ui.navy, false: '#c3c9d6' }}
             thumbColor="#ffffff"
-            accessibilityLabel="Followed the known fix"
+            accessibilityLabel="Followed the guide"
           />
         </View>
+      ) : null}
+      {issue.knowledgeEntry && !followed ? (
+        <>
+          <Text style={styles.label}>
+            Why not?<Text style={styles.optional}> (optional)</Text>
+          </Text>
+          <FormChips options={NOT_FOLLOWED_REASONS} picked={form.notFollowedReason ?? null} onPick={(id) => onChange({ ...form, notFollowedReason: id === form.notFollowedReason ? null : id })} label="Why not" />
+        </>
       ) : null}
       <Text style={styles.label}>
         What fixed it
