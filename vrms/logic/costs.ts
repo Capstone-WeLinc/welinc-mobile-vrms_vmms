@@ -4,10 +4,10 @@ import type { TicketDetail } from '../types';
 // (welinc-web-vrms CostsSection and nextAction.canEditCosts) and its route, PATCH
 // /vrms/repairs/:id/costs with ticket.costs.edit. Online only, like the chief's other decisions.
 
-const OPEN_FOR_COSTS = ['FOR_VERIFICATION', 'OUTSOURCED', 'PENDING_APPROVAL'];
+const OPEN_FOR_COSTS = ['IN_PROGRESS', 'FOR_VERIFICATION', 'OUTSOURCED', 'PENDING_APPROVAL'];
 const FINISHED = ['CLOSED', 'CANCELLED'];
 
-/** The web's rule: `can.editCosts`, and For verification, Outsourced, Pending approval, or finished and unlocked. */
+/** The server's rule: `can.editCosts`, and In progress, For verification, Outsourced, Pending approval, or finished and unlocked. */
 export function canEditCosts(ticket: Pick<TicketDetail, 'status' | 'can' | 'isUnlocked'>): boolean {
   if (!ticket.can?.editCosts) return false;
   return OPEN_FOR_COSTS.includes(ticket.status) || (FINISHED.includes(ticket.status) && Boolean(ticket.isUnlocked));

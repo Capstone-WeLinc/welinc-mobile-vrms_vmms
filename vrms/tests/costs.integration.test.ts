@@ -8,14 +8,14 @@ const ticket = (extra: Partial<TicketDetail> = {}) =>
   ({ status: "FOR_VERIFICATION", can: { editCosts: true }, canRequestTransfer: false, ...extra }) as TicketDetail;
 const none: VrmsPermissions = { keys: [], version: 1, modules: {}, inRoster: false };
 
-describe("who may edit costs, and when (the web's rule)", () => {
+describe("who may edit costs, and when (the server's rule)", () => {
   it("needs can.editCosts", () => {
     expect(canEditCosts(ticket({ can: { editCosts: false } as TicketDetail["can"] }))).toBe(false);
   });
 
-  it("For verification, Outsourced and Pending approval, never while In progress or Assigned", () => {
-    for (const status of ["FOR_VERIFICATION", "OUTSOURCED", "PENDING_APPROVAL"]) expect(canEditCosts(ticket({ status }))).toBe(true);
-    for (const status of ["OPEN", "ASSIGNED", "IN_PROGRESS", "ON_HOLD"]) expect(canEditCosts(ticket({ status }))).toBe(false);
+  it("In progress, For verification, Outsourced and Pending approval, never while Open, Assigned or On hold", () => {
+    for (const status of ["IN_PROGRESS", "FOR_VERIFICATION", "OUTSOURCED", "PENDING_APPROVAL"]) expect(canEditCosts(ticket({ status }))).toBe(true);
+    for (const status of ["OPEN", "ASSIGNED", "ON_HOLD"]) expect(canEditCosts(ticket({ status }))).toBe(false);
   });
 
   it("a finished ticket only once unlocked", () => {
@@ -25,7 +25,7 @@ describe("who may edit costs, and when (the web's rule)", () => {
 
   it("puts Costs and parts in the ... menu", () => {
     expect(menuItems(ticket(), 0, none)).toContain("costs");
-    expect(menuItems(ticket({ status: "IN_PROGRESS" }), 0, none)).not.toContain("costs");
+    expect(menuItems(ticket({ status: "ASSIGNED" }), 0, none)).not.toContain("costs");
   });
 });
 
