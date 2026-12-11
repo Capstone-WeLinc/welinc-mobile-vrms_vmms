@@ -102,6 +102,8 @@ export type TicketView = {
   pendingCount?: number;
   /** Spec 0049: the open hold (short on list rows, in full on the detail); absent from older servers. */
   hold?: HoldShort | HoldDetail | null;
+  /** A finished ticket the Admin unlocked: details, issues, mechanics, time and costs can be corrected; saving costs (or locking on the web) locks it again. */
+  isUnlocked?: boolean;
 };
 
 /** Spec 0049: hold decisions (AC-6, AC-9). */
@@ -288,8 +290,6 @@ export type TicketDetail = TicketView & {
   laborCost?: number | null;
   /** QA (chief costs), present for a cost reader as on the web: lump sum or itemized parts. */
   isLumpSum?: boolean;
-  /** A finished ticket the Admin unlocked: costs can be saved once, which locks it again. */
-  isUnlocked?: boolean;
   repairParts?: TicketPart[];
   /** Spec 0039: absent on tickets cached before this update or from an older server. */
   timeLog?: TicketTimeLog;

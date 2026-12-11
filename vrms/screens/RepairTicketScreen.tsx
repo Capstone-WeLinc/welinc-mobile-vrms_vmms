@@ -21,6 +21,7 @@ import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { markLastWorked } from '../hooks/useWorkingOn';
 import { canRespondToExpedite } from '../logic/expedite';
 import { tripsVehicleId } from '../logic/trips';
+import { UNLOCKED_BANNER } from '../logic/costs';
 import { canPutOnHold, detailHold } from '../logic/hold';
 import { knowledgeOn } from '../logic/knownFixes';
 import { lateBarActions } from '../logic/chiefActions';
@@ -262,6 +263,11 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               <View style={styles.remark}>
                 <Text style={styles.remarkTitle}>Sent back by {ticket.lastRejection.byName}</Text>
                 <Text style={styles.remarkText}>“{ticket.lastRejection.remarks}”</Text>
+              </View>
+            ) : null}
+            {ticket.isUnlocked ? (
+              <View style={styles.remark} accessibilityRole="text">
+                <Text style={styles.unlockedText}>{UNLOCKED_BANNER}</Text>
               </View>
             ) : null}
             {showClock ? (
@@ -650,6 +656,7 @@ const styles = StyleSheet.create({
   remark: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: '#fff8e1', borderWidth: 1, borderColor: ui.backRing },
   remarkTitle: { fontSize: 13, fontWeight: '600', color: ui.soonFg },
   remarkText: { fontSize: 15, color: '#5c3800', marginTop: 2, lineHeight: 21 },
+  unlockedText: { fontSize: 14, color: '#5c3800', lineHeight: 20 },
   clockRow: {
     marginTop: 12,
     paddingTop: 12,

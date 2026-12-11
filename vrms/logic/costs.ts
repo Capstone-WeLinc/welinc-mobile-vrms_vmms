@@ -19,6 +19,10 @@ export function costsLock(ticket: Pick<TicketDetail, 'status'>): boolean {
   return FINISHED.includes(ticket.status);
 }
 
+/** Web-aligned copy for an unlocked ticket banner and the costs save-and-lock warning (audit F4). */
+export const UNLOCKED_BANNER = "Unlocked for editing. Lock it again when you're done; saving costs also locks it.";
+export const COSTS_LOCK_HINT = 'Saving costs locks the ticket again. Make your other changes first.';
+
 export type CostPartForm = { description: string; unitCost: string; quantity: string; knowledgeEntryPartId?: string };
 export type CostForm = { mode: 'lump' | 'itemized'; partsCost: string; laborCost: string; parts: CostPartForm[] };
 export type CostFormErrors = {
