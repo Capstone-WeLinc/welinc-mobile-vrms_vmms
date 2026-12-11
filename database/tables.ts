@@ -1,5 +1,5 @@
 export const DATABASE_NAME = "vmms_mobile.db";
-export const DATABASE_VERSION = 11;
+export const DATABASE_VERSION = 12;
 
 // Enums matching Prisma schema
 export enum VehicleStatus {
@@ -81,6 +81,7 @@ export interface MaintenanceSchedule {
   totalCost: number | null;
   workOrderProgress: string | null; // JSON stored as string
   repairReferral?: string | null; // Latest VRMS referral metadata, not repair history
+  startedAt?: string | null;
   deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -151,6 +152,7 @@ export const CREATE_TABLES_SQL = `
     totalCost REAL,
     workOrderProgress TEXT,
     repairReferral TEXT,
+    startedAt TEXT,
     deletedAt TEXT,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL,

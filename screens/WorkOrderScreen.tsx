@@ -164,7 +164,7 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
   }, [isChief, syncService, isFocused]);
 
   const visibleWorkOrders = workOrders.filter(
-    (order) => order.status !== "Cancelled" && order.status !== "CANCELLED",
+    (order) => order.status !== "Cancelled",
   );
   const supervised = visibleWorkOrders.filter((order) => order.chiefMechanicId === user.id);
   const toReview = visibleWorkOrders.filter((order) => isAwaitingChiefReview(order, user.id));
@@ -199,7 +199,7 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
   };
 
   // The Dashboard's statuses already group the rest (Returned holds sent back and sent to repair)
-  const statusOptions = dashboardWorkOrderStatuses;
+  const statusOptions = [...dashboardWorkOrderStatuses];
   const typeOptions = [...new Set(visible.map((order) => order.maintenanceType))].sort();
   const countText = `${filtered.length} ${filtered.length === 1 ? "work order" : "work orders"}`;
 

@@ -40,8 +40,8 @@ export class MaintenanceRepository {
     try {
       await this.db.runAsync(
         `INSERT INTO maintenance_schedules
-          (id, workOrderNumber, vehicleId, title, garageId, status, priority, startDate, assignedMechanic, assignedMechanicId, chiefMechanicId, accountType, checklistTemplateId, odometerReading, triggerType, intervalKm, bufferDistanceKm, startingReferenceReadingKm, intervalType, startReferenceDate, dueDate, previousScheduleId, partsCost, laborCost, totalCost, workOrderProgress, repairReferral, deletedAt, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, workOrderNumber, vehicleId, title, garageId, status, priority, startDate, assignedMechanic, assignedMechanicId, chiefMechanicId, accountType, checklistTemplateId, odometerReading, triggerType, intervalKm, bufferDistanceKm, startingReferenceReadingKm, intervalType, startReferenceDate, dueDate, previousScheduleId, partsCost, laborCost, totalCost, workOrderProgress, repairReferral, startedAt, deletedAt, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         schedule.id,
         schedule.workOrderNumber,
         schedule.vehicleId,
@@ -69,6 +69,7 @@ export class MaintenanceRepository {
         schedule.totalCost,
         schedule.workOrderProgress,
         schedule.repairReferral ?? null,
+        schedule.startedAt ?? null,
         schedule.deletedAt,
         schedule.createdAt,
         schedule.updatedAt,
@@ -198,9 +199,9 @@ export class MaintenanceRepository {
         const workOrderProgress = hasPendingProgress
           ? current?.workOrderProgress ?? schedule.workOrderProgress
           : schedule.workOrderProgress;
-        const status = hasPendingProgress
-          ? current?.status ?? schedule.status
-          : schedule.status;
+        // Schedule status is server-owned. Offline work-order edits may keep their
+        // progress JSON until sync, but must not freeze an old scheduling status.
+        const status = schedule.status;
         const repairReferral =
           schedule.repairReferral === undefined
             ? current?.repairReferral ?? null
@@ -212,8 +213,8 @@ export class MaintenanceRepository {
         );
         await this.db.runAsync(
           `INSERT INTO maintenance_schedules
-            (id, workOrderNumber, vehicleId, title, garageId, status, priority, startDate, assignedMechanic, assignedMechanicId, chiefMechanicId, accountType, checklistTemplateId, odometerReading, triggerType, intervalKm, bufferDistanceKm, startingReferenceReadingKm, intervalType, startReferenceDate, dueDate, previousScheduleId, partsCost, laborCost, totalCost, workOrderProgress, repairReferral, deletedAt, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (id, workOrderNumber, vehicleId, title, garageId, status, priority, startDate, assignedMechanic, assignedMechanicId, chiefMechanicId, accountType, checklistTemplateId, odometerReading, triggerType, intervalKm, bufferDistanceKm, startingReferenceReadingKm, intervalType, startReferenceDate, dueDate, previousScheduleId, partsCost, laborCost, totalCost, workOrderProgress, repairReferral, startedAt, deletedAt, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              workOrderNumber = excluded.workOrderNumber,
              vehicleId = excluded.vehicleId,
@@ -239,6 +240,7 @@ export class MaintenanceRepository {
              partsCost = excluded.partsCost,
              laborCost = excluded.laborCost,
              totalCost = excluded.totalCost,
+             startedAt = COALESCE(excluded.startedAt, maintenance_schedules.startedAt),
              repairReferral = excluded.repairReferral,
              workOrderProgress = CASE
                WHEN excluded.workOrderProgress IS NULL
@@ -298,6 +300,7 @@ export class MaintenanceRepository {
           schedule.totalCost,
           workOrderProgress,
           repairReferral,
+          schedule.startedAt ?? null,
           schedule.deletedAt,
           schedule.createdAt,
           schedule.updatedAt,
