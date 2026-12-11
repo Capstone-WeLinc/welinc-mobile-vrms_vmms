@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { Users } from 'lucide-react-native';
+import { ChevronRight, Users } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -14,7 +14,7 @@ import { useVrmsSession } from '../session';
 import { showNeedsConnection } from '../ui/feedback';
 import { Card, Divider, DueTag, EmptyState, ErrorLine, Plate, Row, SectionHead, SkeletonRows } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
-import { TOUCH, ui } from '../ui/tokens';
+import { ICON, TOUCH, ui } from '../ui/tokens';
 
 // D4b M1: the chief's Team. A line of numbers, the jobs nobody holds (with Assign), then the
 // mechanics, late first; a tap on one opens their jobs. The chief's own jobs are in My work.
@@ -26,7 +26,7 @@ const TONE: Record<TeamTone, { backgroundColor: string; color: string }> = {
   plain: { backgroundColor: ui.soft, color: ui.body },
 };
 
-export function TeamView({ data, open }: { data: ReturnType<typeof useTeam>; open: (ticket: { id: string }) => void }) {
+export function TeamView({ data, open, onAll }: { data: ReturnType<typeof useTeam>; open: (ticket: { id: string }) => void; onAll?: (filter: 'all' | 'late') => void }) {
   const { userId, offline, permissions } = useVrmsSession();
   const { team, refresh } = data;
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
@@ -64,8 +64,8 @@ export function TeamView({ data, open }: { data: ReturnType<typeof useTeam>; ope
     <>
       <FreshnessCaption fetchedAt={data.fetchedAt} failed={Boolean(data.error)} offline={offline || data.offline} onRetry={() => void refresh()} />
       <View style={styles.stats}>
-        <Stat count={stats.open} label="open" />
-        <Stat count={stats.late} label="late" color={stats.late > 0 ? ui.lateFg : undefined} />
+        <Stat count={stats.open} label="open" onPress={onAll ? () => onAll('all') : undefined} />
+        <Stat count={stats.late} label="late" color={stats.late > 0 ? ui.lateFg : undefined} onPress={onAll ? () => onAll('late') : undefined} />
         <Stat count={stats.nobody} label="nobody on it" />
         <Stat count={stats.free} label="free" color={stats.free > 0 ? ui.ok : undefined} />
       </View>
@@ -80,6 +80,15 @@ export function TeamView({ data, open }: { data: ReturnType<typeof useTeam>; ope
             <Jobs jobs={nobody} onPress={open} />
           </Card>
         </>
+      ) : null}
+      {onAll ? (
+        <Card style={[styles.inset, { marginTop: 12 }]}>
+          <Row label="All open tickets" onPress={() => onAll('all')}>
+            <Text style={styles.allLink}>All open tickets</Text>
+            <Text style={styles.small}>{stats.open}</Text>
+            <ChevronRight size={ICON.lg} color={ui.faint} strokeWidth={ICON.stroke} />
+          </Row>
+        </Card>
       ) : null}
       <SectionHead title="Mechanics" count={people.length} />
       {people.length === 0 ? (
@@ -108,11 +117,18 @@ export function TeamView({ data, open }: { data: ReturnType<typeof useTeam>; ope
   );
 }
 
-function Stat({ count, label, color = ui.inkSoft }: { count: number; label: string; color?: string }) {
-  return (
-    <Text style={[styles.stat, { color }]}>
+function Stat({ count, label, color = ui.inkSoft, onPress }: { count: number; label: string; color?: string; onPress?: () => void }) {
+  const text = (
+    <Text style={[styles.stat, { color }, onPress && styles.statLink]}>
       <Text style={{ fontWeight: '700' }}>{count}</Text> {label}
     </Text>
+  );
+  if (!onPress) return text;
+  // The open and late counts open the All open list
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${count} ${label}, see the list`} hitSlop={8}>
+      {text}
+    </Pressable>
   );
 }
 
@@ -193,6 +209,8 @@ const styles = StyleSheet.create({
   inset: { marginHorizontal: 16 },
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginHorizontal: 16, marginTop: 12 },
   stat: { fontSize: 13, fontWeight: '600', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: ui.tabLine, backgroundColor: ui.card, overflow: 'hidden' },
+  statLink: { borderColor: ui.navyTint },
+  allLink: { flex: 1, fontSize: 15, fontWeight: '600', color: ui.ink },
   middle: { flex: 1, minWidth: 0 },
   line: { fontSize: 14, color: ui.body, marginTop: 2 },
   small: { fontSize: 13, color: ui.muted, marginTop: 2 },

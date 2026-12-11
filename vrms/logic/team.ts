@@ -11,12 +11,12 @@ export type TeamTicket = Pick<
   TicketView,
   'id' | 'vehiclePlate' | 'issueDescription' | 'status' | 'priority' | 'dueAt' | 'dueSoonAt' | 'statusChangedAt' | 'createdAt' | 'updatedAt' | 'mechanics' | 'transferPending'
 > &
-  Partial<Pick<TicketView, 'garage' | 'garageLocation'>>;
+  Partial<Pick<TicketView, 'garage' | 'garageLocation' | 'repairNumber' | 'can' | 'vehicleModel'>>;
 
 /** What the phone keeps of an open ticket for Team. */
 export function teamTicket(ticket: TicketView): TeamTicket {
-  const { id, vehiclePlate, issueDescription, status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending, garage, garageLocation } = ticket;
-  return { id, vehiclePlate, issueDescription: issueText(issueDescription), status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending, garage, garageLocation };
+  const { id, vehiclePlate, issueDescription, status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending, garage, garageLocation, repairNumber, can, vehicleModel } = ticket;
+  return { id, vehiclePlate, issueDescription: issueText(issueDescription), status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending, garage, garageLocation, repairNumber, can, vehicleModel };
 }
 
 export type TeamTone = 'late' | 'soon' | 'ok' | 'plain';

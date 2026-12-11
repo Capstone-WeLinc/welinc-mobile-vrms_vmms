@@ -12,6 +12,7 @@ import { KnownFixesScreen } from './KnownFixesScreen';
 import { KnownFixScreen } from './KnownFixScreen';
 import { MechanicTicketRoute } from './MechanicTicketRoute';
 import { MyTicketsScreen } from './MyTicketsScreen';
+import { OpenTicketsScreen } from './OpenTicketsScreen';
 import { SearchScreen } from './SearchScreen';
 import { SendFlowScreen } from './SendFlowScreen';
 
@@ -24,6 +25,7 @@ type AnyScreen = ComponentType<any>;
 export const repairsScreens: Partial<Record<keyof RepairsStackParamList, AnyScreen>> = {
   MyTickets: MyTicketsScreen,
   Search: SearchScreen,
+  OpenTickets: OpenTicketsScreen,
   Ticket: MechanicTicketRoute,
   SendFlow: SendFlowScreen,
   EditSteps: EditStepsScreen,

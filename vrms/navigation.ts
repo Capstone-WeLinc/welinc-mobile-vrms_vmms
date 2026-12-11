@@ -14,6 +14,8 @@ export type RepairsStackParamList = {
   SendFlow: { ticketId: string };
   EditSteps: { ticketId: string; issueId: string };
   Search: undefined;
+  /** The chief's All open list (the web's `view=open`), from Team; `late` opens on Late. */
+  OpenTickets: { filter?: 'all' | 'late' } | undefined;
   // Full screen forms: every place someone types (AC-5). Pushed over the ticket or the list.
   /** `remarks` starts the note, e.g. the issues the chief marked Not fixed (V2b). */
   ReturnForm: { ticketId: string; remarks?: string };
@@ -46,4 +48,4 @@ export type RepairsScreenProps<Name extends keyof RepairsStackParamList> = Nativ
 export const FORM_ROUTES = ['EditSteps', 'ReturnForm', 'VerifyCloseForm', 'RejectTransferForm', 'TransferForm', 'DueDateForm', 'CostsForm', 'SuggestFixForm', 'FixFlagForm', 'HoldForm', 'HoldDateForm', 'RejectHoldForm'] as const satisfies readonly (keyof RepairsStackParamList)[];
 
 /** Screens that cover the tab bar and the working on bar (AC-10, AC-13). */
-export const FULL_SCREEN_ROUTES: (keyof RepairsStackParamList)[] = ['Ticket', 'Review', 'SendFlow', 'Search', 'KnownFixes', 'KnownFix', ...FORM_ROUTES];
+export const FULL_SCREEN_ROUTES: (keyof RepairsStackParamList)[] = ['Ticket', 'Review', 'SendFlow', 'Search', 'OpenTickets', 'KnownFixes', 'KnownFix', ...FORM_ROUTES];

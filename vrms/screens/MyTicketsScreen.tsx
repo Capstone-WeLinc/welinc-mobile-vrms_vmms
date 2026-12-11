@@ -24,6 +24,7 @@ import {
   stepProgress,
   type WaitingCard,
 } from '../logic/myTickets';
+import { showsOpenList } from '../logic/openTickets';
 import { firstTab, type TabKey } from '../logic/permissions';
 import { todayDurationLabel } from '../logic/timeLog';
 import type { RepairsScreenProps } from '../navigation';
@@ -193,7 +194,7 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
           <ToCheckView onCount={setToCheckCount} navigation={navigation} checked={checked} onAllChecked={() => showAll('checked')} pulled={pulled + refreshSignal} garage={garages.garage} />
         ) : null}
         {tab === 'myWork' && !all ? <MyWork home={home} open={open} onAll={() => showAll('finished')} /> : null}
-        {tab === 'team' ? <TeamView data={team} open={open} /> : null}
+        {tab === 'team' ? <TeamView data={team} open={open} onAll={showsOpenList(permissions) ? (filter) => navigation.navigate('OpenTickets', { filter }) : undefined} /> : null}
         {tab === 'toDo' ? <ToDo home={home} open={open} onDone={() => setPicked('done')} /> : null}
         {tab === 'waiting' ? <Waiting cards={home.waiting} details={home.details} loading={home.mine.loading} open={open} userId={userId} offline={showOffline} /> : null}
         {tab === 'done' ? <Done list={home.done} open={open} /> : null}

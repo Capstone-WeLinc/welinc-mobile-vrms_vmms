@@ -53,5 +53,8 @@ export const type = {
   plate: { fontFamily: 'monospace', fontWeight: '700' as const, fontSize: 15, letterSpacing: 0.15, color: ui.ink },
 } as const;
 
+/** Web parity (lucide 16/20 px, stroke 2): the two icon sizes and one stroke. */
+export const ICON = { md: 16, lg: 20, stroke: 2 } as const;
+
 /** AC-40: every tap target is at least 48 dp. */
 export const TOUCH = 48;
