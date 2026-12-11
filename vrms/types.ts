@@ -297,8 +297,20 @@ export type TicketDetail = TicketView & {
   verifyChecks?: VerifyChecks;
   /** Spec 0049, AC-9: an ended hold still to decide (approvers only). */
   holdToDecide?: HoldToDecide | null;
+  /** Spec 0029 (child 0003), AC-18: BMS's waiting requests to hurry the repair, one per Job Order. */
+  expediteRequests?: ExpediteRequest[];
   /** Returned by PATCH /vrms/repairs/:id/status when moving into In progress paused another truck. */
   clockSwitched?: TimeSwitched | null;
+};
+
+/** Spec 0029 (child 0003), AC-18: a BMS request to hurry the repair for one Job Order. */
+export type ExpediteRequest = {
+  id: string;
+  jobOrderNumber: string;
+  reason: string;
+  /** YYYY-MM-DD, or null when BMS gave no date. */
+  neededBy: string | null;
+  receivedAt: string;
 };
 
 export type TicketPart = { id: string; description: string; unitCost: number; quantity: number; subtotal: number; knowledgeEntryPartId?: string | null };

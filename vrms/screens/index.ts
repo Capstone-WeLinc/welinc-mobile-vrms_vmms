@@ -5,6 +5,7 @@ import { ChiefReviewRoute } from './ChiefReviewRoute';
 import { CostsFormScreen } from './CostsForm';
 import { DueDateFormScreen, RejectTransferFormScreen, ReturnFormScreen, VerifyCloseFormScreen } from './ChiefForms';
 import { EditStepsScreen } from './EditStepsScreen';
+import { DeclineExpediteFormScreen } from './ExpediteForms';
 import { SuggestFixFormScreen, TransferFormScreen } from './MechanicForms';
 import { FixFlagFormScreen } from './FixFlagForm';
 import { HoldDateFormScreen, HoldFormScreen, RejectHoldFormScreen } from './HoldForms';
@@ -43,6 +44,7 @@ export const repairsScreens: Partial<Record<keyof RepairsStackParamList, AnyScre
   HoldForm: HoldFormScreen,
   HoldDateForm: HoldDateFormScreen,
   RejectHoldForm: RejectHoldFormScreen,
+  DeclineExpediteForm: DeclineExpediteFormScreen,
 };
 
 export { WorkingOnBar } from '../components/WorkingOnBar';

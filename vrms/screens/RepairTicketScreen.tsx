@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { queueClockPause, queueClockStart } from '../actions';
 import { AddPhotoSheet, HistoryTab, InfoTab, PhotosTab } from '../components/ticket/OtherTabs';
+import { ExpediteCard } from '../components/ticket/ExpediteCard';
 import { HoldCard } from '../components/ticket/HoldCard';
 import { ReassignSheet } from '../components/ticket/ReassignSheet';
 import { NotAppliedCard, OfflineStrip, StepsBanner, TransferCard } from '../components/ticket/TicketCards';
@@ -16,6 +17,7 @@ import { useTicket } from '../hooks/useTicket';
 import { MultiShotCamera } from '../camera/MultiShotCamera';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { markLastWorked } from '../hooks/useWorkingOn';
+import { canRespondToExpedite } from '../logic/expedite';
 import { canPutOnHold, detailHold } from '../logic/hold';
 import { knowledgeOn } from '../logic/knownFixes';
 import { lateBarActions } from '../logic/chiefActions';
@@ -293,6 +295,14 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             ) : null}
           </Card>
           {hold ? <HoldCard hold={hold} waiting={holdQueued} {...(offline ? {} : extras.holdActions?.(ticket, hold, state.reload))} /> : null}
+          <ExpediteCard
+            ticket={ticket}
+            userId={userId}
+            offline={offline}
+            canRespond={canRespondToExpedite(permissions)}
+            onDecline={(request) => navigation.navigate('DeclineExpediteForm', { ticketId, requestId: request.id, jobOrderNumber: request.jobOrderNumber, plate: ticket.vehiclePlate })}
+            onDone={() => void state.reload()}
+          />
           <TicketTransferDecision
             ticket={ticket}
             offline={offline}
