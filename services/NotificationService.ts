@@ -13,6 +13,7 @@ export interface MaintenanceNotification {
     | "FUEL_ANOMALY"
     | "ESCALATION"
     | "CRITICAL_ESCALATION"
+    | "WORK_ORDER_REVIEW"
     | "REPORT"
     | "VRMS_REFERRAL_ACCEPTED"
     | "VRMS_FUEL_REFERRAL_ACCEPTED"
@@ -90,6 +91,7 @@ function notificationKind(item: {
   eventCode?: string | null;
 }): MaintenanceNotification["kind"] {
   const eventKinds: Record<string, MaintenanceNotification["kind"]> = {
+    WORK_ORDER_SUBMITTED: "WORK_ORDER_REVIEW",
     VRMS_REFERRAL_ACCEPTED: "VRMS_REFERRAL_ACCEPTED",
     VRMS_FUEL_REFERRAL_ACCEPTED: "VRMS_FUEL_REFERRAL_ACCEPTED",
     VRMS_REFERRAL_REJECTED: "VRMS_REFERRAL_REJECTED",
@@ -100,6 +102,8 @@ function notificationKind(item: {
   };
   if (item.eventCode && eventKinds[item.eventCode]) return eventKinds[item.eventCode];
   if (item.severity?.toLowerCase() === "critical") return "CRITICAL_ESCALATION";
+  if (item.eventCode === "MAINTENANCE_ESCALATION") return "ESCALATION";
+  if (item.title === "Work order awaiting review") return "WORK_ORDER_REVIEW";
   if (item.source === "maintenance") {
     if (item.title === "New maintenance assignment") return "CREATED";
     if (item.title === "Maintenance overdue") return "OVERDUE";
@@ -108,7 +112,7 @@ function notificationKind(item: {
   }
   if (item.category === "FUEL") return "FUEL_ANOMALY";
   if (item.title === "Critical maintenance escalation") return "CRITICAL_ESCALATION";
-  if (item.category === "MAINTENANCE") return "ESCALATION";
+  if (item.category === "MAINTENANCE") return "GENERAL";
   if (item.category === "REPORT") return "REPORT";
   return "GENERAL";
 }

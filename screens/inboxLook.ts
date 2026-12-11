@@ -54,6 +54,7 @@ const MAINTENANCE_LOOKS: Record<MaintenanceNotification["kind"], EventLook> = {
   FUEL_ANOMALY: { icon: Fuel, ...amber },
   ESCALATION: { icon: TriangleAlert, ...red },
   CRITICAL_ESCALATION: { icon: TriangleAlert, ...red },
+  WORK_ORDER_REVIEW: { icon: ClipboardCheck, ...navy },
   REPORT: { icon: FileText, ...grey },
   GENERAL: { icon: BellRing, ...grey },
   VRMS_REFERRAL_ACCEPTED: { icon: ArrowLeftRight, ...green },

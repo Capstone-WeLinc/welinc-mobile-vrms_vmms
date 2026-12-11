@@ -28,6 +28,7 @@ const labels = {
   FUEL_ANOMALY: "Fuel anomaly",
   ESCALATION: "Overdue escalation",
   CRITICAL_ESCALATION: "Critical escalation",
+  WORK_ORDER_REVIEW: "Work order awaiting review",
   REPORT: "Fleet report",
   GENERAL: "Notification",
   VRMS_REFERRAL_ACCEPTED: "Repair referral accepted",
