@@ -3,6 +3,10 @@ import {
   canPutOnHold,
   expectedAtError,
   holdCardText,
+  holdDecisionFailure,
+  holdsFromOnHoldView,
+  holdToDecideOf,
+  toCheckRowText,
   holdNoteError,
   holdReasonError,
   holdRowText,
@@ -121,5 +125,32 @@ describe("the ticket's menu and dates while held (AC-12, AC-14, AC-22)", () => {
     const held = { status: "ON_HOLD", dueAt: "2026-12-01T00:00:00Z", dueSoonAt: null };
     expect(duePill(held, NOW)).toBeNull();
     expect(dueChip(held, NOW)).toEqual({ tone: "plain", text: "Due paused" });
+  });
+});
+
+describe("the chief's holds to decide (AC-23)", () => {
+  const row = (id: string, decision: string, startedAt: string) =>
+    ({ id, status: "ON_HOLD", vehiclePlate: `P ${id}`, hold: { reasonName: "Waiting for parts", startedAt, expectedAt: "2026-12-12T00:00:00Z", decision, late: false } }) as never;
+
+  it("the fallback keeps undecided open holds, oldest first, with no hold id yet", () => {
+    const items = holdsFromOnHoldView([row("b", "PENDING", "2026-12-09T00:00:00Z"), row("c", "CONFIRMED", "2026-12-01T00:00:00Z"), row("a", "PENDING", "2026-12-08T00:00:00Z")]);
+    expect(items.map((one) => one.ticketId)).toEqual(["a", "b"]);
+    expect(items[0]).toMatchObject({ holdId: null, requestedByName: null, endedAt: null, plate: "P a" });
+    expect(toCheckRowText(items[0]!)).toBe("Hold on P a from the mechanic, waiting for parts");
+  });
+
+  it("the sheet decides the open undecided hold, else the ended one", () => {
+    const open = { status: "ON_HOLD", hold: { id: "h1", decision: "PENDING", canConfirm: true, requestedByName: "Ana" }, holdToDecide: null } as never;
+    expect(holdToDecideOf(open)).toEqual({ id: "h1", requestedByName: "Ana", ended: false });
+    const ended = { status: "IN_PROGRESS", hold: null, holdToDecide: { id: "h0", requestedByName: "Ben" } } as never;
+    expect(holdToDecideOf(ended)).toEqual({ id: "h0", requestedByName: "Ben", ended: true });
+    expect(holdToDecideOf({ status: "IN_PROGRESS", hold: null, holdToDecide: null } as never)).toBeNull();
+  });
+
+  it("refusals in the chief's words", () => {
+    expect(holdDecisionFailure(409, "HOLD_DECIDED", null)).toEqual({ kind: "refresh", message: "Someone already decided this hold" });
+    expect(holdDecisionFailure(403, "OWN_HOLD", null).message).toBe("You can’t decide your own hold");
+    expect(holdDecisionFailure(null, null, null).message).toBe("Decisions need a connection");
+    expect(holdDecisionFailure(400, "VALIDATION_FAILED", "At least 5 characters.").message).toBe("At least 5 characters.");
   });
 });

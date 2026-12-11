@@ -62,7 +62,7 @@ export type TicketExtras = {
   onMove?: (to: string, ticket: TicketDetail) => boolean;
   renderSheets?: (ticket: TicketDetail, reload: () => Promise<void>) => ReactNode;
   /** Spec 0049, AC-23: an approver's Confirm and Reject on the hold card. */
-  holdActions?: (ticket: TicketDetail, hold: HoldDetail) => { onConfirm?: () => void; onReject?: () => void };
+  holdActions?: (ticket: TicketDetail, hold: HoldDetail, reload: () => Promise<void>) => { onConfirm?: () => void; onReject?: () => void };
 };
 
 export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsScreenProps<'Ticket'> & { extras?: TicketExtras }) {
@@ -286,7 +286,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               </View>
             ) : null}
           </Card>
-          {hold ? <HoldCard hold={hold} waiting={holdQueued} {...extras.holdActions?.(ticket, hold)} /> : null}
+          {hold ? <HoldCard hold={hold} waiting={holdQueued} {...(offline ? {} : extras.holdActions?.(ticket, hold, state.reload))} /> : null}
           <TicketTransferDecision
             ticket={ticket}
             offline={offline}

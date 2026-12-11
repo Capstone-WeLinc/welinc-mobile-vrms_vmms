@@ -1,3 +1,4 @@
+import { sendHoldConfirm } from '../components/HoldDecision';
 import { useMechanicExtras } from '../components/ticket/MechanicExtras';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
@@ -15,6 +16,14 @@ export function MechanicTicketRoute(props: RepairsScreenProps<'Ticket'>) {
       {...props}
       extras={{
         ...extras,
+        // Spec 0049, AC-23: an approver decides someone else's open hold from its card too
+        holdActions: (ticket, hold, reload) =>
+          hold.canConfirm && !hold.id.startsWith('queued:')
+            ? {
+                onConfirm: () => void sendHoldConfirm(ticket, hold.id, ticket.vehiclePlate).then(() => reload()),
+                onReject: () => navigation.navigate('RejectHoldForm', { ticketId, holdId: hold.id, plate: ticket.vehiclePlate }),
+              }
+            : {},
         onMove: (to, ticket) => {
           // A chief can open the full ticket too: Return needs remarks and closing needs the odometer
           if (to === 'CLOSED') navigation.navigate('VerifyCloseForm', { ticketId });

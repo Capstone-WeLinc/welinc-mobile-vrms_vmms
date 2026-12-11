@@ -2,7 +2,10 @@ import { Plus, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { vrmsApi } from '../api/client';
+import { failureParts } from '../api/decisions';
 import { fetchHoldReasons, readHoldReasons } from '../api/endpoints';
+import { rejectHold } from '../api/holds';
 import { useTicket, type HoldKind } from '../hooks/useTicket';
 import { dueText, type DuePick } from '../logic/chiefActions';
 import {
@@ -14,6 +17,7 @@ import {
   detailHold,
   expectedAtError,
   expectedAtOf,
+  holdDecisionFailure,
   holdNoteError,
   holdReasonError,
   holdStartBody,
@@ -27,6 +31,7 @@ import {
 import { hasKey } from '../logic/permissions';
 import { moveDoneText } from '../logic/moves';
 import type { RepairsScreenProps } from '../navigation';
+import { saveDetail } from '../repositories/ticketCache';
 import { useVrmsSession } from '../session';
 import type { TicketDetail } from '../types';
 import { DayTimePicker } from '../ui/DayTimePicker';
@@ -290,6 +295,67 @@ export function HoldDateFormScreen({ navigation, route }: RepairsScreenProps<'Ho
       <BackDate pick={pick} onPick={setPick} now={now} error={tried ? dateError : null} />
       <FormLabel text="Why it moves" />
       <FormText value={reason} onChange={setReason} max={HOLD_REASON_MAX} minHeight={90} error={tried ? reasonError : null} placeholder="The supplier moved the delivery" accessibilityLabel="Why it moves" />
+      <FormError text={failure} />
+    </FormScreen>
+  );
+}
+
+/**
+ * AC-9 and AC-23: Reject a hold, with its reason. Online only; the ticket is read just before for
+ * a fresh `updatedAt`. An open hold goes back to In progress, an ended one keeps its status.
+ */
+export function RejectHoldFormScreen({ navigation, route }: RepairsScreenProps<'RejectHoldForm'>) {
+  const { userId, offline } = useVrmsSession();
+  const { ticketId, holdId, plate } = route.params;
+  const [reason, setReason] = useState('');
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const { cancel, done, guard } = useFormExit(reason.trim().length > 0);
+  const error = holdReasonError(reason);
+
+  const send = async () => {
+    setTried(true);
+    if (error) return haptic.warning();
+    if (offline) {
+      haptic.warning();
+      return setFailure('Decisions need a connection');
+    }
+    setBusy(true);
+    setFailure(null);
+    try {
+      const { data: current } = await vrmsApi.get<TicketDetail>(`/vrms/repairs/${ticketId}`);
+      const detail = await rejectHold(ticketId, holdId, { reason, lastUpdatedAt: current.updatedAt });
+      await saveDetail(userId, detail).catch(() => undefined);
+      haptic.success();
+      showToast('Hold rejected', { description: detail.status === 'IN_PROGRESS' ? `${plate} is back In progress` : 'The mechanic sees your reason' });
+      done(() => navigation.goBack());
+    } catch (caught) {
+      const parts = failureParts(caught);
+      const outcome = holdDecisionFailure(parts.status, parts.code, parts.message);
+      haptic.warning();
+      if (outcome.kind === 'refresh') {
+        showToast(outcome.message, { kind: 'err' });
+        done(() => navigation.goBack());
+        return;
+      }
+      setFailure(outcome.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <FormScreen
+      title="Reject the hold"
+      plate={plate}
+      hint="The mechanic sees your reason. An open hold goes back to In progress."
+      action={{ label: 'Reject', tone: 'danger', onPress: () => void send(), disabled: busy }}
+      onCancel={cancel}
+      guard={guard}
+    >
+      <FormLabel text="Why" />
+      <FormText value={reason} onChange={setReason} max={HOLD_REASON_MAX} error={tried ? error : null} autoFocus placeholder="Say why the job goes on" accessibilityLabel="Reason" />
       <FormError text={failure} />
     </FormScreen>
   );

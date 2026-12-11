@@ -1,4 +1,4 @@
-import type { HoldDetail, HoldShort, TicketDetail, TicketView, VrmsPermissions } from '../types';
+import type { HoldDetail, HoldPart, HoldShort, TicketDetail, TicketView, VrmsPermissions } from '../types';
 import { dueAtOf, type DuePick } from './chiefActions';
 import { hasKey } from './permissions';
 
@@ -201,4 +201,63 @@ export function canPutOnHold(
 /** AC-23: "Hold on NBT 6340 from Ana, waiting for parts". */
 export function toCheckHoldText(plate: string, requestedByName: string, reasonName: string): string {
   return `Hold on ${plate} from ${requestedByName}, ${reasonName.toLowerCase()}`;
+}
+
+/**
+ * AC-23: one row of the chief's holds to decide (`GET /vrms/holds/to-decide`). The fallback from
+ * the On hold list has no hold id or requester yet; the sheet reads them from the ticket.
+ */
+export type HoldToDecideItem = {
+  holdId: string | null;
+  ticketId: string;
+  plate: string;
+  reasonName: string;
+  reasonCode?: string | null;
+  requestedByName: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  expectedAt: string | null;
+  late: boolean;
+  parts?: HoldPart[];
+};
+
+/** The fallback: the On hold list's rows whose hold nobody decided yet, oldest first. */
+export function holdsFromOnHoldView(rows: TicketView[]): HoldToDecideItem[] {
+  return rows
+    .filter((row) => row.status === 'ON_HOLD' && row.hold?.decision === 'PENDING')
+    .map((row) => ({
+      holdId: row.hold && 'id' in row.hold ? row.hold.id : null,
+      ticketId: row.id,
+      plate: row.vehiclePlate,
+      reasonName: row.hold!.reasonName,
+      requestedByName: row.hold && 'requestedByName' in row.hold ? row.hold.requestedByName : null,
+      startedAt: row.hold!.startedAt,
+      endedAt: null,
+      expectedAt: row.hold!.expectedAt,
+      late: row.hold!.late,
+    }))
+    .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+}
+
+/** The hold a sheet decides, from the ticket: the open one if undecided, else the ended one. */
+export function holdToDecideOf(ticket: Pick<TicketDetail, 'hold' | 'status' | 'holdToDecide'>): { id: string; requestedByName: string; ended: boolean } | null {
+  const open = detailHold(ticket);
+  if (open && open.decision === 'PENDING' && open.canConfirm) return { id: open.id, requestedByName: open.requestedByName, ended: false };
+  if (ticket.holdToDecide) return { id: ticket.holdToDecide.id, requestedByName: ticket.holdToDecide.requestedByName, ended: true };
+  return null;
+}
+
+/** AC-23's row text; the fallback row has no requester yet, so it says the mechanic. */
+export function toCheckRowText(item: Pick<HoldToDecideItem, 'plate' | 'requestedByName' | 'reasonName'>): string {
+  return toCheckHoldText(item.plate, item.requestedByName ?? 'the mechanic', item.reasonName);
+}
+
+/** A refused decision, in the chief's words; `refresh` when the list should be read again. */
+export function holdDecisionFailure(status: number | null, code: string | null, message: string | null): { kind: 'show' | 'refresh'; message: string } {
+  if (status === null) return { kind: 'show', message: 'Decisions need a connection' };
+  if (code === 'HOLD_DECIDED') return { kind: 'refresh', message: 'Someone already decided this hold' };
+  if (code === 'OWN_HOLD') return { kind: 'show', message: 'You can’t decide your own hold' };
+  if (status === 404) return { kind: 'refresh', message: 'This hold is gone' };
+  if (status === 409) return { kind: 'refresh', message: 'This ticket changed. It has been reloaded.' };
+  return { kind: 'show', message: message ?? 'That didn’t go through. Try again.' };
 }

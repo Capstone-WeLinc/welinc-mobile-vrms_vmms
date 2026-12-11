@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { ArrowLeftRight, ChevronRight, ClipboardCheck, ImageIcon } from 'lucide-react-native';
+import { ArrowLeftRight, ChevronRight, CirclePause, ClipboardCheck, ImageIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
@@ -8,6 +8,9 @@ import { vrmsApi } from '../api/client';
 import { failureParts } from '../api/decisions';
 import { DecideSheet, decisionRefused, sendApproval, type Deciding } from '../components/TransferDecision';
 import { fetchTransferQueue } from '../api/endpoints';
+import { fetchHoldsToDecide } from '../api/holds';
+import { HoldDecideSheet, readDeciding, type HoldDeciding } from '../components/HoldDecision';
+import { holdIsLate, lateLabel, toCheckRowText, type HoldToDecideItem } from '../logic/hold';
 import type { useCheckedByYou } from '../hooks/useCheckedByYou';
 import { useTicketList } from '../hooks/useTicketList';
 import { CheckedRows } from '../components/CheckedRows';
@@ -17,7 +20,7 @@ import { ago, firstName } from '../logic/format';
 import type { GarageRef } from '../logic/garagePick';
 import { duePill, hoursText } from '../logic/myTickets';
 import { keepSignedLink } from '../logic/photos';
-import { showsTransferQueue } from '../logic/permissions';
+import { hasKey, showsTransferQueue } from '../logic/permissions';
 import type { RepairsScreenProps } from '../navigation';
 import { dropTransferRequest, readTransferQueue } from '../repositories/ticketCache';
 import { decidedTransfer, onTransferDecided } from '../events';
@@ -52,6 +55,12 @@ export function ToCheckView({ onCount, navigation, checked, onAllChecked, pulled
   const [queue, setQueue] = useState<TransferQueue | null>(null);
   const [deciding, setDeciding] = useState<Deciding | null>(null);
   const decideSheet = useRef<SheetHandle>(null);
+  // Spec 0049, AC-23: undecided holds, open or ended, for whoever may confirm them
+  const canDecideHolds = hasKey(permissions, 'ticket.hold.approve');
+  const [holds, setHolds] = useState<HoldToDecideItem[]>([]);
+  const [holdDeciding, setHoldDeciding] = useState<HoldDeciding | null>(null);
+  const holdSheet = useRef<SheetHandle>(null);
+  const garageId = garage?.id ?? null;
   const rows = [...signoff.tickets].sort((a, b) => (a.statusChangedAt ?? a.updatedAt).localeCompare(b.statusChangedAt ?? b.updatedAt));
 
   const loadQueue = useCallback(async () => {
@@ -63,6 +72,26 @@ export function ToCheckView({ onCount, navigation, checked, onAllChecked, pulled
     const fresh = await fetchTransferQueue(userId).catch(() => null);
     if (fresh) setQueue(withoutDecided(fresh, isDecided));
   }, [offline, permissions, userId]);
+
+  // Decisions need a connection, so the list is read only online
+  const loadHolds = useCallback(async () => {
+    if (!canDecideHolds || offline) return;
+    const fresh = await fetchHoldsToDecide(garageId).catch(() => null);
+    if (fresh) setHolds(fresh);
+  }, [canDecideHolds, garageId, offline]);
+
+  const startHoldDecision = async (item: HoldToDecideItem) => {
+    if (offline) return showNeedsConnection();
+    setHoldDeciding({ item, detail: null });
+    holdSheet.current?.open();
+    try {
+      const detail = await readDeciding(item);
+      setHoldDeciding({ item, detail });
+    } catch (error) {
+      holdSheet.current?.close();
+      showToast(decisionFailure(failureParts(error).status, null, null).message, { kind: 'err' });
+    }
+  };
 
   // A decision here, on the ticket or on the Decline form takes the card away at once, then the
   // server's queue is read again
@@ -81,9 +110,10 @@ export function ToCheckView({ onCount, navigation, checked, onAllChecked, pulled
   useFocusEffect(
     useCallback(() => {
       void loadQueue();
+      void loadHolds();
       void signoff.refresh();
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [loadQueue]),
+    }, [loadQueue, loadHolds]),
   );
 
   const refreshChecked = checked.refresh;
@@ -97,15 +127,17 @@ export function ToCheckView({ onCount, navigation, checked, onAllChecked, pulled
     if (pulled === 0) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the cache read and the server answer arrive later
     void loadQueue();
+    void loadHolds();
     void signoff.refresh();
     void refreshChecked();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pulled]);
 
   const waiting = canAssign ? (queue?.waitingCount ?? 0) : 0;
+  const holdCount = canDecideHolds ? holds.length : 0;
   useEffect(() => {
-    onCount((signoff.total ?? rows.length) + waiting);
-  }, [onCount, rows.length, signoff.total, waiting]);
+    onCount((signoff.total ?? rows.length) + waiting + holdCount);
+  }, [onCount, rows.length, signoff.total, waiting, holdCount]);
 
   const startDecision = async (item: TransferQueueItem) => {
     if (offline) return showNeedsConnection();
@@ -122,14 +154,16 @@ export function ToCheckView({ onCount, navigation, checked, onAllChecked, pulled
   };
 
   const transfers = canAssign ? (queue?.items ?? []) : [];
-  if (signoff.loading && rows.length === 0 && transfers.length === 0) return <SkeletonRows />;
-  if (signoff.error && rows.length === 0 && transfers.length === 0) return <ErrorLine message={signoff.error} onRetry={() => void signoff.refresh()} />;
+  const holdRows = canDecideHolds ? holds : [];
+  const nothing = rows.length === 0 && transfers.length === 0 && holdRows.length === 0;
+  if (signoff.loading && nothing) return <SkeletonRows />;
+  if (signoff.error && nothing) return <ErrorLine message={signoff.error} onRetry={() => void signoff.refresh()} />;
 
   return (
     <>
       <FreshnessCaption fetchedAt={signoff.fetchedAt} failed={Boolean(signoff.error)} offline={offline || signoff.offline} onRetry={() => void signoff.refresh()} />
-      {rows.length === 0 && transfers.length === 0 ? (
-        <EmptyState icon={ClipboardCheck} title="Nothing to check" body="Your phone tells you when a mechanic sends a job or asks to hand one over." />
+      {nothing ? (
+        <EmptyState icon={ClipboardCheck} title="Nothing to check" body="Your phone tells you when a mechanic sends a job, asks to hand one over or puts one on hold." />
       ) : null}
       {rows.length > 0 ? (
         <>
@@ -157,12 +191,45 @@ export function ToCheckView({ onCount, navigation, checked, onAllChecked, pulled
           </Card>
         </>
       ) : null}
+      {holdRows.length > 0 ? (
+        <>
+          <SectionHead title="Holds to confirm" count={holdRows.length} />
+          <Card style={styles.inset}>
+            {holdRows.map((item, index) => (
+              <View key={item.holdId ?? item.ticketId}>
+                {index > 0 ? <Divider inset={82} /> : null}
+                <HoldRow item={item} onPress={() => void startHoldDecision(item)} />
+              </View>
+            ))}
+          </Card>
+        </>
+      ) : null}
       {checked.rows.length > 0 ? (
         <>
           <SectionHead title="Checked by you" count={checked.total} action={checked.total > CHECKED_SHOWN ? { label: 'All', hint: 'All jobs checked by you', onPress: onAllChecked } : undefined} />
           <CheckedRows rows={checked.rows.slice(0, CHECKED_SHOWN)} open={(row) => navigation.navigate('Ticket', { ticketId: row.id, from: 'Repairs' })} />
         </>
       ) : null}
+      <HoldDecideSheet
+        sheetRef={holdSheet}
+        deciding={holdDeciding}
+        offline={offline}
+        onDecided={() => {
+          const gone = holdDeciding?.item;
+          holdSheet.current?.close();
+          setHoldDeciding(null);
+          if (gone) setHolds((current) => current.filter((one) => one !== gone));
+          void loadHolds();
+        }}
+        onReject={(ticketId, holdId, plate) => {
+          holdSheet.current?.close();
+          navigation.navigate('RejectHoldForm', { ticketId, holdId, plate });
+        }}
+        onOpenTicket={(ticketId) => {
+          holdSheet.current?.close();
+          navigation.navigate('Ticket', { ticketId, from: 'Repairs' });
+        }}
+      />
       <DecideSheet
         sheetRef={decideSheet}
         deciding={deciding}
@@ -194,6 +261,29 @@ export function ToCheckView({ onCount, navigation, checked, onAllChecked, pulled
         }}
       />
     </>
+  );
+}
+
+/** AC-23: a hold to confirm, laid out like the transfer rows. An ended one says work went on. */
+function HoldRow({ item, onPress }: { item: HoldToDecideItem; onPress: () => void }) {
+  const late = !item.endedAt && item.expectedAt ? holdIsLate({ expectedAt: item.expectedAt, late: item.late }, new Date()) : false;
+  const text = toCheckRowText(item);
+  return (
+    <Row label={text} onPress={onPress}>
+      <View style={styles.swap}>
+        <CirclePause size={20} color={ui.soonFg} strokeWidth={2.2} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={styles.top}>
+          <Plate plate={item.plate} />
+          <Text style={type.cap}>{ago(item.startedAt)}</Text>
+        </View>
+        <Text style={styles.line}>{text}</Text>
+        {item.endedAt ? <Text style={[type.cap, { marginTop: 2 }]}>Work went on before anyone decided</Text> : null}
+        {late ? <Text style={[styles.again, { marginTop: 2, color: ui.lateFg }]}>{lateLabel(item.reasonCode)}</Text> : null}
+      </View>
+      <ChevronRight size={18} color={ui.faint} strokeWidth={2.2} />
+    </Row>
   );
 }
 
