@@ -16,3 +16,10 @@ test("priority reads in sentence case, as the web badge", () => {
   expect(["CRITICAL", "HIGH", "MEDIUM", "LOW", ""].map(priorityLabel)).toEqual(["Critical", "High", "Medium", "Low", ""]);
   expect([ui.priorityCriticalBg, ui.priorityHighBg, ui.priorityRoutineBg]).toEqual(["#b42318", "#faefc8", "#f1f3f6"]);
 });
+
+test("button tones map 1:1 to the web's variant names", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { buttonVariant } = require("../ui/primitives") as typeof import("../ui/primitives");
+  expect(["navy", "line", "soft", "danger", "gold"].map((tone) => buttonVariant(tone as never))).toEqual(["default", "outline", "ghost", "destructive", "commit"]);
+  expect(buttonVariant("destructive")).toBe("destructive");
+});

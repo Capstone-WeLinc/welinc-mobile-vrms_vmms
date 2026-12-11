@@ -461,7 +461,7 @@ function Waiting({
         icon={ArrowLeftRight}
         title="Withdraw your request?"
         body={`You keep ${withdrawing?.ticket.vehiclePlate ?? 'the truck'}. The chief won’t see the request.`}
-        confirmLabel="Withdraw"
+        confirmLabel="Withdraw request"
         onConfirm={() => void withdraw()}
         onCancel={() => confirm.current?.close()}
       />

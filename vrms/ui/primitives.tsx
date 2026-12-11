@@ -389,7 +389,30 @@ export function Tracker({
   );
 }
 
-type ButtonTone = 'gold' | 'navy' | 'soft' | 'line' | 'danger';
+/**
+ * The web's Button variants, 1:1: default (navy), outline (line), ghost (soft), destructive
+ * (quiet red text, never a solid red fill) and commit (gold, only on a save bar). The older phone
+ * names stay as aliases so screens read either way.
+ */
+export type ButtonVariant = 'default' | 'outline' | 'ghost' | 'destructive' | 'commit';
+type ButtonTone = ButtonVariant | 'gold' | 'navy' | 'soft' | 'line' | 'danger';
+
+const VARIANT_OF: Record<ButtonTone, ButtonVariant> = {
+  default: 'default',
+  navy: 'default',
+  outline: 'outline',
+  line: 'outline',
+  ghost: 'ghost',
+  soft: 'ghost',
+  destructive: 'destructive',
+  danger: 'destructive',
+  commit: 'commit',
+  gold: 'commit',
+};
+
+export function buttonVariant(tone: ButtonTone): ButtonVariant {
+  return VARIANT_OF[tone];
+}
 
 export function Button({
   label,
@@ -406,14 +429,14 @@ export function Button({
   icon?: LucideIcon;
   style?: StyleProp<ViewStyle>;
 }) {
-  const tones: Record<ButtonTone, { bg: string; fg: string; border?: string }> = {
-    gold: { bg: ui.gold, fg: ui.navyDeep },
-    navy: { bg: ui.navy, fg: '#ffffff' },
-    soft: { bg: ui.soft, fg: ui.navy },
-    line: { bg: ui.card, fg: ui.navy, border: ui.trackerIdle },
-    danger: { bg: ui.lateFg, fg: '#ffffff' },
+  const variants: Record<ButtonVariant, { bg: string; fg: string; border?: string }> = {
+    commit: { bg: ui.gold, fg: ui.navyDeep },
+    default: { bg: ui.navy, fg: '#ffffff' },
+    ghost: { bg: ui.soft, fg: ui.navy },
+    outline: { bg: ui.card, fg: ui.navy, border: ui.trackerIdle },
+    destructive: { bg: ui.card, fg: ui.lateFg, border: ui.lateBg },
   };
-  const colors = tones[tone];
+  const colors = variants[buttonVariant(tone)];
   return (
     <Pressable
       onPress={onPress}

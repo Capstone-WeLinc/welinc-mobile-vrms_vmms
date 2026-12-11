@@ -189,7 +189,7 @@ export function TransferCard({ ticket, userId, waiting, offline }: { ticket: Tic
         icon={ArrowLeftRight}
         title={queued ? 'Cancel your request?' : 'Withdraw your request?'}
         body={`You keep ${ticket.vehiclePlate}. The chief won’t see the request.`}
-        confirmLabel={queued ? 'Cancel request' : 'Withdraw'}
+        confirmLabel={queued ? 'Cancel request' : 'Withdraw request'}
         onConfirm={() => void withdraw()}
         onCancel={() => confirm.current?.close()}
       />

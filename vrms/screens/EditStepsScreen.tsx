@@ -217,7 +217,7 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
         icon={ListChecks}
         title="Save these changes?"
         body={`${lost} ticked ${lost === 1 ? 'step' : 'steps'} will lose ${lost === 1 ? 'its tick' : 'their ticks'}.`}
-        confirmLabel="Save"
+        confirmLabel="Save steps"
         busy={saving}
         onConfirm={() => {
           confirm.current?.close();

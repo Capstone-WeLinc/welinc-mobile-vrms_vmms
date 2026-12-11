@@ -283,7 +283,7 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
             icon={Trash2}
             title="Remove this photo?"
             body="The chief won’t see it. You can’t undo this."
-            confirmLabel="Remove"
+            confirmLabel="Remove photo"
             tone="danger"
             onConfirm={() => void remove()}
             onCancel={() => confirm.current?.close()}
