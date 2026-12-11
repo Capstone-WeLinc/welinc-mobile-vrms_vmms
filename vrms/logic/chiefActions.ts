@@ -29,6 +29,25 @@ export function chiefActions(ticket: Pick<TicketDetail, 'status' | 'can'>, permi
   };
 }
 
+/**
+ * F7 (owner, Dec 2026): on a ticket sent for checking or at an outside shop, the backend also takes
+ * a team change (0019 AC-9). The phone lets the chief add people there, never take anyone off;
+ * a closed or cancelled ticket stays off (it needs an unlock and a reason, a web job).
+ */
+const ADD_ONLY = ['FOR_VERIFICATION', 'OUTSOURCED', 'PENDING_APPROVAL'];
+
+export function canAddMechanics(ticket: Pick<TicketDetail, 'status' | 'can'>, permissions: VrmsPermissions | null): boolean {
+  return (ticket.can?.assign ?? hasKey(permissions, 'ticket.assign')) && ADD_ONLY.includes(ticket.status);
+}
+
+/** Add only: a tap on someone on the job does nothing; anyone else toggles. */
+export function toggleAddOnly(picked: ReadonlySet<string>, current: readonly string[], id: string): ReadonlySet<string> {
+  if (current.includes(id)) return picked;
+  const next = new Set(picked);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
+
 /** The bottom bar's late actions: only on a late ticket, only what the chief may do. */
 export function lateBarActions(ticket: Pick<TicketDetail, 'status' | 'can' | 'dueAt' | 'dueSoonAt'>, permissions: VrmsPermissions | null, now: Date = new Date()): ChiefActions | null {
   if (!lateText(ticket, now)) return null;

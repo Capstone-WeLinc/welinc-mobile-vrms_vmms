@@ -1,5 +1,5 @@
 import { issueText } from './issueText';
-import { chiefActions } from './chiefActions';
+import { canAddMechanics, chiefActions } from './chiefActions';
 import type { OutboxRow, SuggestionPayload } from '../sync/replayRules';
 import type { TicketDetail, TicketIssue, TicketView, VrmsPermissions } from '../types';
 import { hasKey } from './permissions';
@@ -155,7 +155,7 @@ export function changedStepsLine(issue: Pick<TicketIssue, 'steps'>): string | nu
   return added ? `You added ${added}` : `You reworded ${reworded}`;
 }
 
-export type MenuItem = 'transfer' | 'hold' | 'holdDate' | 'editSteps' | 'suggest' | 'reassign' | 'moveDue' | 'costs';
+export type MenuItem = 'transfer' | 'hold' | 'holdDate' | 'editSteps' | 'suggest' | 'reassign' | 'addMechanics' | 'moveDue' | 'costs';
 
 /** AC-13: the "…" menu. Spec 0049, AC-22: Put on hold next to Ask for a transfer, Change date while held. */
 export function menuItems(
@@ -173,6 +173,7 @@ export function menuItems(
   // The chief's answers to a late job, in the menu on any open ticket (the bar has them when late)
   const chief = chiefActions(ticket, permissions);
   if (chief.reassign) items.push('reassign');
+  else if (canAddMechanics(ticket, permissions)) items.push('addMechanics');
   if (chief.moveDue) items.push('moveDue');
   // QA: costs and parts, by the web's rule (can.editCosts and the status)
   if (canEditCosts(ticket)) items.push('costs');
