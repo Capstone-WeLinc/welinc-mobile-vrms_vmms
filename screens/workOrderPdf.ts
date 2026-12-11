@@ -15,6 +15,7 @@ export interface WorkOrderPdfData {
   partsCost?: number | null;
   laborCost?: number | null;
   totalCost?: number | null;
+  showPartCostDetails?: boolean;
   scheduleDetails: readonly { label: string; value: string }[];
   maintenanceRemarks: string;
   rejectionRemarks: string;
@@ -71,6 +72,7 @@ export function buildWorkOrderPdfHtml(
   workOrder: WorkOrderPdfData,
   generatedAt = new Date(),
 ): string {
+  const showPartCostDetails = workOrder.showPartCostDetails !== false;
   const scheduleLabels = new Set(
     workOrder.scheduleDetails.map((detail) => detail.label.toLowerCase()),
   );
@@ -118,14 +120,14 @@ export function buildWorkOrderPdfHtml(
           ? `PHP ${lineTotal.toFixed(2)}`
           : "Not recorded"
         : "Not applicable";
-      return [
-        `<tr class="keep-together"><td>${escapeHtml(item.label)}</td>` +
-          `<td>${escapeHtml(isChanged ? displayValue(details.partsUsed) : "Not applicable")}</td>` +
+      const cells = showPartCostDetails
+        ? `<td>${escapeHtml(isChanged ? displayValue(details.partsUsed) : "Not applicable")}</td>` +
           `<td>${escapeHtml(isChanged ? displayValue(details.quantity) : "Not applicable")}</td>` +
           `<td>${escapeHtml(unitPriceLabel)}</td>` +
           `<td>${escapeHtml(lineTotalLabel)}</td>` +
-          `<td>${escapeHtml(displayValue(attachments))}</td></tr>`,
-      ];
+          `<td>${escapeHtml(displayValue(attachments))}</td>`
+        : `<td>${escapeHtml(displayValue(attachments))}</td>`;
+      return [`<tr class="keep-together"><td>${escapeHtml(item.label)}</td>${cells}</tr>`];
     })
     .join("");
 
@@ -183,16 +185,17 @@ export function buildWorkOrderPdfHtml(
       ${workOrder.maintenanceRemarks.trim()
         ? `<h3>Mechanic maintenance remarks</h3><div class="remarks">${escapeHtml(workOrder.maintenanceRemarks)}</div>`
         : ""}
-      <h3>Parts used</h3>
+      <h3>${showPartCostDetails ? "Parts used" : "Photos and evidence"}</h3>
       ${partRows
-        ? `<table><thead><tr><th>Checklist item</th><th>Part</th><th>Quantity</th><th>Unit price</th><th>Line total</th><th>Attachments</th></tr></thead><tbody>${partRows}</tbody></table>`
-        : '<p class="empty">No parts recorded for this work order.</p>'}
-      <h3>Cost summary</h3>
+        ? `<table><thead><tr><th>Checklist item</th>${showPartCostDetails ? "<th>Part</th><th>Quantity</th><th>Unit price</th><th>Line total</th>" : ""}<th>Attachments</th></tr></thead><tbody>${partRows}</tbody></table>`
+        : `<p class="empty">${showPartCostDetails ? "No parts recorded for this work order." : "No photos or evidence recorded for this work order."}</p>`}
+      ${showPartCostDetails ? `<h3>Cost summary</h3>
       <table><tbody>${renderRows([
         ["Materials subtotal", workOrder.partsCost == null ? "Not recorded" : `PHP ${workOrder.partsCost.toFixed(2)}`],
         ["Labor", workOrder.laborCost == null ? "Not recorded" : `PHP ${workOrder.laborCost.toFixed(2)}`],
         ["Total maintenance cost", workOrder.totalCost == null ? "Not recorded" : `PHP ${workOrder.totalCost.toFixed(2)}`],
       ])}</tbody></table>
+      ` : ""}
     </section>
     <section id="execution">
       <h2>Execution</h2>
