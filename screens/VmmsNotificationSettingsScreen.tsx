@@ -76,7 +76,11 @@ export function VmmsNotificationSettingsScreen({ role, onBack }: Props) {
       return;
     }
     const previous = preferences;
-    const preference = key.startsWith("odometerReminder") ? "odometerReminder" : "scheduledReport";
+    const preference = key.startsWith("odometerReminder")
+      ? "odometerReminder"
+      : key.startsWith("scheduledReport")
+        ? "scheduledReport"
+        : "systemAnnouncement";
     const channel = key.endsWith("Email") ? "email" : "push";
     if (previous) {
       setPreferences({
@@ -176,7 +180,7 @@ export function VmmsNotificationSettingsScreen({ role, onBack }: Props) {
         </Pressable>
         {!loading && !error ? <IconButton icon={Ellipsis} label="More" tone="plain" onPress={() => menu.current?.open()} /> : null}
       </View>
-      <Text accessibilityRole="header" style={styles.title}>Maintenance notifications</Text>
+      <Text accessibilityRole="header" style={styles.title}>Notification settings</Text>
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}>
         {offline ? (
           <View style={styles.offline}>
@@ -188,8 +192,9 @@ export function VmmsNotificationSettingsScreen({ role, onBack }: Props) {
           {showPushChannel ? <Legend channel="push" /> : null}
           <Legend channel="inbox" />
           {showEmailChannel ? <Legend channel="email" /> : null}
+          {events.some((event) => event.delivery === "inApp") ? <Text style={styles.legendText}>— Inbox only</Text> : null}
         </View>
-        {showEmailChannel || loading || error ? null : <Text style={styles.muted}>Email isn&apos;t set up on this VMMS server, so alerts reach your inbox only.</Text>}
+        {showEmailChannel || loading || error ? null : <Text style={styles.muted}>Email controls are unavailable until VMMS email delivery is configured. Inbox notifications remain available.</Text>}
         {pushAccess === "blocked" && showPushChannel ? (
           <View style={styles.banner}>
             <BellOff size={20} color={ui.soonFg} />
@@ -275,7 +280,7 @@ export function VmmsNotificationSettingsScreen({ role, onBack }: Props) {
               <Text style={[styles.policyTag, currentEvent.required ? styles.requiredTag : styles.optionalTag]}>{currentEvent.required ? "Required" : "Optional"}</Text>
             </View>
             <Text style={styles.sheetDescription}>{currentEvent.description}</Text>
-            <Text style={styles.sheetNote}>{currentEvent.required ? "These channels are required by VMMS and cannot be turned off." : "Choose which channels you want for this alert."}</Text>
+            <Text style={styles.sheetNote}>{currentEvent.required ? currentEvent.delivery === "inApp" ? "Inbox alerts are always on. This update is delivered in the inbox only." : "These channels are required by VMMS and cannot be turned off." : "Choose which channels you want for this alert."}</Text>
             {showPushChannel ? <PreferenceSwitch label="Push" channel="push" event={currentEvent} preferences={preferences} pushAccess={pushAccess} disabled={currentEvent.required || !preferences || saving || offline} onChange={(enabled) => currentEvent.pushKey && void update(currentEvent.pushKey, enabled)} /> : null}
             <PreferenceSwitch label="Inbox" channel="inbox" event={currentEvent} preferences={preferences} pushAccess={pushAccess} disabled value onChange={() => undefined} note="Always on" />
             {showEmailChannel ? <PreferenceSwitch label="Email" channel="email" event={currentEvent} preferences={preferences} pushAccess={pushAccess} disabled={currentEvent.required || !preferences || saving || offline} onChange={(enabled) => currentEvent.emailKey && void update(currentEvent.emailKey, enabled)} /> : null}
@@ -313,7 +318,10 @@ function StepButton({ icon, onPress }: { icon: "previous" | "next"; onPress?: ()
 }
 
 function channelValue(event: VmmsMobileNotificationEvent, channel: "push" | "email", preferences: VmmsNotificationPreferences | null, pushAccess: PushAccess) {
-  if (event.required) return channel === "push" && pushAccess === "blocked" ? "blocked on device" : "on";
+  if (event.required) {
+    if (event.delivery === "inApp") return "in-app only";
+    return channel === "push" && pushAccess === "blocked" ? "blocked on device" : "on";
+  }
   const key = event.preference;
   if (!key || !preferences) return "unknown";
   const enabled = preferences.optional[key][channel];
@@ -322,10 +330,10 @@ function channelValue(event: VmmsMobileNotificationEvent, channel: "push" | "ema
 
 function channelMark(event: VmmsMobileNotificationEvent, channel: "push" | "email", preferences: VmmsNotificationPreferences | null, pushAccess: PushAccess): Mark {
   const value = channelValue(event, channel, preferences, pushAccess);
-  return value === "blocked on device" ? "blocked" : value === "unknown" ? "off" : value === "on" ? "on" : "off";
+  return value === "blocked on device" ? "blocked" : value === "unknown" ? "off" : value === "on" ? "on" : value === "in-app only" ? "inApp" : "off";
 }
 
-type Mark = "on" | "off" | "blocked";
+type Mark = "on" | "off" | "blocked" | "inApp";
 
 function Legend({ channel }: { channel: Channel }) {
   const Icon = CHANNELS[channel];
@@ -334,6 +342,7 @@ function Legend({ channel }: { channel: Channel }) {
 }
 
 function MarkDot({ channel, value }: { channel: Channel; value: Mark }) {
+  if (value === "inApp") return <View style={styles.mark}><Text style={styles.inAppMark}>—</Text></View>;
   const Icon = CHANNELS[channel];
   const color = value === "on" ? ui.navy : value === "blocked" ? ui.soonFg : "#b4bccb";
   const backgroundColor = value === "on" ? ui.navyTint : value === "blocked" ? ui.soonBg : "transparent";
@@ -351,8 +360,9 @@ function PreferenceSwitch({ label, channel, event, preferences, pushAccess, disa
   note?: string;
   onChange: (enabled: boolean) => void;
 }) {
-  const enabled = value ?? (event.required || (event.preference ? preferences?.optional[event.preference][channel as "email" | "push"] : false)) ?? false;
-  const channelNote = note ?? (channel === "push" && pushAccess === "blocked" && enabled ? "Blocked by phone settings" : event.required ? "Always on" : null);
+  const channelConfigured = event.delivery !== "inApp";
+  const enabled = value ?? (event.required ? channelConfigured : (event.preference ? preferences?.optional[event.preference][channel as "email" | "push"] : false)) ?? false;
+  const channelNote = note ?? (event.required && event.delivery === "inApp" ? "In-app only" : channel === "push" && pushAccess === "blocked" && enabled ? "Blocked by phone settings" : event.required ? "Always on" : null);
   return (
     <View style={styles.switchRow}>
       <View style={styles.flex}>
@@ -394,6 +404,7 @@ const styles = StyleSheet.create({
   eventLabel: { color: ui.ink, fontSize: 14, fontWeight: "600" },
   marks: { flexDirection: "row", gap: 2 },
   mark: { width: 27, height: 28, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
+  inAppMark: { color: ui.mutedStrong, fontSize: 14, fontWeight: "600" },
   footnote: { color: ui.muted, fontSize: 12, lineHeight: 17, paddingHorizontal: 4, paddingTop: 14 },
   failed: { alignItems: "center", gap: 10, paddingHorizontal: 24, paddingTop: 40 },
   failedWell: { width: 56, height: 56, borderRadius: 28, backgroundColor: ui.lateBg, alignItems: "center", justifyContent: "center" },
