@@ -46,3 +46,16 @@ export function openEmptyText(filter: OpenFilter, term: string): { title: string
     ? { title: 'Nothing late', body: 'Tickets past their due date show here.' }
     : { title: 'No open repair tickets', body: 'New tickets show up here.' };
 }
+
+// ---- Plate search: a chief's search also asks the server for anyone's open ticket
+
+/** The open read's search: the same route and preset as the list, first 20 hits. */
+export function openSearchParams(term: string, garageId: string | null = null) {
+  return { view: 'open', search: term.trim(), page: 1, limit: 20, ...(garageId ? { garageId } : {}) };
+}
+
+/** The server's open hits not already shown under the chief's own groups. */
+export function otherOpenHits<T extends { id: string; status: string }>(shown: { id: string }[], hits: T[]): T[] {
+  const ids = new Set(shown.map((ticket) => ticket.id));
+  return hits.filter((hit) => !ids.has(hit.id) && hit.status !== 'CLOSED' && hit.status !== 'CANCELLED');
+}

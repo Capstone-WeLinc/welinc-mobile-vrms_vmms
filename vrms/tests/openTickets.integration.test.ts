@@ -1,4 +1,4 @@
-import { lateCount, matchesPlate, openEmptyText, openRowActions, openRows, showsOpenList } from "../logic/openTickets";
+import { lateCount, matchesPlate, openEmptyText, openRowActions, openRows, openSearchParams, otherOpenHits, showsOpenList } from "../logic/openTickets";
 import { teamTicket, type TeamTicket } from "../logic/team";
 import type { TicketView, VrmsPermissions } from "../types";
 
@@ -53,4 +53,11 @@ test("the empty line says what would show", () => {
 test("Team's kept copy of a ticket carries its repair number and can for the list", () => {
   const view = { ...job("x"), repairNumber: "RT-9", vehicleModel: "Isuzu", can: { assign: true } } as unknown as TicketView;
   expect(teamTicket(view)).toMatchObject({ repairNumber: "RT-9", can: { assign: true } });
+});
+
+test("a chief's plate search asks view=open with the typed words, and skips tickets already shown", () => {
+  expect(openSearchParams(" kab 1 ")).toEqual({ view: "open", search: "kab 1", page: 1, limit: 20 });
+  expect(openSearchParams("kab", "g1")).toMatchObject({ garageId: "g1" });
+  const hits = [job("a"), job("b"), job("c", { status: "CLOSED" })];
+  expect(otherOpenHits([{ id: "a" }], hits).map((one) => one.id)).toEqual(["b"]);
 });

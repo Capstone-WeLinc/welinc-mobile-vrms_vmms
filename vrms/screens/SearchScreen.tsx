@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isOfflineError, vrmsApi } from '../api/client';
 import { doneLine, duePill, mergeServerDone, searchCache, searchLine, type SearchResult, type SearchTab } from '../logic/myTickets';
 import { knowledgeOn } from '../logic/knownFixes';
+import { openSearchParams, otherOpenHits, showsOpenList } from '../logic/openTickets';
 import { statusLabel } from '../logic/moves';
 import type { RepairsScreenProps } from '../navigation';
 import { readCachedTickets } from '../repositories/ticketCache';
@@ -31,6 +32,9 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
   const [entries, setEntries] = useState<{ ticket: TicketView; lists: string[] }[]>([]);
   const [server, setServer] = useState<TicketView[]>([]);
   const [serverOffline, setServerOffline] = useState(false);
+  // A chief (ticket.view_all) also finds anyone's open ticket by plate, as the web's All open
+  const [openHits, setOpenHits] = useState<TicketView[]>([]);
+  const seesAll = showsOpenList(permissions);
   const latest = useRef(0);
 
   useEffect(() => {
@@ -53,16 +57,30 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
         .catch((error: unknown) => {
           if (request === latest.current && isOfflineError(error)) setServerOffline(true);
         });
+      if (seesAll) {
+        vrmsApi
+          .get<TicketPage>('/vrms/repairs', { params: openSearchParams(trimmed) })
+          .then(({ data }) => {
+            if (request === latest.current) setOpenHits(data.data);
+          })
+          .catch(() => {
+            if (request === latest.current) setOpenHits([]);
+          });
+      }
     }, 300);
     return () => clearTimeout(timer);
-  }, [offline, term]);
+  }, [offline, seesAll, term]);
 
   const result: SearchResult = useMemo(
     () =>
       mergeServerDone(searchCache(entries, term), term.trim().length >= 2 && !offline ? server : []),
     [entries, offline, server, term],
   );
-  const total = result.toDo.length + result.waiting.length + result.done.length;
+  const others = useMemo(
+    () => (term.trim().length >= 2 && !offline ? otherOpenHits([...result.toDo, ...result.waiting, ...result.done], openHits) : []),
+    [offline, openHits, result, term],
+  );
+  const total = result.toDo.length + result.waiting.length + result.done.length + others.length;
   const open = (ticket: TicketView) => navigation.navigate('Ticket', { ticketId: ticket.id, from: 'Repairs' });
 
   return (
@@ -74,7 +92,7 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
           <TextInput
             value={term}
             onChangeText={setTerm}
-            placeholder="Plate, repair number or issue"
+            placeholder={seesAll ? "Plate or repair number, any open ticket" : "Plate, repair number or issue"}
             placeholderTextColor={ui.muted}
             autoFocus
             autoCapitalize="characters"
@@ -135,6 +153,35 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
             </Card>
           </View>
         ))}
+        {others.length > 0 ? (
+          <View>
+            <SectionHead title="Other open tickets" count={others.length} />
+            <Card style={styles.inset}>
+              {others.map((ticket, index) => (
+                <View key={ticket.id}>
+                  {index > 0 ? <Divider inset={16} /> : null}
+                  <Row label={`${ticket.vehiclePlate}, ${searchLine(ticket)}`} onPress={() => open(ticket)}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <View style={styles.top}>
+                        <Plate plate={ticket.vehiclePlate} />
+                        <Text style={styles.status} maxFontSizeMultiplier={1.3}>
+                          {statusLabel(ticket.status)}
+                        </Text>
+                      </View>
+                      <Text style={styles.line} numberOfLines={2}>
+                        <Marked text={searchLine(ticket)} term={term} />
+                      </Text>
+                      <Text style={type.cap} numberOfLines={1}>
+                        {ticket.mechanics.length ? ticket.mechanics.map((one) => one.name).join(', ') : 'Nobody on it'}
+                      </Text>
+                    </View>
+                    <DueTag pill={duePill(ticket)} />
+                  </Row>
+                </View>
+              ))}
+            </Card>
+          </View>
+        ) : null}
       </ScrollView>
     </View>
   );
