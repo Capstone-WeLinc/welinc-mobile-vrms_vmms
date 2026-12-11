@@ -1,7 +1,7 @@
 import type { TicketDetail, VrmsPermissions } from '../types';
 import type { RosterRow } from './decisions';
 import { firstName } from './format';
-import { garageFirst, type TicketGarage } from './garagePick';
+import { fromLabel, garageFirst, type TicketGarage } from './garagePick';
 import { lateText } from './myTickets';
 import { hasKey } from './permissions';
 
@@ -49,8 +49,22 @@ export function teamChoices(roster: RosterRow[], onIt: ReadonlySet<string>, tick
       if (a.occupied !== b.occupied) return a.occupied ? 1 : -1;
       return a.total - b.total || a.name.localeCompare(b.name);
     });
-  // Spec 0046, AC-15: the ticket's garage first, then the others
-  return ticketGarage ? garageFirst(ordered, ticketGarage) : ordered;
+  if (!ticketGarage) return ordered;
+  // Spec 0046, AC-15: the ticket's garage first, then the others, but below the people on the
+  // job, so someone on it from another garage never sinks under every local mechanic
+  const on = ordered.filter((row) => onIt.has(row.mechanicId));
+  return [...on, ...garageFirst(ordered.filter((row) => !onIt.has(row.mechanicId)), ticketGarage)];
+}
+
+/**
+ * The tag on a "Who's on this job" row, following the tick so a change reads before Save:
+ * "On it now", "Coming off" (unticked), "Adding" (newly ticked), or where an unticked helper is from.
+ */
+export function teamBadge(row: Pick<RosterRow, 'mechanicId' | 'garage'>, onIt: ReadonlySet<string>, picked: ReadonlySet<string>, ticketGarage?: TicketGarage | null): string | null {
+  const from = fromLabel(row.garage, ticketGarage);
+  if (onIt.has(row.mechanicId)) return picked.has(row.mechanicId) ? 'On it now' : 'Coming off';
+  if (picked.has(row.mechanicId)) return from ? `Adding, ${from}` : 'Adding';
+  return from;
 }
 
 /** The ticket's whole mechanic list: those kept in their order, then those added. */

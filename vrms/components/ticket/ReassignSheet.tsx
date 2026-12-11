@@ -3,8 +3,7 @@ import { Text } from 'react-native';
 
 import { failureParts, fetchRoster, reassignTicket } from '../../api/decisions';
 import { searchByName } from '../../logic/forms';
-import { fromLabel } from '../../logic/garagePick';
-import { teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText } from '../../logic/chiefActions';
+import { teamBadge, teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText } from '../../logic/chiefActions';
 import { decisionFailure, type RosterRow } from '../../logic/decisions';
 import { saveDetail } from '../../repositories/ticketCache';
 import type { TicketView } from '../../types';
@@ -97,7 +96,7 @@ export function ReassignSheet({
       {roster && choices.length === 0 ? <Text style={type.body}>No one can take repairs right now.</Text> : null}
       {roster && choices.length > 1 ? <MechanicSearch query={query} onQuery={setQuery} /> : null}
       {query && shown.length === 0 ? <Text style={type.cap}>No one matches “{query.trim()}”</Text> : null}
-      <MechanicPicks multi rows={shown} chosen={picked} onPick={toggle} badge={(row) => (onIt.has(row.mechanicId) ? 'On it now' : fromLabel(row.garage, ticketGarage))} />
+      <MechanicPicks multi rows={shown} chosen={picked} onPick={toggle} badge={(row) => teamBadge(row, onIt, picked, ticketGarage)} />
       {roster && picked.size === 0 ? <Text style={type.cap}>Keep at least one person on the job.</Text> : null}
       <Button label={picked.size === 0 ? 'Pick someone' : (label ?? 'No changes')} tone="navy" disabled={busy || offline || !label || picked.size === 0} onPress={() => void send()} />
     </Sheet>
