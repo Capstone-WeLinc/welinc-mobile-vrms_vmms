@@ -74,14 +74,6 @@ export function vmmsMobileNotificationEvents(role: VmmsMobileRole): VmmsMobileNo
           required: true,
           delivery: "required",
         },
-        {
-          id: "critical-fuel-escalations",
-          group: "Fuel",
-          label: "Critical fuel escalations",
-          description: "Critical staged fuel-anomaly alerts routed to eligible field roles.",
-          required: true,
-          delivery: "required",
-        },
         ...sharedOptionalEvents,
       ]
     : [

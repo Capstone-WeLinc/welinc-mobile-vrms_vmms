@@ -111,19 +111,19 @@ VRMS also keeps per-person metadata in `sync_metadata` under `vrms_*` keys:
 - `vrms_permissions`: last `GET /vrms/permissions/me` reply (`keys`, `version`, `modules`, `inRoster`, and `garages`).
 - `vrms_garage_pick`: the garage id picked on To check and Team (`""` for all garages). Remembered per person and cleared on sign out or person switch; if the person loses access to that garage, the picker falls back to all garages. While a single garage is picked, To check and Team do not overwrite the all-garages cache (`in_signoff` and `vrms_team`); offline, the phone filters the cached all-garages lists by that pick.
 - `vrms_transfers_meta` (`waitingCount`, `fetchedAt`), `vrms_team` (last all-garages open tickets and roster snapshot), `vrms_checked_by_you` (first page of jobs the chief verified), `vrms_inbox_page` (first page of grouped VRMS inbox items for offline fallback).
-- `vrms_last_worked_ticket` (working-on bar fallback when no clock runs), `vrms_suggestions_local` (dismissed or sent suggestions by issue id), `vrms_transfer_options` (cached transfer reasons and available mechanics), `vrms_recent_people` (recently suggested mechanic ids), `vrms_not_followed` (the "why not" reason this phone last gave per issue, since the server doesn't send it back), `vrms_send_draft_<ticketId>` (unsent Send for verification answers), `vrms_review_marks_<ticketId>` (issue review marks for the current verification pass), and `vrms_photos_<ticketId>` (the ticket's last read Before and After photo list, `items`, `canAdd`, `fetchedAt`).
+- `vrms_last_worked_ticket` (working-on bar fallback when no clock runs), `vrms_suggestions_local` (dismissed or sent suggestions by issue id), `vrms_transfer_options` (cached transfer reasons and available mechanics), `vrms_recent_people` (recently suggested mechanic ids), `vrms_hold_reasons` (hold reasons, so Put on hold opens offline), `vrms_not_followed` (the "why not" reason this phone last gave per issue, since the server doesn't send it back), `vrms_send_draft_<ticketId>` (unsent Send for verification answers), `vrms_review_marks_<ticketId>` (issue review marks for the current verification pass), and `vrms_photos_<ticketId>` (the ticket's last read Before and After photo list, `items`, `canAdd`, `fetchedAt`).
 
 ### VRMS outbox kinds and replay rules
 
 Every mechanic write goes into `sync_outbox` first, online too, and is drawn on top of
 the cached ticket until it is sent (`vrms/sync/overlay.ts`). A row is deleted only once
 the server takes it, or the person cancels, dismisses or removes it. Chief decisions
-(Verify and close, Return, Approve, Reject, Reassign, Move due date) are never queued
-and require a connection.
+(Verify and close, Return, Approve, Reject, Reassign, Move due date, and confirming or
+rejecting a hold) are never queued and require a connection.
 
 | `kind` | Replay rule (`vrms/sync/replay.ts`, `vrms/sync/replayRules.ts`) |
 |---|---|
-| `ticket.status` | Reads the fresh ticket first. Already at target status counts as done (and if moving into In progress with `clockEntryId`/`clockAt`, sends `time.start`). A status other than `base_status` becomes Not applied and marks later queued `ticket.status`, `time.start` and `time.pause` rows on that ticket Not applied. Otherwise sends with fresh `lastUpdatedAt`. |
+| `ticket.status` | Reads the fresh ticket first. Already at target status counts as done (and if moving into In progress with `clockEntryId`/`clockAt`, sends `time.start`). A status other than `base_status` becomes Not applied and marks later queued `ticket.status`, `time.start`, `time.pause` and `hold.*` rows on that ticket Not applied. Otherwise sends with fresh `lastUpdatedAt`. |
 | `ticket.step` | Last write wins. Writes the returned `checkedAt` into the cached ticket before deleting the outbox row. |
 | `ticket.photo` | Uploads the resized JPEG at `file_path` with its fixed `group` and `takenAt`, then refreshes the cached detail. A missing file becomes Not applied. Moving or removing a photo while it is still `waiting` edits its `group` or deletes the queued row and file instead of queuing another row. |
 | `ticket.checklist` | Reads the fresh ticket first and checks `checklistVersion` (or matches `after` when edited on top of an earlier queued edit). Already matching steps count as done; a stale version or `STALE_CHECKLIST` becomes Not applied ("Someone changed these steps"). |
@@ -134,14 +134,17 @@ and require a connection.
 | `knowledge.suggestion` | Sends `POST /vrms/knowledge/suggestions`. Any 4xx becomes Not applied with the server's message. |
 | `knowledge.flag`, `knowledge.not_followed` | Sends `POST /vrms/knowledge/feedback`. Any 4xx becomes Not applied with the server's message. A flag raised away from a ticket queues in its own lane (`target_id` `knowledge:<entryId>`); its waiting or refused state shows on the guide's screen. |
 | `time.start`, `time.pause` | Stay in the ticket's lane with the tap time and client-generated `entryId` fixed at tap. Starting on truck B while truck A runs writes truck A's `time.pause` in the same transaction. Start work and Resume carry `clockEntryId`, `clockAt` and `clockSource` on `ticket.status` (leaving In progress carries `clockAt` and `clockSource`). On replay, `alreadyRunning: true` rewrites waiting time rows of that ticket to the server's entry id; a non-empty `trimmed` reply saves a dismissible `not_applied` note while counting the row as sent; a failed `time.start` marks only its matching `time.pause` Not applied without blocking later moves, ticks or photos. |
+| `hold.start` | Spec 0049. Reads the fresh ticket first. From In progress it sends `POST .../holds` with `clockAt` and a fresh `lastUpdatedAt` (`shown`, kept for the card drawn while the row waits, is never sent). Already On hold with the same `expectedAt` counts as done; any other open hold or status becomes Not applied. |
+| `hold.resume` | Reads the fresh ticket first. From On hold it sends `POST .../holds/current/resume`. Already In progress counts as done (with `clockEntryId`/`clockAt`, sends `time.start`); any other status becomes Not applied. On a ticket with a time log it carries `clockEntryId`, `clockAt` and `clockSource`, and a clock running on another truck is paused by a `time.pause` written in the same transaction. |
+| `hold.date` | Reads the fresh ticket first. Sends `PATCH .../holds/current` only while On hold; a hold that already has the new `expectedAt` counts as done, any other status becomes Not applied. A refused date change leaves later moves alone; a refused `hold.start` or `hold.resume` is a refused move and marks later moves, time and hold rows Not applied. |
 
 - Changes of one ticket are sent in order; tickets are independent (`vrms/sync/replay.ts`).
   No answer, a timeout, 401, 408, 429 or a 5xx retries after 5 s, 30 s, 2 min, then every
   10 min, starting over when the network comes back. On app start, `sending` rows reset
   to `waiting`.
 - After a `mine` or page-1 `done` refresh, background prefetch (`vrms/sync/prefetch.ts`)
-  fetches missing ticket details (up to 50, 4 at a time), transfer options (if older than
-  12 h), and linked knowledge entries.
+  fetches missing ticket details (up to 50, 4 at a time), transfer options and hold
+  reasons (if older than 12 h), and linked knowledge entries.
 - Queued photos live in `documentDirectory/vrms-outbox/<id>.jpg` and are deleted when
   sent, cancelled, removed or when the queue is cleared.
 - Stored photos (already on the server) show offline: each list read (`useTicketPhotos`, and the
