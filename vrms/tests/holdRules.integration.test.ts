@@ -11,6 +11,9 @@ import {
   reasonCode,
   toCheckHoldText,
 } from "../logic/hold";
+import { chiefActions } from "../logic/chiefActions";
+import { dueChip, duePill } from "../logic/myTickets";
+import { menuItems } from "../logic/ticketRules";
 import type { HoldDetail, TicketDetail, VrmsPermissions } from "../types";
 
 const NOW = new Date(2026, 11, 10, 9, 40);
@@ -97,5 +100,26 @@ describe("the words", () => {
 
   it("To check", () => {
     expect(toCheckHoldText("NBT 6340", "Ana", "Waiting for parts")).toBe("Hold on NBT 6340 from Ana, waiting for parts");
+  });
+});
+
+describe("the ticket's menu and dates while held (AC-12, AC-14, AC-22)", () => {
+  const base = { status: "IN_PROGRESS", can: { work: true }, canRequestTransfer: true } as unknown as TicketDetail;
+
+  it("Put on hold sits next to Ask for a transfer; Change date while held", () => {
+    expect(menuItems(base, 0, perms([]), { canHold: true }).slice(0, 2)).toEqual(["transfer", "hold"]);
+    expect(menuItems({ ...base, status: "ON_HOLD", canRequestTransfer: false }, 0, perms([]), { canChangeDate: true })).toContain("holdDate");
+  });
+
+  it("Move due date hides on a held ticket", () => {
+    const chief = perms(["ticket.due_date.edit", "ticket.assign"]);
+    expect(chiefActions({ status: "IN_PROGRESS", can: undefined } as never, chief).moveDue).toBe(true);
+    expect(chiefActions({ status: "ON_HOLD", can: undefined } as never, chief).moveDue).toBe(false);
+  });
+
+  it("a held ticket is never late by its paused due date", () => {
+    const held = { status: "ON_HOLD", dueAt: "2026-12-01T00:00:00Z", dueSoonAt: null };
+    expect(duePill(held, NOW)).toBeNull();
+    expect(dueChip(held, NOW)).toEqual({ tone: "plain", text: "Due paused" });
   });
 });

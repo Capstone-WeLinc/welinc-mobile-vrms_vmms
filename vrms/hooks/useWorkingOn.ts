@@ -102,6 +102,11 @@ export function useWorkingOn(userId: string | null): WorkingOn | null {
 
     const rows = await waitingRowsFor(userId, picked.id);
     const shown = applyWaiting(picked, rows);
+    // Spec 0049, AC-22: a held ticket runs no clock, so the bar hides (a hold queued here too)
+    if (shown.status === 'ON_HOLD' && runningTicketId !== picked.id) {
+      setBase(null);
+      return;
+    }
     const progress = stepProgress(shown);
     const canClock = canClockOnTicket(shown, rows, {
       running: runningTicketId && runningEntryId
