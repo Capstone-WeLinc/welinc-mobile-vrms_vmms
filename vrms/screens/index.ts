@@ -16,6 +16,7 @@ import { MyTicketsScreen } from './MyTicketsScreen';
 import { OpenTicketsScreen } from './OpenTicketsScreen';
 import { SearchScreen } from './SearchScreen';
 import { SendFlowScreen } from './SendFlowScreen';
+import { ReturnShopJobFormScreen } from './ShopJobForms';
 
 // VRMS spec 0035 child 0002, the shell contract: the shell registers each entry under its name
 // in the Repairs stack (Ticket also in Inbox and Dashboard). Strangler: routes not redesigned
@@ -45,6 +46,7 @@ export const repairsScreens: Partial<Record<keyof RepairsStackParamList, AnyScre
   HoldDateForm: HoldDateFormScreen,
   RejectHoldForm: RejectHoldFormScreen,
   DeclineExpediteForm: DeclineExpediteFormScreen,
+  ReturnShopJobForm: ReturnShopJobFormScreen,
 };
 
 export { WorkingOnBar } from '../components/WorkingOnBar';

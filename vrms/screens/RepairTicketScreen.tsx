@@ -9,6 +9,7 @@ import { queueClockPause, queueClockStart } from '../actions';
 import { AddPhotoSheet, HistoryTab, InfoTab, PhotosTab } from '../components/ticket/OtherTabs';
 import { ExpediteCard } from '../components/ticket/ExpediteCard';
 import { HoldCard } from '../components/ticket/HoldCard';
+import { ShopJobCard } from '../components/ticket/ShopJobCard';
 import { ReassignSheet } from '../components/ticket/ReassignSheet';
 import { NotAppliedCard, OfflineStrip, StepsBanner, TransferCard } from '../components/ticket/TicketCards';
 import { WorkTab } from '../components/ticket/WorkTab';
@@ -301,6 +302,13 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             offline={offline}
             canRespond={canRespondToExpedite(permissions)}
             onDecline={(request) => navigation.navigate('DeclineExpediteForm', { ticketId, requestId: request.id, jobOrderNumber: request.jobOrderNumber, plate: ticket.vehiclePlate })}
+            onDone={() => void state.reload()}
+          />
+          <ShopJobCard
+            ticket={ticket}
+            userId={userId}
+            offline={offline}
+            onReturn={() => navigation.navigate('ReturnShopJobForm', { ticketId, plate: ticket.vehiclePlate })}
             onDone={() => void state.reload()}
           />
           <TicketTransferDecision
