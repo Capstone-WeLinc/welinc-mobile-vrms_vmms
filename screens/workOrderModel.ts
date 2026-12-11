@@ -30,6 +30,40 @@ export type WorkOrderStatus =
   | "Rejected"
   | "For Repair"
   | "Returned";
+
+function resolveWorkOrderStatus(
+  scheduleStatus: MaintenanceSchedule["status"],
+  progressStatus: WorkOrderStatus | undefined,
+): WorkOrderStatus {
+  if (scheduleStatus === "CANCELLED") return "Cancelled";
+  if (scheduleStatus === "COMPLETED") return "Completed";
+
+  // Workflow progress is more specific than the date/odometer scheduling state.
+  // A started or reviewed job must not be shown as Upcoming just because its
+  // schedule's computed status still reflects its trigger date or mileage.
+  if (
+    progressStatus &&
+    ["In Progress", "For Verification", "Done", "Rejected", "Returned", "For Repair"].includes(progressStatus)
+  ) {
+    return progressStatus;
+  }
+
+  switch (scheduleStatus) {
+    case "UPCOMING":
+    case "PENDING":
+      return "Upcoming";
+    case "DUE":
+      return "Due";
+    case "IN_PROGRESS":
+      return "In Progress";
+    case "DONE":
+      return "Done";
+    case "OVERDUE":
+      return "Overdue";
+    default:
+      return progressStatus ?? "Upcoming";
+  }
+}
 export type StepKey = "details" | "execution" | "parts" | "inspection";
 export type PdfExportModalState =
   | { status: "preparing" | "saving" | "cancelled" | "print" }
@@ -751,17 +785,7 @@ export async function loadWorkOrdersFromCache(
               scheduleTriggerType: schedule.triggerType,
               scheduleDueAt,
               scheduleDueOdometer,
-              status: schedule.status === "UPCOMING" || schedule.status === "PENDING"
-                ? "Upcoming"
-                : schedule.status === "DUE"
-                  ? "Due"
-                  : schedule.status === "OVERDUE"
-                    ? "Overdue"
-                    : schedule.status === "COMPLETED"
-                      ? "Completed"
-                      : schedule.status === "CANCELLED"
-                        ? "Cancelled"
-                        : savedProgress.status ?? "In Progress",
+              status: resolveWorkOrderStatus(schedule.status, savedProgress.status),
               priority: schedule.priority ?? "MEDIUM",
               partsCost: schedule.partsCost,
               laborCost: savedProgress.laborCost ?? schedule.laborCost,
@@ -792,6 +816,12 @@ export async function loadWorkOrdersFromCache(
                 {
                   label: "Created",
                   value: formatScheduleField("createdAt", schedule.createdAt),
+                },
+                {
+                  label: "Started at",
+                  value: schedule.startedAt
+                    ? formatManilaTimestamp(schedule.startedAt)
+                    : "Not started",
                 },
                 {
                   label: "Scheduled start",

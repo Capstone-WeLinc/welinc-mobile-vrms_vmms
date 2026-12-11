@@ -92,6 +92,7 @@ interface ServerMaintenanceSchedule {
   repairReferral?: MobileRepairReferral | null;
   deletedAt?: string | null;
   deleted_at?: string | null;
+  startedAt?: string | null;
   createdAt?: string;
   created_at?: string;
   updatedAt?: string;
@@ -518,16 +519,14 @@ function mapMaintenanceSchedule(
         "garage",
       ]) ?? null,
     status: normalizeMaintenanceStatus(
-      requireText(
+      resolveMaintenanceScheduleStatus(
         extractStringValue(scheduleRecord, [
-          "computedStatus",
-          "computed_status",
           "status",
           "scheduleStatus",
           "statusCode",
           "schedule_status",
         ]),
-        "maintenanceSchedule.status",
+        extractStringValue(scheduleRecord, ["computedStatus", "computed_status"]),
       ),
     ),
     priority: rawPriority === "HIGH" || rawPriority === "LOW" || rawPriority === "MEDIUM"
@@ -650,6 +649,9 @@ function mapMaintenanceSchedule(
       rawWorkOrderProgress,
       chiefMechanic,
     ),
+    startedAt: optionalText(
+      findFirstValue(scheduleRecord, ["startedAt", "started_at"]),
+    ),
     ...(repairReferral === undefined
       ? {}
       : { repairReferral: serializeOptionalText(repairReferral) }),
@@ -674,12 +676,32 @@ function mapMaintenanceSchedule(
 }
 
 function normalizeMaintenanceStatus(value: string): MaintenanceStatus {
+  const canonical = value.trim().toUpperCase().replace(/[ -]+/g, "_");
   const normalized =
-    value === MaintenanceStatus.PENDING ? MaintenanceStatus.UPCOMING : value;
+    canonical === MaintenanceStatus.PENDING ? MaintenanceStatus.UPCOMING : canonical;
   if (Object.values(MaintenanceStatus).includes(normalized as MaintenanceStatus)) {
     return normalized as MaintenanceStatus;
   }
   throw new Error("The server returned an unsupported maintenance status.");
+}
+
+function resolveMaintenanceScheduleStatus(
+  status: string | null,
+  computedStatus: string | null,
+): string {
+  const normalizedStatus = status?.trim().toUpperCase().replace(/[ -]+/g, "_");
+  // The API's computed status describes when maintenance is due. Preserve the
+  // workflow lifecycle from status when the work order has already started,
+  // reached chief review, completed, or been cancelled.
+  if (
+    normalizedStatus === MaintenanceStatus.IN_PROGRESS ||
+    normalizedStatus === MaintenanceStatus.DONE ||
+    normalizedStatus === MaintenanceStatus.COMPLETED ||
+    normalizedStatus === MaintenanceStatus.CANCELLED
+  ) {
+    return normalizedStatus;
+  }
+  return computedStatus ?? status ?? "";
 }
 
 function isLegacyDateBasedSeedWorkOrder(schedule: MaintenanceSchedule): boolean {

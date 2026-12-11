@@ -111,6 +111,10 @@ export async function createTables(
       await migrateToV11(db);
     }
 
+    if (currentVersion < 12) {
+      await migrateToV12(db);
+    }
+
     if (currentVersion < DATABASE_VERSION) {
       await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
     }
@@ -409,6 +413,11 @@ async function migrateToV11(db: SQLite.SQLiteDatabase): Promise<void> {
   }
 }
 
+/** V12: persist the VMMS work-order first-start timestamp from schedule sync. */
+async function migrateToV12(db: SQLite.SQLiteDatabase): Promise<void> {
+  await addColumnIfMissing(db, "maintenance_schedules", "startedAt", "TEXT");
+}
+
 async function recreateMaintenanceIndexes(db: SQLite.SQLiteDatabase): Promise<void> {
   await execSqlStatements(db, `
     CREATE INDEX IF NOT EXISTS idx_maintenance_vehicleId ON maintenance_schedules(vehicleId);
@@ -535,6 +544,7 @@ async function ensureMaintenanceSchedulesSchema(
         totalCost REAL,
         workOrderProgress TEXT,
         repairReferral TEXT,
+        startedAt TEXT,
         deletedAt TEXT,
         createdAt TEXT NOT NULL,
         updatedAt TEXT NOT NULL,
@@ -647,6 +657,7 @@ async function ensureMaintenanceSchedulesSchema(
     "repairReferral",
     "TEXT",
   );
+  await addColumnIfMissing(db, "maintenance_schedules", "startedAt", "TEXT");
   await addColumnIfMissing(db, "maintenance_schedules", "deletedAt", "TEXT");
   await addColumnIfMissing(
     db,
