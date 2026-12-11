@@ -1,6 +1,6 @@
 // QA (defense build): the chief's costs and parts on the phone, with the web's rules
 // (welinc-web-vrms CostsSection, nextAction.canEditCosts) and body (PATCH /vrms/repairs/:id/costs).
-import { canEditCosts, costBody, costErrors, costFormFrom, costsLine, costTotal, pesoText, type CostForm } from "../logic/costs";
+import { canEditCosts, costBody, costErrors, costFormFrom, COSTS_LOCK_HINT, costsLine, costsLock, costTotal, pesoText, UNLOCKED_BANNER, type CostForm } from "../logic/costs";
 import { menuItems } from "../logic/ticketRules";
 import type { TicketDetail, VrmsPermissions } from "../types";
 
@@ -21,6 +21,14 @@ describe("who may edit costs, and when (the server's rule)", () => {
   it("a finished ticket only once unlocked", () => {
     expect(canEditCosts(ticket({ status: "CLOSED" }))).toBe(false);
     expect(canEditCosts(ticket({ status: "CLOSED", isUnlocked: true }))).toBe(true);
+    expect(costsLock(ticket({ status: "CLOSED" }))).toBe(true);
+    expect(costsLock(ticket({ status: "CANCELLED" }))).toBe(true);
+    expect(costsLock(ticket({ status: "IN_PROGRESS" }))).toBe(false);
+  });
+
+  it("matches the web unlock and costs lock copy (audit F4)", () => {
+    expect(UNLOCKED_BANNER).toBe("Unlocked for editing. Lock it again when you're done; saving costs also locks it.");
+    expect(COSTS_LOCK_HINT).toBe("Saving costs locks the ticket again. Make your other changes first.");
   });
 
   it("puts Costs and parts in the ... menu", () => {

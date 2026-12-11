@@ -9,6 +9,7 @@ import {
   costBody,
   costErrors,
   costFormFrom,
+  COSTS_LOCK_HINT,
   costsLock,
   costTotal,
   EMPTY_PART,
@@ -110,7 +111,7 @@ export function CostsFormScreen({ navigation, route }: RepairsScreenProps<'Costs
     <FormScreen
       title="Costs and parts"
       plate={ticket.vehiclePlate}
-      hint={locks ? 'Saving locks the ticket again. Another unlock is needed to change costs after this.' : 'The Admin and the history see what you save.'}
+      hint={locks ? COSTS_LOCK_HINT : 'The Admin and the history see what you save.'}
       action={{ label: locks ? 'Save and lock' : 'Save', onPress: () => void send(), disabled: busy }}
       onCancel={cancel}
       guard={guard}
