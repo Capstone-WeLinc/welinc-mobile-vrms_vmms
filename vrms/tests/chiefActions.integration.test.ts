@@ -1,4 +1,4 @@
-import { calendarWeeks, chiefActions, dayOffset, dayPickable, dayText, dueAtOf, dueBody, dueDateError, isoWithOffset, lateBarActions, quickDuePicks, stepDay, stepTime, teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText, timeText } from '../logic/chiefActions';
+import { automaticDueLine, calendarWeeks, chiefActions, dayOffset, dayPickable, dayText, dueAtOf, dueBody, dueDateError, isoWithOffset, lateBarActions, quickDuePicks, stepDay, stepTime, teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText, timeText } from '../logic/chiefActions';
 import type { RosterRow } from '../logic/decisions';
 import { menuItems } from '../logic/ticketRules';
 import type { TicketDetail, VrmsPermissions } from '../types';
@@ -112,5 +112,20 @@ describe('due date calendar (R10)', () => {
     expect(dayPickable(-1)).toBe(false);
     expect(dayPickable(90)).toBe(true);
     expect(dayPickable(91)).toBe(false);
+  });
+});
+
+describe('Move due date matches the web (QA)', () => {
+  it("follows the ticket's own can.editDueDate (garage scoped) over the key", () => {
+    expect(chiefActions(ticket({ can: { assign: true, editDueDate: false } as unknown as TicketDetail['can'] }), CHIEF).moveDue).toBe(false);
+    expect(chiefActions(ticket({ can: { assign: false, editDueDate: true } as unknown as TicketDetail['can'] }), perms([])).moveDue).toBe(true);
+    // A held ticket's date follows the hold
+    expect(chiefActions(ticket({ status: 'ON_HOLD', can: { editDueDate: true } as unknown as TicketDetail['can'] }), CHIEF).moveDue).toBe(false);
+  });
+
+  it("says where the automatic date comes from, as the web's preview", () => {
+    expect(automaticDueLine({ source: 'PRIORITY', priorityHours: 24, issueHours: 0, escalated: false })).toBe('From its priority: 24 h.');
+    expect(automaticDueLine({ source: 'ISSUE_TYPE', priorityHours: 24, issueHours: 6.5, escalated: false })).toBe('From its issues: 6.5 h of work.');
+    expect(automaticDueLine({ source: 'ISSUE_TYPE', priorityHours: 8, issueHours: 6.5, escalated: true })).toBe('Its usual time has passed, so it is due 8 h from now.');
   });
 });
