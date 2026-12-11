@@ -58,6 +58,7 @@ import { CheckedRows } from '../components/CheckedRows';
 import { TeamView } from './TeamView';
 import { ToCheckView } from './ToCheckView';
 import { FreshnessCaption } from '../components/FreshnessCaption';
+import { formatClock, formatDay, formatWeekday } from '../logic/format';
 
 // VRMS spec 0035 child 0002, K6 (AC-7 to AC-11): the Repairs tab's home. Big title, search,
 // the tab strip from the permission keys, To do in three sections, Waiting cards, Done by week.
@@ -384,7 +385,7 @@ function SentBackRow({ ticket, detail, onPress }: { ticket: TicketView; detail: 
 }
 
 /** "Mon 14:20" */
-const time = (iso: string) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
+const time = (iso: string) => `${formatWeekday(iso)} ${formatClock(iso)}`;
 
 function Waiting({
   cards,
@@ -508,7 +509,7 @@ function DoneRow({ ticket, onPress, weekday = false }: { ticket: TicketView; onP
         </View>
       </View>
       {ticket.closedAt ? (
-        <Text style={styles.date}>{new Date(ticket.closedAt).toLocaleDateString('en-GB', weekday ? { weekday: 'short' } : { day: 'numeric', month: 'short' })}</Text>
+        <Text style={styles.date}>{weekday ? formatWeekday(ticket.closedAt) : formatDay(ticket.closedAt)}</Text>
       ) : null}
     </Row>
   );

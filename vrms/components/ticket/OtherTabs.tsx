@@ -26,6 +26,7 @@ import { mechanicWithOrigin } from '../../logic/garagePick';
 import { Sheet, type SheetHandle } from '../../ui/Sheet';
 import { TOUCH, type, ui } from '../../ui/tokens';
 import { ZoomableImage } from '../../ui/ZoomableImage';
+import { formatClock, formatDay, formatDayTime, formatWeekday } from '../../logic/format';
 
 // VRMS spec 0035 child 0002, T2e Photos, Info and History (AC-15, AC-16).
 
@@ -110,12 +111,12 @@ export function AddPhotoSheet({ sheetRef, group, onPick }: { sheetRef: React.Ref
 
 function photoWhen(iso: string, now: Date = new Date()): string {
   const at = new Date(iso);
-  const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const time = formatClock(at);
   const day = new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   if (day === today) return `Today, ${time}`;
   if (today - day === 86_400_000) return `Yesterday, ${time}`;
-  return `${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`;
+  return `${formatDay(at)}, ${time}`;
 }
 
 export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { userId: string; ticketId: string; pages: Page[]; startKey: string | null; onClose: () => void }) {
@@ -308,7 +309,7 @@ export function InfoTab({ ticket }: { ticket: TicketView | TicketDetail }) {
       { label: 'Priority', value: priorityLabel(ticket.priority) },
       {
         label: 'Due',
-        value: ticket.dueAt ? new Date(ticket.dueAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) : null,
+        value: ticket.dueAt ? `${formatWeekday(ticket.dueAt)}, ${formatDayTime(ticket.dueAt)}` : null,
         note: ticket.dueAtSource === 'MANUAL' ? 'Set by hand' : ticket.dueAtSource ? `Set by priority, ${priorityLabel(ticket.priority)}` : null,
         late: Boolean(lateText(ticket)),
       },
@@ -404,7 +405,7 @@ export function HistoryTab({ ticket, userId, offline, initial }: { ticket: Ticke
             return (
               <Card key={row.id} style={styles.past}>
                 <View style={styles.pastHead}>
-                  <Text style={styles.pastDate}>{new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</Text>
+                  <Text style={styles.pastDate}>{formatDay(at, true)}</Text>
                   <Text style={type.cap}>{monthsAgo(at)}</Text>
                   {row.issues[0]?.categoryName ? (
                     <Text style={[styles.area, same && styles.areaSame]} maxFontSizeMultiplier={1.3}>

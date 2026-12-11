@@ -1,6 +1,6 @@
 import type { TicketDetail, VrmsPermissions } from '../types';
 import type { RosterRow } from './decisions';
-import { firstName } from './format';
+import { firstName, formatClock, formatDay, formatWeekday } from './format';
 import { fromLabel, garageFirst, type TicketGarage } from './garagePick';
 import { lateText } from './myTickets';
 import { hasKey } from './permissions';
@@ -177,12 +177,12 @@ export function dayPickable(offset: number): boolean {
   return offset >= 0 && offset <= MAX_DUE_DAYS;
 }
 
-/** The day stepper's text: "Today", "Tomorrow", else "Mon 8 Dec". */
+/** The day stepper's text: "Today", "Tomorrow", else "Mon, Dec 8". */
 export function dayText(offset: number, now: Date = new Date()): string {
   if (offset === 0) return 'Today';
   if (offset === 1) return 'Tomorrow';
   const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
-  return day.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return `${formatWeekday(day)}, ${formatDay(day)}`;
 }
 
 /** "17:00". */
@@ -207,11 +207,9 @@ export function dueDateError(at: Date, now: Date = new Date()): string | null {
   return null;
 }
 
-/** "Mon 8 Dec, 17:00". */
+/** "Mon, Dec 8, 17:00". */
 export function dueText(at: Date): string {
-  const day = at.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-  const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
-  return `${day}, ${time}`;
+  return `${formatWeekday(at)}, ${formatDay(at)}, ${formatClock(at)}`;
 }
 
 /** Reasons a chief gives most; a tap fills the box, which they can still change. */

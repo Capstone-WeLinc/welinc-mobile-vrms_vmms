@@ -23,3 +23,17 @@ test("money is pesos with two decimals and grouped thousands", () => {
   expect(formatPeso(0)).toBe("₱0.00");
   expect(formatPeso(-20)).toBe("-₱20.00");
 });
+
+test("weekdays and the chief's due text use the same parts", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { dueText, dayText } = require("../logic/chiefActions") as typeof import("../logic/chiefActions");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { formatWeekday, dueLabel, ago } = require("../logic/format") as typeof import("../logic/format");
+  const monday = new Date(2026, 11, 7, 17, 0);
+  expect(formatWeekday(monday)).toBe("Mon");
+  expect(formatWeekday(monday, true)).toBe("Monday");
+  expect(dueText(monday)).toBe("Mon, Dec 7, 17:00");
+  expect(dayText(3, new Date(2026, 11, 4))).toBe("Mon, Dec 7");
+  expect(dueLabel(monday.toISOString())).toBe("Due Dec 7, 17:00");
+  expect(ago(new Date(2026, 11, 2).toISOString(), new Date(2026, 11, 7))).toBe("Dec 2");
+});

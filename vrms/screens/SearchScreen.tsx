@@ -13,6 +13,7 @@ import { useVrmsSession } from '../session';
 import type { TicketPage, TicketView } from '../types';
 import { Card, Divider, DueTag, EmptyState, IconButton, OfflinePill, Plate, Row, SectionHead, StatusPill } from '../ui/primitives';
 import { TOUCH, radius, type, ui } from '../ui/tokens';
+import { formatDay } from '../logic/format';
 
 // VRMS spec 0035 child 0002, AC-12: one field over the cached To do, Waiting and Done (plate,
 // repair number, issue text), grouped by tab; online, older closed tickets from the server's
@@ -143,7 +144,7 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
                       </Text>
                       {group.key === 'done' ? <Text style={styles.done}>{doneLine(ticket)}</Text> : null}
                     </View>
-                    {group.key === 'toDo' ? <DueTag pill={duePill(ticket)} /> : ticket.closedAt ? <Text style={type.cap}>{new Date(ticket.closedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</Text> : null}
+                    {group.key === 'toDo' ? <DueTag pill={duePill(ticket)} /> : ticket.closedAt ? <Text style={type.cap}>{formatDay(ticket.closedAt)}</Text> : null}
                   </Row>
                 </View>
               ))}

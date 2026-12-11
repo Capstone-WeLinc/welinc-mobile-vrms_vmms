@@ -22,6 +22,7 @@ import { haptic, showQueued, showToast } from '../ui/feedback';
 import { Button, EmptyState, IconButton, Plate, SkeletonRows } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
 import { TOUCH, type, ui } from '../ui/tokens';
+import { formatClock, formatDay } from '../logic/format';
 
 // VRMS spec 0044 AC-46 and AC-47: one guide, read only. The saved copy shows at once (and offline,
 // "As of {time}"); the server's replaces it. Editing stays on the web.
@@ -284,8 +285,8 @@ function FixView({ navigation, route, context }: Props & { context: Context | nu
   );
 }
 
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-const asOf = (iso: string) => `${day(iso)}, ${new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+const day = (iso: string) => formatDay(iso);
+const asOf = (iso: string) => `${formatDay(iso)}, ${formatClock(iso)}`;
 
 function Callout({ icon: Icon, bg, fg, title, body }: { icon: typeof Flag; bg: string; fg: string; title: string; body?: string | null }) {
   return (

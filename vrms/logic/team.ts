@@ -3,6 +3,7 @@ import type { TicketView } from '../types';
 import type { RosterRow } from './decisions';
 import { statusLabel } from './moves';
 import { byDue } from './myTickets';
+import { formatClock, formatDay } from './format';
 
 // D4b M1: the chief's Team part, worked out from the same two reads as the web chief dashboard:
 // every open ticket and the mechanic roster, joined on the mechanic id (never the name).
@@ -97,15 +98,15 @@ export type CheckedRow = {
   mechanics?: { id: string; name: string }[];
 };
 
-/** "Ana · verified by you 11:20" today, "… 2 Dec" before that. */
+/** "Ana · verified by you 11:20" today, "… Dec 2" before that. */
 export function checkedLine(row: CheckedRow, now: Date = new Date()): string {
   const at = row.verifiedAt ?? row.closedAt;
   const date = at ? new Date(at) : null;
   const when = !date
     ? ''
     : date.toDateString() === now.toDateString()
-      ? ` ${date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
-      : ` ${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+      ? ` ${formatClock(date)}`
+      : ` ${formatDay(date)}`;
   const who = (row.mechanics ?? []).map((one) => one.name.trim().split(/\s+/)[0]).join(', ');
   return who ? `${who} · verified by you${when}` : `Verified by you${when}`;
 }

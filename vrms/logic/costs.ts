@@ -1,4 +1,5 @@
 import type { TicketDetail } from '../types';
+import { formatPeso } from './format';
 
 // QA (defense build): the chief edits costs and parts on the phone, with the web's rules
 // (welinc-web-vrms CostsSection and nextAction.canEditCosts) and its route, PATCH
@@ -119,7 +120,7 @@ export function costBody(form: CostForm, updatedAt: string) {
 
 /** "₱7,670.00": money always with 2 decimals (VRMS design rules). */
 export function pesoText(value: number): string {
-  return `₱${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return formatPeso(value);
 }
 
 export function sameCostForm(a: CostForm, b: CostForm): boolean {

@@ -222,7 +222,7 @@ describe("H3 due chip on the ticket header", () => {
     expect(chip(at(4, 17))).toEqual({ tone: "plain", text: "Due tomorrow, 17:00" });
     expect(chip(at(4, 17), at(3, 9))).toEqual({ tone: "soon", text: "Due tomorrow, 17:00" });
     expect(chip(at(5, 9))).toEqual({ tone: "plain", text: "Due Sat, 09:00" });
-    expect(chip(at(14, 9))).toEqual({ tone: "plain", text: "Due 14 Dec" });
+    expect(chip(at(14, 9))).toEqual({ tone: "plain", text: "Due Dec 14" });
   });
 
   it("is hidden with no date or once the ticket is finished", () => {

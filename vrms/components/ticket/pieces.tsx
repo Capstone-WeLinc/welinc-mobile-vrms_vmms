@@ -2,10 +2,11 @@ import { Check } from 'lucide-react-native';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ui } from '../../ui/tokens';
+import { formatClock } from '../../logic/format';
 
 // VRMS spec 0035 child 0002: the pieces the ticket, the send flow and the chief's review share.
 
-const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+const clock = (iso: string) => formatClock(iso);
 
 /** A square photo with the time it was taken (or a word such as "Waiting") on it. */
 export function PhotoTile({ uri, at, note, size, dim = false, label, onPress }: { uri: string; at?: string | null; note?: string | null; size: number; dim?: boolean; label: string; onPress?: () => void }) {

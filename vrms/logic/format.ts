@@ -1,20 +1,18 @@
-/** A due date on the phone: "Due 3 Dec, 14:00", or null. */
+/** A due date on the phone: "Due Dec 3, 14:00", or null. */
 export function dueLabel(dueAt: string | null): string | null {
   if (!dueAt) return null;
   const date = new Date(dueAt);
   if (Number.isNaN(date.getTime())) return null;
-  const day = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  const time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  return `Due ${day}, ${time}`;
+  return `Due ${formatDay(date)}, ${formatClock(date)}`;
 }
 
-/** "5 min ago", "3 h ago", else the day ("2 Dec"). */
+/** "5 min ago", "3 h ago", else the day ("Dec 2"). */
 export function ago(at: string, now: Date = new Date()): string {
   const minutes = Math.max(0, Math.round((now.getTime() - new Date(at).getTime()) / 60_000));
   if (minutes < 1) return 'just now';
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
-  return hours < 24 ? `${hours} h ago` : new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return hours < 24 ? `${hours} h ago` : formatDay(at);
 }
 
 /** "Juan dela Cruz" is "JC". */
@@ -41,6 +39,16 @@ export function formatDay(at: string | Date, year = false): string {
   if (!date) return '';
   const day = `${MONTHS[date.getMonth()]} ${date.getDate()}`;
   return year ? `${day}, ${date.getFullYear()}` : day;
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+/** "Mon"; with `long`, "Monday". */
+export function formatWeekday(at: string | Date, long = false): string {
+  const date = asDate(at);
+  if (!date) return '';
+  const name = WEEKDAYS[date.getDay()]!;
+  return long ? name : name.slice(0, 3);
 }
 
 /** "10:25", 24 hour. */
