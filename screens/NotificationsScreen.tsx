@@ -176,11 +176,13 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
       const item = row.item;
       const scheduleId = item.actionTarget?.type === "MAINTENANCE_SCHEDULE" ? item.actionTarget.id : item.scheduleId;
       const plate = scheduleId ? plates[scheduleId] : undefined;
+      const eventLabel = item.kind === "GENERAL" ? item.title : labels[item.kind];
+      const isCritical = item.kind === "CRITICAL_ESCALATION";
       return (
         <Pressable
           style={({ pressed }) => [styles.item, pressed && styles.pressed]}
           accessibilityRole="button"
-          accessibilityLabel={`${unread ? "Unread" : "Read"}. ${item.kind === "CRITICAL_ESCALATION" ? "Critical alert. " : ""}${plate ? `${plate}. ` : ""}${labels[item.kind]}. ${item.message}${item.scheduleId ? ". Open work order." : ""}`}
+          accessibilityLabel={`${unread ? "Unread" : "Read"}. ${isCritical ? "Critical alert. " : ""}${plate ? `${plate}. ` : ""}${eventLabel}. ${item.message}${item.scheduleId ? ". Open work order." : ""}`}
           onPress={() => {
             leaveNew(row.key);
             onOpen(item);
@@ -190,8 +192,8 @@ export function NotificationsScreen({ notifications, loading, error, onRefresh, 
           <View style={styles.flex}>
             <View style={styles.titleLine}>
               {plate ? <Plate plate={plate} /> : null}
-              <Text numberOfLines={1} style={[styles.event, unread && styles.eventUnread, item.kind === "CRITICAL_ESCALATION" && styles.criticalLabel]}>
-                {labels[item.kind]}
+              <Text numberOfLines={1} style={[styles.event, unread && styles.eventUnread, isCritical && styles.criticalLabel]}>
+                {eventLabel}
               </Text>
               <Text style={styles.when}>{time(item.createdAt, inNew)}</Text>
             </View>
