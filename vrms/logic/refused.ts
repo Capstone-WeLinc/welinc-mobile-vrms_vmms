@@ -13,6 +13,10 @@ const TITLES: Record<string, string> = {
   'knowledge.not_followed': 'Why you didn’t follow the guide',
   'time.start': 'Clock started',
   'time.pause': 'Clock paused',
+  // Spec 0049
+  'hold.start': 'Put on hold',
+  'hold.resume': 'Resume',
+  'hold.date': 'Hold date changed',
 };
 
 /** What a Not applied change was, in the mechanic's words: "Step ticked: Bleed the brake lines". */

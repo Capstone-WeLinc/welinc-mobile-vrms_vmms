@@ -7,7 +7,10 @@ import {
   LATER_TIME_REASON,
   checklistDecision,
   failureOutcome,
+  holdDecision,
   moveDecision,
+  moveOf,
+  HOLD_KINDS,
   nextTryAt,
   type MovePayload,
   type OutboxRow,
@@ -15,6 +18,9 @@ import {
   type StepPayload,
   type ChecklistPayload,
   type FeedbackPayload,
+  type HoldDatePayload,
+  type HoldResumePayload,
+  type HoldStartPayload,
   type PhotoMovePayload,
   type PhotoRemovePayload,
   type SuggestionPayload,
@@ -81,6 +87,13 @@ export interface ReplayApi {
   startTime?(ticketId: string, body: TimeStartPayload): Promise<TimeStartResponse>;
   /** `POST /vrms/repairs/:id/time/pause`. */
   pauseTime?(ticketId: string, body: TimePausePayload): Promise<TimePauseResponse>;
+  // Spec 0049, AC-22: each answers the ticket in full
+  /** `POST /vrms/repairs/:id/holds`. */
+  startHold?(ticketId: string, body: HoldStartPayload & { lastUpdatedAt: string }): Promise<TicketDetail>;
+  /** `POST /vrms/repairs/:id/holds/current/resume`. */
+  resumeHold?(ticketId: string, body: HoldResumePayload & { lastUpdatedAt: string }): Promise<TicketDetail>;
+  /** `PATCH /vrms/repairs/:id/holds/current`. */
+  changeHoldDate?(ticketId: string, body: HoldDatePayload & { lastUpdatedAt: string }): Promise<TicketDetail>;
   /** Called when the server paused another truck during a start or status move. */
   onClockSwitched?(switched: TimeSwitched): void;
 }
@@ -131,7 +144,7 @@ async function replayTicket(
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!;
     // AC-6 & spec 0039 AC-13: a move or time row after a move that was not applied is not applied either
-    if (moveFailed && (row.kind === 'ticket.status' || row.kind === 'time.start' || row.kind === 'time.pause')) {
+    if (moveFailed && (row.kind === 'ticket.status' || row.kind === 'time.start' || row.kind === 'time.pause' || HOLD_KINDS.has(row.kind))) {
       await store.notApplied(row.id, LATER_MOVE_REASON);
       result.notApplied += 1;
       continue;
@@ -173,9 +186,10 @@ async function replayTicket(
       }
       await store.notApplied(row.id, ending.reason);
       result.notApplied += 1;
-      if (row.kind === 'ticket.status') {
+      const move = moveOf(row);
+      if (move) {
+        // Spec 0049: a refused hold start or resume is a refused move too
         moveFailed = true;
-        const move = JSON.parse(row.payload) as MovePayload;
         if (typeof move.clockEntryId === 'string') failedEntryIds.add(move.clockEntryId);
       } else if (row.kind === 'time.start') {
         // Standalone time.start failure blocks only pauses for its entryId, never later moves/ticks/photos
@@ -238,6 +252,90 @@ async function sendTimeStart(
   }
 }
 
+/**
+ * Spec 0039, Part 1.4: the move was already done (started or resumed on the web, or the answer was
+ * lost on the way). A move that carried a clock start still starts that clock.
+ */
+async function alreadyDone(
+  owner: string,
+  row: OutboxRow,
+  payload: MovePayload,
+  current: TicketDetail,
+  rows: OutboxRow[],
+  index: number,
+  store: OutboxStore,
+  api: ReplayApi,
+): Promise<SendOutcome> {
+  if (payload.status === 'IN_PROGRESS' && typeof payload.clockEntryId === 'string' && typeof payload.clockAt === 'string') {
+    const startPayload: TimeStartPayload = {
+      entryId: payload.clockEntryId,
+      at: payload.clockAt,
+      source: payload.clockSource ?? 'PHONE',
+    };
+    try {
+      await sendTimeStart(owner, row, startPayload, rows, index, store, api);
+      return { kind: 'done' };
+    } catch (error) {
+      const failure = failureOf(error);
+      const ending = failureOutcome('time.start', failure.status, failure.message, failure.code);
+      if (ending.outcome === 'retry') throw error;
+      await store.saveDetail(owner, current);
+      if (ending.outcome === 'done') return { kind: 'done' };
+      await store.notApplied(row.id, ending.reason);
+      return { kind: 'not_applied', failedEntryId: startPayload.entryId };
+    }
+  }
+  await store.saveDetail(owner, current);
+  return { kind: 'done' };
+}
+
+/**
+ * Spec 0049, AC-22: a hold start, resume or date change. Read the ticket just before the send for
+ * its status, its open hold and a fresh `updatedAt`, as a status move does.
+ */
+async function sendHold(
+  owner: string,
+  row: OutboxRow,
+  rows: OutboxRow[],
+  index: number,
+  store: OutboxStore,
+  api: ReplayApi,
+): Promise<SendOutcome> {
+  const kind = row.kind as 'hold.start' | 'hold.resume' | 'hold.date';
+  const payload = JSON.parse(row.payload) as Record<string, unknown>;
+  const current = await api.readTicket(row.target_id);
+  const decision = holdDecision(kind, payload as { expectedAt?: string }, current);
+  const move = moveOf(row);
+  if (decision.action === 'done') {
+    if (move) return alreadyDone(owner, row, move, current, rows, index, store, api);
+    await store.saveDetail(owner, current);
+    return { kind: 'done' };
+  }
+  if (decision.action === 'not_applied') {
+    await store.saveDetail(owner, current);
+    await store.notApplied(row.id, decision.reason);
+    // A refused date change leaves the later moves alone; a refused start or resume stops them
+    return { kind: 'not_applied', blockMoves: move !== null, failedEntryId: move?.clockEntryId };
+  }
+  const body = { ...payload, lastUpdatedAt: current.updatedAt };
+  let updated: TicketDetail;
+  if (kind === 'hold.start') {
+    if (!api.startHold) throw new Error('startHold is not configured');
+    updated = await api.startHold(row.target_id, body as HoldStartPayload & { lastUpdatedAt: string });
+  } else if (kind === 'hold.resume') {
+    if (!api.resumeHold) throw new Error('resumeHold is not configured');
+    updated = await api.resumeHold(row.target_id, body as HoldResumePayload & { lastUpdatedAt: string });
+  } else {
+    if (!api.changeHoldDate) throw new Error('changeHoldDate is not configured');
+    updated = await api.changeHoldDate(row.target_id, body as HoldDatePayload & { lastUpdatedAt: string });
+  }
+  await store.saveDetail(owner, updated);
+  if (updated.clockSwitched) {
+    await syncSwitched(owner, updated.clockSwitched, move?.clockAt ?? updated.updatedAt, store, api);
+  }
+  return { kind: 'done' };
+}
+
 /** Sends one row. Answers `not_applied` when the replay check refused it (already recorded). */
 async function sendRow(
   owner: string,
@@ -258,30 +356,7 @@ async function sendRow(
     // AC-6: read the ticket just before the send, for its status and fresh updatedAt
     const current = await api.readTicket(row.target_id);
     const decision = moveDecision(row.base_status, payload.status, current.status);
-    if (decision.action === 'done') {
-      // Spec 0039, Part 1.4: move was already done (e.g. started on web), keep the clock start
-      if (payload.status === 'IN_PROGRESS' && typeof payload.clockEntryId === 'string' && typeof payload.clockAt === 'string') {
-        const startPayload: TimeStartPayload = {
-          entryId: payload.clockEntryId,
-          at: payload.clockAt,
-          source: payload.clockSource ?? 'PHONE',
-        };
-        try {
-          await sendTimeStart(owner, row, startPayload, rows, index, store, api);
-          return { kind: 'done' };
-        } catch (error) {
-          const failure = failureOf(error);
-          const ending = failureOutcome('time.start', failure.status, failure.message, failure.code);
-          if (ending.outcome === 'retry') throw error;
-          await store.saveDetail(owner, current);
-          if (ending.outcome === 'done') return { kind: 'done' };
-          await store.notApplied(row.id, ending.reason);
-          return { kind: 'not_applied', failedEntryId: startPayload.entryId };
-        }
-      }
-      await store.saveDetail(owner, current);
-      return { kind: 'done' };
-    }
+    if (decision.action === 'done') return alreadyDone(owner, row, payload, current, rows, index, store, api);
     if (decision.action === 'not_applied') {
       await store.saveDetail(owner, current);
       await store.notApplied(row.id, decision.reason);
@@ -298,6 +373,7 @@ async function sendRow(
     }
     return { kind: 'done' };
   }
+  if (HOLD_KINDS.has(row.kind)) return sendHold(owner, row, rows, index, store, api);
   if (row.kind === 'time.start') {
     const payload = JSON.parse(row.payload) as TimeStartPayload;
     await sendTimeStart(owner, row, payload, rows, index, store, api);

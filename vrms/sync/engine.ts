@@ -114,6 +114,19 @@ export const liveApi: ReplayApi = {
     const { data } = await vrmsApi.post<TimePauseResponse>(`/vrms/repairs/${ticketId}/time/pause`, body);
     return data;
   },
+  // Spec 0049, AC-22
+  async startHold(ticketId, body) {
+    const { data } = await vrmsApi.post<TicketDetail>(`/vrms/repairs/${ticketId}/holds`, body);
+    return data;
+  },
+  async resumeHold(ticketId, body) {
+    const { data } = await vrmsApi.post<TicketDetail>(`/vrms/repairs/${ticketId}/holds/current/resume`, body);
+    return data;
+  },
+  async changeHoldDate(ticketId, body) {
+    const { data } = await vrmsApi.patch<TicketDetail>(`/vrms/repairs/${ticketId}/holds/current`, body);
+    return data;
+  },
   onClockSwitched(switched: TimeSwitched) {
     if (locallyNotifiedSwitches.delete(switched.entryId)) return;
     showToast(switched.plate ? `Paused ${switched.plate}` : 'Paused your other clock');

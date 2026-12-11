@@ -12,6 +12,7 @@ import {
 } from '../repositories/ticketCache';
 import { runLimited } from '../sync/runLimited';
 import type { KnowledgeEntryDetail, KnownFixRow, KnownFixSystem, TicketDetail, TicketPage, TransferQueue, VrmsPermissions } from '../types';
+import type { HoldReasonOption } from '../logic/hold';
 import { vrmsApi } from './client';
 
 // VRMS spec 0035 child 0002: the reads the redesigned Repairs tab adds, each writing the cache
@@ -129,4 +130,26 @@ export async function prefetchTransferOptions(now: Date = new Date()): Promise<v
   const saved = await readTransferOptions();
   if (saved && now.getTime() - new Date(saved.savedAt).getTime() < OPTIONS_FRESH_MS) return;
   await fetchTransferOptions();
+}
+
+// Spec 0049, AC-22: the hold reasons, kept for the Put on hold form offline. `code` may be absent
+// from an older server; logic/hold.ts reads the built in names then.
+export type HoldReasons = { reasons: HoldReasonOption[]; savedAt: string };
+
+export async function fetchHoldReasons(): Promise<HoldReasons> {
+  const { data } = await vrmsApi.get<HoldReasonOption[]>('/vrms/lookups/hold_reason');
+  const saved = { reasons: data, savedAt: new Date().toISOString() };
+  await writeMeta('vrms_hold_reasons', saved).catch(() => undefined);
+  return saved;
+}
+
+export function readHoldReasons(): Promise<HoldReasons | null> {
+  return readMeta<HoldReasons>('vrms_hold_reasons').catch(() => null);
+}
+
+/** Beside the transfer options, so Put on hold opens offline. */
+export async function prefetchHoldReasons(now: Date = new Date()): Promise<void> {
+  const saved = await readHoldReasons();
+  if (saved && now.getTime() - new Date(saved.savedAt).getTime() < OPTIONS_FRESH_MS) return;
+  await fetchHoldReasons();
 }

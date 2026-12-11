@@ -1,5 +1,5 @@
 import { vrmsApi } from '../api/client';
-import { prefetchKnowledgeEntries, prefetchTransferOptions } from '../api/endpoints';
+import { prefetchHoldReasons, prefetchKnowledgeEntries, prefetchTransferOptions } from '../api/endpoints';
 import { idsNeedingDetail, saveDetail } from '../repositories/ticketCache';
 import type { TicketDetail } from '../types';
 import { runLimited } from './runLimited';
@@ -17,6 +17,7 @@ export function prefetchDetails(ownerUserId: string): Promise<unknown> {
   if (running) return running;
   running = (async () => {
     await prefetchTransferOptions().catch(() => undefined);
+    await prefetchHoldReasons().catch(() => undefined);
     const ids = await idsNeedingDetail(ownerUserId, PREFETCH_LIMIT);
     await runLimited(ids, PREFETCH_PARALLEL, async (id) => {
       const { data } = await vrmsApi.get<TicketDetail>(`/vrms/repairs/${id}`);

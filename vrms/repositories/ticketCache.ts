@@ -47,6 +47,7 @@ export type VrmsMetaKey =
   | 'vrms_transfers_meta'
   | 'vrms_recent_people'
   | 'vrms_transfer_options'
+  | 'vrms_hold_reasons'
   | 'vrms_team'
   | 'vrms_garage_pick'
   | 'vrms_checked_by_you'
