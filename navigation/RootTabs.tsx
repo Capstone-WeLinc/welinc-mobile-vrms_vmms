@@ -31,6 +31,7 @@ export type ShellRender = {
   /** Profile > Personal details and Password and security (AC-33). */
   personalDetails: () => ReactNode;
   changePassword: () => ReactNode;
+  deleteAccount: () => ReactNode;
 };
 
 const ShellContext = createContext<ShellRender | null>(null);
@@ -94,6 +95,9 @@ function PersonalDetailsRoute() {
 function ChangePasswordRoute() {
   return <>{useShellRender().changePassword()}</>;
 }
+function DeleteAccountRoute() {
+  return <>{useShellRender().deleteAccount()}</>;
+}
 
 function DashboardTab() {
   return (
@@ -154,6 +158,7 @@ function ProfileTab() {
       <ProfileStack.Screen name="VmmsNotificationSettings" component={VmmsNotificationSettingsRoute} />
       <ProfileStack.Screen name="PersonalDetails" component={PersonalDetailsRoute} options={formOptions} />
       <ProfileStack.Screen name="ChangePassword" component={ChangePasswordRoute} options={formOptions} />
+      <ProfileStack.Screen name="DeleteAccount" component={DeleteAccountRoute} options={formOptions} />
     </ProfileStack.Navigator>
   );
 }

@@ -111,7 +111,7 @@ VRMS also keeps per-person metadata in `sync_metadata` under `vrms_*` keys:
 - `vrms_permissions`: last `GET /vrms/permissions/me` reply (`keys`, `version`, `modules`, `inRoster`, and `garages`).
 - `vrms_garage_pick`: the garage id picked on To check and Team (`""` for all garages). Remembered per person and cleared on sign out or person switch; if the person loses access to that garage, the picker falls back to all garages. While a single garage is picked, To check and Team do not overwrite the all-garages cache (`in_signoff` and `vrms_team`); offline, the phone filters the cached all-garages lists by that pick.
 - `vrms_transfers_meta` (`waitingCount`, `fetchedAt`), `vrms_team` (last all-garages open tickets and roster snapshot), `vrms_checked_by_you` (first page of jobs the chief verified), `vrms_inbox_page` (first page of grouped VRMS inbox items for offline fallback).
-- `vrms_last_worked_ticket` (working-on bar fallback when no clock runs), `vrms_suggestions_local` (dismissed or sent suggestions by issue id), `vrms_transfer_options` (cached transfer reasons and available mechanics), `vrms_recent_people` (recently suggested mechanic ids), `vrms_hold_reasons` (hold reasons, so Put on hold opens offline), `vrms_not_followed` (the "why not" reason this phone last gave per issue, since the server doesn't send it back), `vrms_send_draft_<ticketId>` (unsent Send for verification answers), and `vrms_review_marks_<ticketId>` (issue review marks for the current verification pass).
+- `vrms_last_worked_ticket` (working-on bar fallback when no clock runs), `vrms_suggestions_local` (dismissed or sent suggestions by issue id), `vrms_transfer_options` (cached transfer reasons and available mechanics), `vrms_recent_people` (recently suggested mechanic ids), `vrms_hold_reasons` (hold reasons, so Put on hold opens offline), `vrms_not_followed` (the "why not" reason this phone last gave per issue, since the server doesn't send it back), `vrms_send_draft_<ticketId>` (unsent Send for verification answers), `vrms_review_marks_<ticketId>` (issue review marks for the current verification pass), and `vrms_photos_<ticketId>` (the ticket's last read Before and After photo list, `items`, `canAdd`, `fetchedAt`).
 
 ### VRMS outbox kinds and replay rules
 
@@ -147,6 +147,14 @@ rejecting a hold) are never queued and require a connection.
   reasons (if older than 12 h), and linked knowledge entries.
 - Queued photos live in `documentDirectory/vrms-outbox/<id>.jpg` and are deleted when
   sent, cancelled, removed or when the queue is cleared.
+- Stored photos (already on the server) show offline: each list read (`useTicketPhotos`, and the
+  prefetch for Assigned, In progress, On hold and For verification tickets) is kept under
+  `vrms_photos_<ticketId>`, and a copy of each thumbnail is saved to
+  `documentDirectory/vrms-photos/<attachmentId>.jpg` (the signed links change on every read, so the
+  image cache can't serve them offline). The folder is deleted by `clearUserData`.
+- A move's photo rule (`blockedBy`) counts queued photos and those stored photos, since the cached
+  moves may be older than the upload. After a photo upload the ticket is read twice; if both reads
+  fail, the cached ticket drops the rule that photo meets and the failure is reported to monitoring.
 - Rows belong to one person. A sign out the person chose deletes them (after a warning);
   one forced by the session ending keeps them; another person signing in on the phone
   gets an empty cache and queue.

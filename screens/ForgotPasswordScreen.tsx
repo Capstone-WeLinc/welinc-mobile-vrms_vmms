@@ -17,7 +17,7 @@ interface ForgotPasswordScreenProps {
 type RecoveryStep = "request" | "verify" | "newPassword" | "complete";
 
 const RESEND_SECONDS = 60;
-const PASSWORD_REQUIREMENTS = [
+export const PASSWORD_REQUIREMENTS = [
   {
     id: "length",
     label: "At least 8 characters",

@@ -99,7 +99,30 @@ export type EmailVerificationChallenge = {
   email: string;
   resendAfter: string;
 };
-type MobileLoginResponse = LoginResponse | EmailVerificationChallenge;
+/** A first sign in with a temporary password: no tokens until the person sets their own (welinc-auth). */
+export type SetPasswordChallenge = {
+  status: "SET_PASSWORD_REQUIRED";
+  email: string;
+};
+type MobileLoginResponse = LoginResponse | EmailVerificationChallenge | SetPasswordChallenge;
+
+/** What a sign in can answer before the person is in. */
+export type LoginStep = EmailVerificationChallenge | SetPasswordChallenge;
+
+export function isSetPasswordChallenge(value: unknown): value is SetPasswordChallenge {
+  return typeof value === "object" && value !== null && (value as { status?: unknown }).status === "SET_PASSWORD_REQUIRED";
+}
+
+/** A welinc-auth error code and its attemptsLeft, if the answer has them. */
+export function authErrorCode(error: unknown): { status: number | null; code: string | null; attemptsLeft: number | null } {
+  if (!isAxiosError(error) || !error.response) return { status: null, code: null, attemptsLeft: null };
+  const data = (error.response.data ?? {}) as { code?: unknown; attemptsLeft?: unknown };
+  return {
+    status: error.response.status,
+    code: typeof data.code === "string" ? data.code : null,
+    attemptsLeft: typeof data.attemptsLeft === "number" ? data.attemptsLeft : null,
+  };
+}
 
 export class AuthService {
   private readonly api: AxiosInstance;
@@ -116,7 +139,7 @@ export class AuthService {
     installMobileAuthRefresh(this.api, apiBaseUrl);
   }
 
-  async login(email: string, password: string): Promise<AuthenticatedUser | EmailVerificationChallenge> {
+  async login(email: string, password: string): Promise<AuthenticatedUser | LoginStep> {
     try {
       const response = await this.api.post<MobileLoginResponse>("/auth/mobile/login", {
         email: email.trim().toLowerCase(),
@@ -125,6 +148,7 @@ export class AuthService {
         deviceName: `${Platform.OS} device`,
       });
       if ("challengeId" in response.data) return response.data;
+      if (isSetPasswordChallenge(response.data)) return response.data;
       await this.storeMobileSession(response.data);
       return response.data.user;
     } catch (error) {
@@ -146,6 +170,27 @@ export class AuthService {
       return response.data.user;
     } catch (error) {
       throw new Error(getAuthErrorMessage(error));
+    }
+  }
+
+  /**
+   * The first sign in: the temporary password from the email and the person's own, then signed in
+   * like a normal mobile login. Errors keep their code (WRONG_CODE, CODE_EXPIRED, WEAK_PASSWORD).
+   */
+  async setFirstPassword(input: { email: string; temporaryPassword: string; newPassword: string }): Promise<AuthenticatedUser> {
+    try {
+      const response = await this.api.post<LoginResponse>("/auth/mobile/login/set-password", {
+        email: input.email.trim().toLowerCase(),
+        temporaryPassword: input.temporaryPassword,
+        newPassword: input.newPassword,
+        clientId: MOBILE_CLIENT_ID,
+        deviceName: `${Platform.OS} device`,
+      });
+      await this.storeMobileSession(response.data);
+      return response.data.user;
+    } catch (error) {
+      console.error("[Auth] Set password failed", isAxiosError(error) ? (error.response?.status ?? error.code) : "unknown");
+      throw error;
     }
   }
 
@@ -325,6 +370,22 @@ export class AuthService {
     await this.api.patch("/auth/profile/password", input, {
       headers: { Authorization: `Bearer ${token}` },
     });
+  }
+
+  /**
+   * Deletes the signed in person's own account at once (welinc-auth `POST
+   * /auth/profile/delete-account`). Every session ends; the caller clears the phone. Errors are
+   * thrown as they come (WRONG_PASSWORD, ACCOUNT_LOCKED, IS_SUITE_ADMIN, LAST_ADMIN, RATE_LIMITED).
+   */
+  async deleteOwnAccount(password: string): Promise<{ deletedAt: string }> {
+    const token = await this.profileToken();
+    if (!token) throw new Error("Please log in again.");
+    const response = await this.api.post<{ deletedAt: string }>(
+      "/auth/profile/delete-account",
+      { password },
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    return response.data;
   }
 
   async getChiefMechanics(): Promise<MobileUserSummary[]> {

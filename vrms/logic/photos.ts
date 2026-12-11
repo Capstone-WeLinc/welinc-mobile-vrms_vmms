@@ -97,3 +97,18 @@ export function keepSignedLink(shown: string | null | undefined, next: string, n
   const until = expiry ? Date.parse(expiry) : NaN;
   return Number.isFinite(until) && until - now > 60_000 ? shown : next;
 }
+
+/**
+ * QA (offline Start): a photo of `group` is on the server, so the move rule it meets no longer
+ * blocks. Used when the ticket read after an upload fails; the server still checks the move.
+ */
+export function withPhotoSent<T extends { moves?: { blockedBy?: string | null }[] }>(ticket: T, group: PhotoGroup): T {
+  const need = group === 'BEFORE' ? 'beforePhoto' : 'afterPhoto';
+  if (!ticket.moves?.some((move) => move.blockedBy === need)) return ticket;
+  return { ...ticket, moves: ticket.moves.map((move) => (move.blockedBy === need ? { ...move, blockedBy: null } : move)) };
+}
+
+/** Stored photos per group, for the move rule: the server's photos count as much as queued ones. */
+export function storedPhotoCounts(before: readonly unknown[], after: readonly unknown[]): Record<PhotoGroup, number> {
+  return { BEFORE: before.length, AFTER: after.length };
+}

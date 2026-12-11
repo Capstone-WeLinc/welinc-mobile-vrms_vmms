@@ -24,7 +24,8 @@ export function chiefActions(ticket: Pick<TicketDetail, 'status' | 'can'>, permi
   return {
     reassign: assign && REASSIGNABLE.includes(ticket.status),
     // Spec 0049, AC-12: a held ticket's date follows the hold (Change date), never a hand edit
-    moveDue: hasKey(permissions, 'ticket.due_date.edit') && !DONE.includes(ticket.status) && ticket.status !== 'ON_HOLD',
+    // QA: the ticket's own answer (garage scoped, as the web), the key only on an older cached copy
+    moveDue: (ticket.can?.editDueDate ?? hasKey(permissions, 'ticket.due_date.edit')) && !DONE.includes(ticket.status) && ticket.status !== 'ON_HOLD',
   };
 }
 
@@ -181,6 +182,17 @@ export function dueText(at: Date): string {
 }
 
 /** Reasons a chief gives most; a tap fills the box, which they can still change. */
+/** Hours as the web's preview says them ("36 h"). */
+export function dueHoursText(hours: number): string {
+  return `${Math.round(hours * 100) / 100} h`;
+}
+
+/** Spec 0030, AC-9: where the automatic date comes from, as the web's preview says it. */
+export function automaticDueLine(preview: { source: 'PRIORITY' | 'ISSUE_TYPE'; priorityHours: number; issueHours: number; escalated: boolean }): string {
+  if (preview.escalated) return `Its usual time has passed, so it is due ${dueHoursText(preview.priorityHours)} from now.`;
+  return preview.source === 'ISSUE_TYPE' ? `From its issues: ${dueHoursText(preview.issueHours)} of work.` : `From its priority: ${dueHoursText(preview.priorityHours)}.`;
+}
+
 export const DUE_REASONS = ['Waiting for parts', 'More work found', 'Mechanic out today', 'Shop is backed up'] as const;
 
 export function dueBody(at: Date, reason: string, updatedAt: string) {

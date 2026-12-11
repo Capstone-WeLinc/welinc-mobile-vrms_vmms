@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { vrmsApi } from '../api/client';
-import { failureParts, moveDueDate, rejectTransfer } from '../api/decisions';
-import { DEFAULT_DUE, dueAtOf, dueBody, dueDateError, DUE_REASONS, dueText, quickDuePicks, type DuePick } from '../logic/chiefActions';
+import { automaticDueDate, failureParts, moveDueDate, rejectTransfer, resetDueDate, type AutomaticDuePreview } from '../api/decisions';
+import { automaticDueLine, DEFAULT_DUE, dueAtOf, dueBody, dueDateError, DUE_REASONS, dueText, quickDuePicks, type DuePick } from '../logic/chiefActions';
 import { dueChip, hoursText } from '../logic/myTickets';
 import { useTicket } from '../hooks/useTicket';
 import { closeFieldOf, decisionFailure, declinedText } from '../logic/decisions';
@@ -290,9 +290,27 @@ export function DueDateFormScreen({ navigation, route }: RepairsScreenProps<'Due
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const { cancel, done, guard } = useFormExit(reason.trim().length > 0 || pick.offset !== DEFAULT_DUE.offset || pick.minutes !== DEFAULT_DUE.minutes);
+  // Spec 0030, AC-9 (as the web): a date set by hand can go back to the automatic one
+  const [mode, setMode] = useState<'manual' | 'automatic'>('manual');
+  const [preview, setPreview] = useState<AutomaticDuePreview | null>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const manual = ticket?.dueAtSource === 'MANUAL';
+  const ticketId = ticket?.id ?? null;
+  useEffect(() => {
+    if (!manual || !ticketId || offline) return;
+    let current = true;
+    automaticDueDate(ticketId).then(
+      (value) => current && setPreview(value),
+      () => current && setPreviewFailed(true),
+    );
+    return () => {
+      current = false;
+    };
+  }, [manual, offline, ticketId]);
+  const { cancel, done, guard } = useFormExit(reason.trim().length > 0 || mode !== 'manual' || pick.offset !== DEFAULT_DUE.offset || pick.minutes !== DEFAULT_DUE.minutes);
 
   if (!ticket) return <Loading title="Move due date" error={state.error} onRetry={() => void state.reload()} onCancel={cancel} />;
+  const automatic = manual && mode === 'automatic';
 
   const quick = quickDuePicks(now);
   const quickOn = quick.find((one) => one.pick.offset === pick.offset && one.pick.minutes === pick.minutes)?.id ?? null;
@@ -304,17 +322,20 @@ export function DueDateFormScreen({ navigation, route }: RepairsScreenProps<'Due
   const send = async () => {
     setTried(true);
     setFailure(null);
-    if (reasonError || atError) return haptic.warning();
+    if (reasonError || (!automatic && atError)) return haptic.warning();
     if (offline) {
       haptic.warning();
       return setFailure('Decisions need a connection');
     }
     setBusy(true);
     try {
-      const detail = await moveDueDate(ticket.id, dueBody(at, reason, ticket.updatedAt));
+      const detail = automatic
+        ? await resetDueDate(ticket.id, { reason: reason.trim(), lastUpdatedAt: ticket.updatedAt })
+        : await moveDueDate(ticket.id, dueBody(at, reason, ticket.updatedAt));
       await saveDetail(userId, detail).catch(() => undefined);
       haptic.success();
-      showToast('Due date moved', { description: `${ticket.vehiclePlate} now due ${dueText(at)}` });
+      const saved = detail.dueAt ? new Date(detail.dueAt) : at;
+      showToast(automatic ? 'Back to the automatic date' : 'Due date moved', { description: `${ticket.vehiclePlate} now due ${dueText(saved)}` });
       done(() => navigation.goBack());
     } catch (caught) {
       const parts = failureParts(caught);
@@ -331,18 +352,46 @@ export function DueDateFormScreen({ navigation, route }: RepairsScreenProps<'Due
     <FormScreen
       title="Move due date"
       plate={ticket.vehiclePlate}
-      hint={chip ? `${chip.text}. The mechanics see the new date and your reason.` : 'The mechanics see the new date and your reason.'}
-      action={{ label: 'Save', onPress: () => void send(), disabled: busy }}
+      hint={`${chip ? `${chip.text}. ` : ''}The mechanics see the new date and your reason. The clock keeps running; to pause it while waiting for parts, put the job on hold instead.`}
+      action={{ label: automatic ? 'Use automatic date' : 'Save', onPress: () => void send(), disabled: busy }}
       onCancel={cancel}
       guard={guard}
     >
-      <FormChips label="Quick picks" options={quick.map((one) => ({ id: one.id, name: one.name }))} picked={quickOn} onPick={(id) => setPick(quick.find((one) => one.id === id)!.pick)} />
-      <DayTimePicker pick={pick} now={now} onPick={setPick} />
-      <View style={styles.total}>
-        <Text style={type.body}>New due date</Text>
-        <Text style={[styles.dueValue, atError ? { color: ui.lateFg } : null]}>{dueText(at)}</Text>
-      </View>
-      {atError ? <FormError text={atError} /> : null}
+      {manual ? (
+        <FormChips
+          label="Due date"
+          options={[
+            { id: 'manual', name: 'Set a date' },
+            { id: 'automatic', name: 'Use the automatic date' },
+          ]}
+          picked={mode}
+          onPick={(id) => setMode(id as 'manual' | 'automatic')}
+        />
+      ) : null}
+      {automatic ? (
+        <View style={styles.preview}>
+          {preview ? (
+            <>
+              <Text style={type.body}>About {dueText(new Date(preview.dueAt))}</Text>
+              <Text style={type.cap}>{automaticDueLine(preview)}</Text>
+            </>
+          ) : (
+            <Text style={type.cap}>
+              {previewFailed || offline ? 'The automatic date couldn’t load. You can still save; it is worked out when you do.' : 'Working out the automatic date…'}
+            </Text>
+          )}
+        </View>
+      ) : (
+        <>
+          <FormChips label="Quick picks" options={quick.map((one) => ({ id: one.id, name: one.name }))} picked={quickOn} onPick={(id) => setPick(quick.find((one) => one.id === id)!.pick)} />
+          <DayTimePicker pick={pick} now={now} onPick={setPick} />
+          <View style={styles.total}>
+            <Text style={type.body}>New due date</Text>
+            <Text style={[styles.dueValue, atError ? { color: ui.lateFg } : null]}>{dueText(at)}</Text>
+          </View>
+          {atError ? <FormError text={atError} /> : null}
+        </>
+      )}
       <FormLabel text="Why" />
       <FormChips label="Common reasons" options={DUE_REASONS.map((one) => ({ id: one, name: one }))} picked={(DUE_REASONS as readonly string[]).includes(reason) ? reason : null} onPick={setReason} />
       <FormText value={reason} onChange={setReason} max={REMARKS_MAX} minHeight={100} error={tried ? reasonError : null} placeholder="Say why it moves" accessibilityLabel="Reason" />
@@ -357,6 +406,7 @@ const styles = StyleSheet.create({
   cost: { flex: 1, minWidth: 0 },
   total: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, minHeight: TOUCH, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: ui.soft },
   dueValue: { fontSize: 16, fontWeight: '700', color: ui.ink },
+  preview: { gap: 4, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: ui.hairline },
   totalValue: { fontFamily: 'monospace', fontSize: 16, fontWeight: '700', color: ui.ink },
   segment: { flexDirection: 'row', backgroundColor: ui.chip, borderRadius: 14, padding: 4, minHeight: TOUCH },
   segmentButton: { flex: 1, minHeight: 44, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },

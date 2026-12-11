@@ -3,6 +3,7 @@ import { Directory, Paths } from "expo-file-system";
 import * as Notifications from "expo-notifications";
 
 import { clearDatabase } from "../database/database";
+import { clearPhotoFiles } from "../vrms/repositories/photoFiles";
 import { clearVrmsData } from "../vrms/repositories/ticketCache";
 import { clearVrmsPreferences } from "../vrms/screens";
 import { clearClockState } from "../vrms/sync/clockStore";
@@ -15,7 +16,7 @@ import { clearAllRecentSearches } from "./searchHistory";
 //   sync times and recent searches; VRMS tickets, transfer requests, known fixes, its inbox and
 //   list copies, and the offline queue (sync_outbox, kept per owner: its sign out warns first).
 // - Files: the queue's photos (go with their rows), opened Maintenance attachments (the cache
-//   folder below), and PDFs the person saved on purpose (kept).
+//   folder below), saved VRMS ticket photos (vrms-photos), and PDFs the person saved on purpose (kept).
 // - The notification shade: their pushes still showing, and the last tap the app has not followed.
 // Memory: the screens and hooks start over with the new person (App.tsx).
 
@@ -34,6 +35,7 @@ export async function clearUserData(): Promise<void> {
   clearVrmsPreferences();
   clearClockState();
   clearShownNotifications();
+  clearPhotoFiles();
   try {
     const attachments = attachmentCacheDirectory();
     if (attachments.exists) attachments.delete();

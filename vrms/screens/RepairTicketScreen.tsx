@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, CirclePause, Clock, Lightbulb, ListChecks, MapPin, MoreHorizontal, Pause, Play, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, CirclePause, Clock, Lightbulb, ListChecks, MapPin, MoreHorizontal, Pause, Play, ReceiptText, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,7 +21,7 @@ import { knowledgeOn } from '../logic/knownFixes';
 import { lateBarActions } from '../logic/chiefActions';
 import { moveDoneText, phoneMoves } from '../logic/moves';
 import { dueChip, priorityTag, stepProgress } from '../logic/myTickets';
-import { photoGroupFor } from '../logic/photos';
+import { photoGroupFor, storedPhotoCounts } from '../logic/photos';
 import { staleStepEdits } from '../logic/refused';
 import {
   canClockOnTicket,
@@ -130,6 +130,8 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   // A send still on this phone: the old moves are behind it, so the bar only says it waits
   const sendWaiting = state.waitingMoveTo === 'FOR_VERIFICATION';
   const moves = sendWaiting ? [] : phoneMoves(ticket);
+  // QA (offline Start): photos the server already has count, as the cached moves may predate them
+  const stored = storedPhotoCounts(photos.before, photos.after);
   // The chief opened the full ticket: the same two decisions as the review
   const deciding = ticket.status === 'FOR_VERIFICATION';
   // A request still on this phone: a second one would only be refused
@@ -208,6 +210,10 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
     menu.current?.close();
     if (item === 'editSteps') navigation.navigate('EditSteps', { ticketId, issueId: ticket.issues[0]?.id ?? '' });
     else if (item === 'reassign' || item === 'moveDue') chiefAction(item);
+    else if (item === 'costs') {
+      if (offline) showNeedsConnection();
+      else navigation.navigate('CostsForm', { ticketId });
+    }
     else if (item === 'hold') navigation.navigate('HoldForm', { ticketId });
     else if (item === 'holdDate') navigation.navigate('HoldDateForm', { ticketId });
     else extras.onMenu?.(item, ticket);
@@ -370,7 +376,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
           {barError ? <Text style={styles.barError}>{barError}</Text> : null}
           {deciding && offline ? <Text style={styles.barNote}>Decisions need a connection</Text> : null}
           {moves.map((move) => {
-            const blocked = effectiveBlock(move, state.waiting);
+            const blocked = effectiveBlock(move, state.waiting, stored);
             if (blocked === 'beforePhoto' && photos.canAdd) return null;
             const text = blockedText(blocked);
             return text ? (
@@ -386,7 +392,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               </Pressable>
             ) : null}
             {(deciding ? chiefBarOrder(moves) : moves).map((move) => {
-              const reason = effectiveBlock(move, state.waiting);
+              const reason = effectiveBlock(move, state.waiting, stored);
               // The one thing in the way is a photo: the button takes it instead of going grey
               if (reason === 'beforePhoto' && photos.canAdd) {
                 return <Button key={move.to} label="Take a Before photo" icon={Camera} style={{ flex: 1 }} onPress={() => void photos.add('camera')} />;
@@ -569,6 +575,7 @@ const MENU: Record<MenuItem, { label: string; hint: string; Icon: LucideIcon }> 
   suggest: { label: 'Suggest a guide', hint: 'Save what worked for the next mechanic', Icon: Lightbulb },
   reassign: { label: 'Who’s on this job', hint: 'Add a helper or swap someone', Icon: UserRoundCog },
   moveDue: { label: 'Move due date', hint: 'Set a new date, with a reason', Icon: CalendarClock },
+  costs: { label: 'Costs and parts', hint: 'Parts, prices and labour', Icon: ReceiptText },
 };
 
 function chiefCan(items: MenuItem[]): boolean {

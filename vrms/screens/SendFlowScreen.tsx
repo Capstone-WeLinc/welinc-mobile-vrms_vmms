@@ -12,11 +12,11 @@ import { useSendDraft } from '../hooks/useSendDraft';
 import { useTicket } from '../hooks/useTicket';
 import { MultiShotCamera } from '../camera/MultiShotCamera';
 import { pendingPhotos, useTicketPhotos } from '../hooks/useTicketPhotos';
-import { fixedFromSteps, hoursQuick, parseHours, sendBody, sendIssueError, sameSendForm, startSendForm, stepHours, typicalHoursOf, type SendIssueForm } from '../logic/forms';
+import { fixedFromSteps, hoursQuick, joinDays, parseDays, parseHours, sendBody, sendIssueError, sameSendForm, splitDays, startSendForm, stepDays, stepHours, typicalHoursOf, type SendIssueForm } from '../logic/forms';
 import { NOT_FOLLOWED_REASONS, rememberNotFollowed, saidReason, type SaidWhy } from '../logic/knownFixes';
 import { phoneMoves } from '../logic/moves';
 import { hoursText, stepProgress } from '../logic/myTickets';
-import { photoGroupFor } from '../logic/photos';
+import { photoGroupFor, storedPhotoCounts } from '../logic/photos';
 import { suggestedHours } from '../logic/splitHours';
 import { effectiveTicketEntries } from '../logic/timeLog';
 import { blockedText } from '../logic/ticketRules';
@@ -165,7 +165,7 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
   };
 
   const sendMove = phoneMoves(ticket).find((move) => move.to === 'FOR_VERIFICATION');
-  const blocked = sendMove ? effectiveBlock(sendMove, state.waiting) : null;
+  const blocked = sendMove ? effectiveBlock(sendMove, state.waiting, storedPhotoCounts(photos.before, photos.after)) : null;
   const queued = pendingPhotos(state.waiting, photos.progress).filter((photo) => photo.group === 'AFTER');
   const afterCount = photos.after.length + queued.length;
   const hours = ticket.issues.reduce((sum, one) => sum + (forms[one.id]!.hours ?? 0), 0);
@@ -190,7 +190,7 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
           <View style={styles.headings}>
             <Text style={styles.eyebrow}>Check and send · {ticket.vehiclePlate}</Text>
             <Text style={styles.title}>Ready for the chief</Text>
-            <Text style={type.cap}>{hours > 0 ? `${hoursText(hours)} of work in all` : 'Hours are optional'}</Text>
+            <Text style={type.cap}>{hours > 0 ? `${hoursText(hours)} of work in all` : 'Time is optional'}</Text>
           </View>
           {ticket.issues.map((one, index) => {
             const form = forms[one.id]!;
@@ -343,40 +343,39 @@ function IssuePage({ plate, issue, form, error, onChange }: { plate: string; iss
   );
 }
 
-/** Hours on an issue: the common values as chips, then quarter hours by stepper or typed. */
+/**
+ * Time on an issue: the common values as chips, then whole working days and quarter hours, each
+ * by stepper or typed (QA: long jobs in days). 1 d = 8 h; the hours are what is sent.
+ */
 function HoursField({ hours, quick, typical, onChange }: { hours: number | null; quick: number[]; typical: number | null; onChange: (hours: number | null) => void }) {
-  const [text, setText] = useState<string | null>(null);
+  const parts = splitDays(hours);
+  const caption = typical ? `Usually about ${hoursText(typical)}. 1 d = 8 h of work` : 'Optional. 1 d = 8 h of work';
   return (
     <View style={{ gap: 10, marginTop: 12 }}>
-      <View style={styles.hoursRow}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={styles.hoursLabel}>Hours on this issue</Text>
-          <Text style={styles.small}>{typical ? `Usually about ${hoursText(typical)}` : 'Optional, in quarter hours'}</Text>
-        </View>
-        <View style={styles.stepper}>
-          <Pressable onPress={() => onChange(stepHours(hours, -1))} style={styles.stepButton} accessibilityRole="button" accessibilityLabel="Less time">
-            <Minus size={18} color={ui.navy} strokeWidth={2.2} />
-          </Pressable>
-          <TextInput
-            value={text ?? (hours == null ? '' : String(hours))}
-            onFocus={() => setText(hours == null ? '' : String(hours))}
-            onChangeText={(value) => {
-              setText(value);
-              onChange(parseHours(value));
-            }}
-            onBlur={() => setText(null)}
-            placeholder="0"
-            placeholderTextColor={ui.faint}
-            keyboardType="decimal-pad"
-            selectTextOnFocus
-            style={styles.hours}
-            accessibilityLabel="Hours on this issue"
-          />
-          <Pressable onPress={() => onChange(stepHours(hours, 1))} style={styles.stepButton} accessibilityRole="button" accessibilityLabel="More time">
-            <Plus size={18} color={ui.navy} strokeWidth={2.2} />
-          </Pressable>
-        </View>
+      <View>
+        <Text style={styles.hoursLabel}>Time on this issue</Text>
+        <Text style={styles.small}>{caption}</Text>
       </View>
+      <UnitStepper
+        label="Days"
+        unit="day"
+        value={parts.days}
+        shown={String(parts.days)}
+        keyboard="number-pad"
+        parse={parseDays}
+        onType={(days) => onChange(joinDays(days, parts.hours))}
+        onStep={(direction) => onChange(stepDays(hours, direction))}
+      />
+      <UnitStepper
+        label="Hours"
+        unit="hour"
+        value={parts.hours}
+        shown={String(parts.hours)}
+        keyboard="decimal-pad"
+        parse={(text) => (text.trim() ? parseHours(text) : 0)}
+        onType={(typed) => onChange(joinDays(parts.days, typed))}
+        onStep={(direction) => onChange(stepHours(hours, direction))}
+      />
       <View style={styles.quick}>
         {quick.map((value) => {
           const on = hours === value;
@@ -385,18 +384,69 @@ function HoursField({ hours, quick, typical, onChange }: { hours: number | null;
               key={value}
               onPress={() => {
                 haptic.tick();
-                setText(null);
                 onChange(on ? null : value);
               }}
               style={[styles.quickChip, on && { backgroundColor: ui.navy }]}
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
-              accessibilityLabel={`${value} ${value === 1 ? 'hour' : 'hours'}`}
+              accessibilityLabel={hoursText(value)}
             >
-              <Text style={[styles.quickText, on && { color: '#ffffff' }]} maxFontSizeMultiplier={1.3}>{value} h</Text>
+              <Text style={[styles.quickText, on && { color: '#ffffff' }]} maxFontSizeMultiplier={1.3}>{hoursText(value).replace('.0 h', ' h')}</Text>
             </Pressable>
           );
         })}
+      </View>
+    </View>
+  );
+}
+
+/** One unit of the time field: label, then minus, the typed value and plus. */
+function UnitStepper({
+  label,
+  unit,
+  value,
+  shown,
+  keyboard,
+  parse,
+  onType,
+  onStep,
+}: {
+  label: string;
+  unit: string;
+  value: number;
+  shown: string;
+  keyboard: 'number-pad' | 'decimal-pad';
+  parse: (text: string) => number | null;
+  onType: (value: number) => void;
+  onStep: (direction: 1 | -1) => void;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <View style={styles.hoursRow}>
+      <Text style={[styles.hoursLabel, { flex: 1 }]}>{label}</Text>
+      <View style={styles.stepper}>
+        <Pressable onPress={() => { setText(null); onStep(-1); }} style={styles.stepButton} accessibilityRole="button" accessibilityLabel={`One ${unit} less`}>
+          <Minus size={18} color={ui.navy} strokeWidth={2.2} />
+        </Pressable>
+        <TextInput
+          value={text ?? (value === 0 ? '' : shown)}
+          onFocus={() => setText(value === 0 ? '' : shown)}
+          onChangeText={(typed) => {
+            setText(typed);
+            const parsed = parse(typed);
+            if (parsed !== null) onType(parsed);
+          }}
+          onBlur={() => setText(null)}
+          placeholder="0"
+          placeholderTextColor={ui.faint}
+          keyboardType={keyboard}
+          selectTextOnFocus
+          style={styles.hours}
+          accessibilityLabel={`${label} on this issue`}
+        />
+        <Pressable onPress={() => { setText(null); onStep(1); }} style={styles.stepButton} accessibilityRole="button" accessibilityLabel={`One ${unit} more`}>
+          <Plus size={18} color={ui.navy} strokeWidth={2.2} />
+        </Pressable>
       </View>
     </View>
   );

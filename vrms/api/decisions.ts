@@ -37,6 +37,32 @@ export async function moveDueDate(ticketId: string, body: { dueAt: string; reaso
   return data;
 }
 
+/** QA (chief costs): the web's PATCH /vrms/repairs/:id/costs (ticket.costs.edit). */
+export async function updateCosts(ticketId: string, body: Record<string, unknown>): Promise<TicketDetail> {
+  const { data } = await vrmsApi.patch<TicketDetail>(`/vrms/repairs/${ticketId}/costs`, body);
+  return data;
+}
+
+/** Spec 0030, AC-9: the date a reset would set now (the web's preview). */
+export type AutomaticDuePreview = {
+  dueAt: string;
+  source: 'PRIORITY' | 'ISSUE_TYPE';
+  priorityHours: number;
+  issueHours: number;
+  escalated: boolean;
+};
+
+export async function automaticDueDate(ticketId: string): Promise<AutomaticDuePreview> {
+  const { data } = await vrmsApi.get<AutomaticDuePreview>(`/vrms/repairs/${ticketId}/due-date/automatic`);
+  return data;
+}
+
+/** Spec 0030, AC-9: a hand set date back to the automatic one, with a reason (as the web). */
+export async function resetDueDate(ticketId: string, body: { reason: string; lastUpdatedAt: string }): Promise<TicketDetail> {
+  const { data } = await vrmsApi.post<TicketDetail>(`/vrms/repairs/${ticketId}/due-date/automatic`, body);
+  return data;
+}
+
 /** Child 0002, AC-42: the chief's check of one issue; null clears it. Online only, never queued. */
 export async function saveIssueReview(ticketId: string, issueId: string, body: { mark: 'GOOD' | 'NOT_FIXED' | null; lastUpdatedAt: string }): Promise<void> {
   await vrmsApi.put(`/vrms/repairs/${ticketId}/issues/${issueId}/review`, body);

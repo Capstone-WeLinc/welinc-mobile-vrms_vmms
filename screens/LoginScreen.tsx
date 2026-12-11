@@ -4,7 +4,8 @@ import { View } from "react-native";
 import { CODE_LENGTH, CodeField } from "../components/CodeField";
 import { FormField } from "../components/FormField";
 import { SignInButton, SignInFrame, TextLink } from "../components/SignInFrame";
-import { AuthService, type AuthenticatedUser, type EmailVerificationChallenge } from "../services/AuthService";
+import { AuthService, isSetPasswordChallenge, type AuthenticatedUser, type EmailVerificationChallenge, type SetPasswordChallenge } from "../services/AuthService";
+import { SetPasswordScreen } from "./SetPasswordScreen";
 import { notify } from "../components/notify";
 
 interface LoginScreenProps {
@@ -21,6 +22,8 @@ export function LoginScreen({ authService, onAuthenticated, onForgotPassword }: 
   const [error, setError] = useState<string | null>(null);
   const [challenge, setChallenge] = useState<EmailVerificationChallenge | null>(null);
   const [verificationCode, setVerificationCode] = useState("");
+  // welinc-auth: a temporary password signs in only to set your own
+  const [firstSignIn, setFirstSignIn] = useState<SetPasswordChallenge | null>(null);
 
   const login = async () => {
     if (!email.trim() || !password) {
@@ -32,7 +35,9 @@ export function LoginScreen({ authService, onAuthenticated, onForgotPassword }: 
     setError(null);
     try {
       const result = await authService.login(email, password);
-      if ("challengeId" in result) {
+      if (isSetPasswordChallenge(result)) {
+        setFirstSignIn(result);
+      } else if ("challengeId" in result) {
         setChallenge(result);
       } else {
         onAuthenticated(result);
@@ -73,6 +78,22 @@ export function LoginScreen({ authService, onAuthenticated, onForgotPassword }: 
       setLoading(false);
     }
   };
+
+  if (firstSignIn) {
+    return (
+      <SetPasswordScreen
+        authService={authService}
+        email={firstSignIn.email}
+        temporaryPassword={password}
+        onAuthenticated={onAuthenticated}
+        onBack={(message) => {
+          setFirstSignIn(null);
+          setPassword("");
+          setError(message ?? null);
+        }}
+      />
+    );
+  }
 
   if (challenge) {
     return (

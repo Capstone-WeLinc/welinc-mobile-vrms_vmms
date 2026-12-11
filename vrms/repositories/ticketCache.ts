@@ -53,7 +53,8 @@ export type VrmsMetaKey =
   | 'vrms_checked_by_you'
   | 'vrms_not_followed'
   | `vrms_send_draft_${string}`
-  | `vrms_review_marks_${string}`;
+  | `vrms_review_marks_${string}`
+  | `vrms_photos_${string}`;
 const META_OWNER = 'vrms_meta_owner';
 const SCHEMA_KEY = 'vrms_schema_version';
 

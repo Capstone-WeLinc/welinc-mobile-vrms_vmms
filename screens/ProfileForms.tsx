@@ -1,16 +1,20 @@
-import { useState } from "react";
+import { Trash2 } from "lucide-react-native";
+import { useRef, useState } from "react";
 import { StyleSheet, Text } from "react-native";
 
+import { ConfirmSheet } from "../components/ConfirmSheet";
 import { FormField } from "../components/FormField";
+import { deleteAccountErrorText } from "../services/accountErrors";
 import type { AuthenticatedUser, AuthService } from "../services/AuthService";
 import { isValidPhoneNumber, normalizePhoneNumber } from "../services/phoneNumber";
 import { haptic } from "../vrms/ui/feedback";
 import { FormScreen, useFormExit } from "../vrms/ui/FormScreen";
+import type { SheetHandle } from "../vrms/ui/Sheet";
 import { ui } from "../vrms/ui/tokens";
 import { getApiErrorMessage } from "./workOrderModel";
 import { notify } from "../components/notify";
 
-// VRMS spec 0035 child 0002, AC-33: Profile's two account rows open these full screen forms
+// VRMS spec 0035 child 0002, AC-33: Profile's account rows open these full screen forms
 // (typing never happens in a sheet). Same fields, rules and calls as before.
 
 const PASSWORD_RULE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
@@ -135,5 +139,83 @@ function fullPhone(typed: string): string {
 
 const styles = StyleSheet.create({
   error: { fontSize: 14, fontWeight: "600", color: ui.lateFg },
+  body: { fontSize: 15, lineHeight: 21, color: ui.body },
   note: { fontSize: 14, color: ui.muted },
 });
+
+/**
+ * Delete your own account (welinc-auth `POST /auth/profile/delete-account`): at once, no admin
+ * approval. The password is typed again, then a confirm sheet names what goes, then the phone
+ * signs out and forgets everything of this person.
+ */
+export function DeleteAccountScreen({
+  authService,
+  unsent,
+  onDeleted,
+}: {
+  authService: Pick<AuthService, "deleteOwnAccount">;
+  /** Repairs changes on this phone not sent yet: they are lost with the account. */
+  unsent: () => Promise<number>;
+  onDeleted: () => void;
+}) {
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(0);
+  const sheet = useRef<SheetHandle>(null);
+  const { cancel, guard } = useFormExit(Boolean(password));
+
+  const ask = () => {
+    setError(null);
+    if (!password) {
+      setError("Enter your password.");
+      return;
+    }
+    setWaiting(0);
+    void unsent().then(setWaiting).catch(() => undefined);
+    sheet.current?.open();
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await authService.deleteOwnAccount(password);
+      sheet.current?.close();
+      haptic.success();
+      onDeleted();
+    } catch (failure) {
+      sheet.current?.close();
+      haptic.warning();
+      setError(deleteAccountErrorText(failure));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <FormScreen title="Delete account" onCancel={cancel} guard={guard} action={{ label: "Delete", disabled: busy || !password, onPress: ask }}>
+        <Text style={styles.body}>
+          Your WeLinc account is deleted at once, for every system you use. You are signed out on every device and can&apos;t sign in again. Your past work stays in the records.
+        </Text>
+        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+        <FormField label="Your password" value={password} onChange={setPassword} secret autoCapitalize="none" autoComplete="current-password" editable={!busy} />
+      </FormScreen>
+      <ConfirmSheet
+        ref={sheet}
+        icon={Trash2}
+        tone="danger"
+        title="Delete your account?"
+        body={
+          waiting > 0
+            ? `This can't be undone. ${waiting === 1 ? "1 Repairs change" : `${waiting} Repairs changes`} on this phone haven't been sent and will be lost.`
+            : "This can't be undone."
+        }
+        confirmLabel={busy ? "Deleting…" : "Delete my account"}
+        busy={busy}
+        onConfirm={() => void remove()}
+        onCancel={() => sheet.current?.close()}
+      />
+    </>
+  );
+}
