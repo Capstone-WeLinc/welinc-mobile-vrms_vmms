@@ -1590,6 +1590,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     const materials = changedPartItems.length && hasCompleteParts
       ? calculateWorkOrderPartsCost(selectedOrder)
       : null;
+    const partsCostLabel = changedPartItems.length === 0
+      ? "Not recorded"
+      : materials == null ? "Incomplete" : formatPeso(materials);
     const partsQuantity = changedPartItems.reduce((total, item) => {
       const quantity = Number(selectedOrder.partDetails[item.id]?.quantity);
       return total + (Number.isFinite(quantity) && quantity > 0 ? quantity : 0);
@@ -2277,7 +2280,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                 <Text style={[styles.rowHint, styles.listNote]}>Check the work {selectedOrder.mechanic} sent.</Text>
                 {canChiefReviewSelectedOrder ? (
                   <Card style={styles.card}>
-                    <Text style={type.h2}>Work order costs</Text>
+                    <Text style={type.h2}>Labor and parts</Text>
                     <Text style={[styles.label, styles.labelGap]}>Labor cost (PHP)</Text>
                     <TextInput
                       style={styles.input}
@@ -2288,75 +2291,69 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                       onChangeText={(text) => updateLaborCost(selectedOrder.id, text)}
                       accessibilityLabel="Labor cost"
                     />
-                    <Text style={styles.rowHint}>Required before completing this work order.</Text>
-                    <View style={[styles.costRow, styles.line, styles.costFirstRow]}>
-                      <Text style={styles.rowBody}>Parts cost</Text>
-                      <Text style={styles.money}>{materials == null ? "Incomplete" : formatPeso(materials)}</Text>
+                    <Text style={styles.rowHint}>Required before completion.</Text>
+                    <View style={styles.costMetrics}>
+                      <View style={styles.costMetric}>
+                        <Text style={styles.costMetricLabel}>Parts cost</Text>
+                        <Text style={styles.costMetricValue} numberOfLines={1} adjustsFontSizeToFit>
+                          {partsCostLabel}
+                        </Text>
+                      </View>
+                      <View style={styles.costMetric}>
+                        <Text style={styles.costMetricLabel}>Total parts quantity</Text>
+                        <Text style={styles.costMetricValue} numberOfLines={1} adjustsFontSizeToFit>
+                          {partsQuantity > 0 ? partsQuantity.toLocaleString("en-PH", { maximumFractionDigits: 3 }) : "Not recorded"}
+                        </Text>
+                      </View>
                     </View>
-                    <View style={[styles.costRow, styles.line]}>
-                      <Text style={styles.rowBody}>Parts quantity</Text>
-                      <Text style={styles.money}>
-                        {partsQuantity > 0 ? partsQuantity.toLocaleString("en-PH", { maximumFractionDigits: 3 }) : "Not recorded"}
-                      </Text>
-                    </View>
-                  </Card>
-                ) : null}
-                {canChiefReviewSelectedOrder ? (
-                  <Card style={styles.card}>
-                    <Text style={type.h2}>Parts details</Text>
-                    {selectedOrder.executionItems.every((item) => item.status !== "changed") ? (
-                      <Text style={[styles.muted, styles.topGap]}>No parts were recorded.</Text>
-                    ) : selectedOrder.executionItems.filter((item) => item.status === "changed").map((item, index) => {
-                      const entry = selectedOrder.partDetails[item.id] ?? createDefaultPartDetailEntry();
-                      return (
-                        <View key={item.id} style={[styles.partBlock, index > 0 && styles.line]}>
-                          <Text style={styles.rowTitle}>{item.label}</Text>
-                          {item.status === "changed" ? (
-                            <>
-                              <Text style={[styles.label, styles.labelGap]}>Part used</Text>
-                              <TextInput
-                                accessibilityLabel={`Part used for ${item.label}`}
-                                style={styles.input}
-                                value={entry.partsUsed}
-                                onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "partsUsed", text)}
-                                placeholder="Part name"
-                                placeholderTextColor={ui.faint}
-                              />
-                              <View style={styles.fieldRow}>
-                                <View style={styles.flex}>
-                                  <Text style={styles.label}>Quantity</Text>
-                                  <TextInput
-                                    accessibilityLabel={`Part quantity for ${item.label}`}
-                                    style={styles.input}
-                                    value={entry.quantity}
-                                    keyboardType="numeric"
-                                    onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "quantity", normalizeNumericEntry(text, 3))}
-                                    placeholder="0"
-                                    placeholderTextColor={ui.faint}
-                                  />
-                                </View>
-                                <View style={styles.flex}>
-                                  <Text style={styles.label}>Unit price (PHP)</Text>
-                                  <TextInput
-                                    accessibilityLabel={`Part unit price for ${item.label}`}
-                                    style={styles.input}
-                                    value={entry.materialCost}
-                                    keyboardType="decimal-pad"
-                                    onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "materialCost", normalizeNumericEntry(text, 2))}
-                                    placeholder="0.00"
-                                    placeholderTextColor={ui.faint}
-                                  />
-                                </View>
+                    <View style={styles.partsDetails}>
+                      <Text style={styles.partsHeading}>Parts details</Text>
+                      {selectedOrder.executionItems.every((item) => item.status !== "changed") ? (
+                        <Text style={styles.muted}>No parts were recorded.</Text>
+                      ) : selectedOrder.executionItems.filter((item) => item.status === "changed").map((item, index) => {
+                        const entry = selectedOrder.partDetails[item.id] ?? createDefaultPartDetailEntry();
+                        return (
+                          <View key={item.id} style={[styles.partBlock, index > 0 && styles.line]}>
+                            <Text style={styles.rowTitle}>{item.label}</Text>
+                            <Text style={[styles.label, styles.labelGap]}>Part used</Text>
+                            <TextInput
+                              accessibilityLabel={`Part used for ${item.label}`}
+                              style={styles.input}
+                              value={entry.partsUsed}
+                              onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "partsUsed", text)}
+                              placeholder="Part name"
+                              placeholderTextColor={ui.faint}
+                            />
+                            <View style={styles.fieldRow}>
+                              <View style={styles.flex}>
+                                <Text style={styles.label}>Quantity</Text>
+                                <TextInput
+                                  accessibilityLabel={`Part quantity for ${item.label}`}
+                                  style={styles.input}
+                                  value={entry.quantity}
+                                  keyboardType="numeric"
+                                  onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "quantity", normalizeNumericEntry(text, 3))}
+                                  placeholder="0"
+                                  placeholderTextColor={ui.faint}
+                                />
                               </View>
-                              <Text style={styles.rowBody}>
-                                {entry.partsUsed || "Part name missing"} · {entry.quantity || "–"} × {formatPeso(Number.parseFloat(entry.materialCost || "0") || 0)}
-                              </Text>
-                              <Text style={styles.money}>{formatPeso(calculatePartLineTotal(entry.quantity, entry.materialCost))}</Text>
-                            </>
-                          ) : null}
-                        </View>
-                      );
-                    })}
+                              <View style={styles.flex}>
+                                <Text style={styles.label}>Unit price (PHP)</Text>
+                                <TextInput
+                                  accessibilityLabel={`Part unit price for ${item.label}`}
+                                  style={styles.input}
+                                  value={entry.materialCost}
+                                  keyboardType="decimal-pad"
+                                  onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "materialCost", normalizeNumericEntry(text, 2))}
+                                  placeholder="0.00"
+                                  placeholderTextColor={ui.faint}
+                                />
+                              </View>
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
                   </Card>
                 ) : null}
                 <Card style={styles.listCard}>
@@ -2662,10 +2659,13 @@ const styles = StyleSheet.create({
   photoPreviewImage: { width: "100%", height: "100%" },
   photoPreviewFallback: { flex: 1, alignItems: "center", justifyContent: "center" },
   partBlock: { paddingVertical: 12, gap: 2 },
-  costRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 10 },
-  costFirstRow: { marginTop: 12 },
+  costMetrics: { flexDirection: "row", gap: 8, marginTop: 12 },
+  costMetric: { flex: 1, minWidth: 0, padding: 12, borderRadius: radius.field, backgroundColor: ui.page },
+  costMetricLabel: { fontSize: 12, fontWeight: "600", color: ui.mutedStrong },
+  costMetricValue: { fontSize: 16, fontWeight: "700", color: ui.ink, marginTop: 6 },
+  partsDetails: { marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: ui.hairline },
+  partsHeading: { fontSize: 14, fontWeight: "700", color: ui.ink, marginBottom: 4 },
   money: { fontFamily: "monospace", fontSize: 14, fontWeight: "500", color: ui.ink },
-  moneyTotal: { fontWeight: "700", fontSize: 16 },
   fileLink: { flex: 1, minHeight: TOUCH, justifyContent: "center" },
   link: { color: ui.navy, fontWeight: "700", fontSize: 14 },
   linkButton: { minHeight: TOUCH, justifyContent: "center", paddingHorizontal: 6 },
