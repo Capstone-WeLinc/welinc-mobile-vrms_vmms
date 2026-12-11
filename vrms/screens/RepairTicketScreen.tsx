@@ -10,6 +10,7 @@ import { AddPhotoSheet, HistoryTab, InfoTab, PhotosTab } from '../components/tic
 import { ExpediteCard } from '../components/ticket/ExpediteCard';
 import { HoldCard } from '../components/ticket/HoldCard';
 import { ShopJobCard } from '../components/ticket/ShopJobCard';
+import { TripsCard } from '../components/ticket/TripsCard';
 import { ReassignSheet } from '../components/ticket/ReassignSheet';
 import { NotAppliedCard, OfflineStrip, StepsBanner, TransferCard } from '../components/ticket/TicketCards';
 import { WorkTab } from '../components/ticket/WorkTab';
@@ -19,6 +20,7 @@ import { MultiShotCamera } from '../camera/MultiShotCamera';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { markLastWorked } from '../hooks/useWorkingOn';
 import { canRespondToExpedite } from '../logic/expedite';
+import { tripsVehicleId } from '../logic/trips';
 import { canPutOnHold, detailHold } from '../logic/hold';
 import { knowledgeOn } from '../logic/knownFixes';
 import { lateBarActions } from '../logic/chiefActions';
@@ -298,6 +300,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             ) : null}
           </Card>
           {hold ? <HoldCard hold={hold} waiting={holdQueued} {...(offline ? {} : extras.holdActions?.(ticket, hold, state.reload))} /> : null}
+          <TripsCard vehicleId={tripsVehicleId(ticket)} dueAt={ticket.dueAt} offline={offline} />
           <ExpediteCard
             ticket={ticket}
             userId={userId}
