@@ -690,11 +690,10 @@ function resolveMaintenanceScheduleStatus(
   computedStatus: string | null,
 ): string {
   const normalizedStatus = status?.trim().toUpperCase().replace(/[ -]+/g, "_");
-  // The API's computed status describes when maintenance is due. Preserve the
-  // workflow lifecycle from status when the work order has already started,
-  // reached chief review, completed, or been cancelled.
+  // Use the API's computed status for the due lifecycle. In particular, a
+  // work order that was started and later became overdue must remain Overdue,
+  // matching the web client. Closed workflow states remain authoritative.
   if (
-    normalizedStatus === MaintenanceStatus.IN_PROGRESS ||
     normalizedStatus === MaintenanceStatus.DONE ||
     normalizedStatus === MaintenanceStatus.COMPLETED ||
     normalizedStatus === MaintenanceStatus.CANCELLED
