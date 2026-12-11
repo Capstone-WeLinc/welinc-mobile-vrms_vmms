@@ -1,5 +1,4 @@
 import {
-  getChangedExecutionItems,
   getChecklistSubmissionError,
   calculatePartLineTotal,
   mergeUploadedAttachments,
@@ -1254,14 +1253,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   const visibleSteps = [
     { key: "details" as StepKey, label: "Details" },
     ...(isMechanicRole
-      ? [
-          { key: "execution" as StepKey, label: "Checklist" },
-          ...(selectedOrder && selectedOrder.executionItems.some((item) =>
-            item.status === "changed" || item.requiresPhoto,
-          )
-            ? [{ key: "parts" as StepKey, label: "Photos" }]
-            : []),
-        ]
+      ? [{ key: "execution" as StepKey, label: "Checklist" }]
       : selectedOrder
         ? [
             { key: "execution" as StepKey, label: "Progress" },
@@ -1595,26 +1587,71 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       return Boolean(entry?.partsUsed.trim()) && Number.isFinite(quantity) && quantity > 0 &&
         Number.isFinite(unitPrice) && unitPrice >= 0;
     });
-    const materials = hasCompleteParts ? calculateWorkOrderPartsCost(selectedOrder) : null;
-    const laborNumber = Number(selectedOrder.laborCost);
-    const hasLaborCost = selectedOrder.laborCost != null && Number.isFinite(laborNumber) && laborNumber >= 0;
-    const costRows = [
-      { label: "Materials", value: materials },
-      { label: "Labor", value: hasLaborCost ? laborNumber : null },
-      { label: "Total", value: hasLaborCost && materials != null ? Math.round((materials + laborNumber + Number.EPSILON) * 100) / 100 : null },
-    ];
-    const renderCosts = () => (
-      <View style={styles.card} accessibilityLabel="Materials, labor and total cost">
-        {costRows.map((cost, index) => (
-          <View key={cost.label} style={[styles.costRow, index > 0 && styles.line]}>
-            <Text style={[styles.rowBody, index === costRows.length - 1 && styles.rowTitle]}>{cost.label}</Text>
-            <Text style={[styles.money, index === costRows.length - 1 && styles.moneyTotal]}>
-              {cost.value == null ? "Not recorded" : formatPeso(cost.value)}
+    const materials = changedPartItems.length && hasCompleteParts
+      ? calculateWorkOrderPartsCost(selectedOrder)
+      : null;
+    const partsQuantity = changedPartItems.reduce((total, item) => {
+      const quantity = Number(selectedOrder.partDetails[item.id]?.quantity);
+      return total + (Number.isFinite(quantity) && quantity > 0 ? quantity : 0);
+    }, 0);
+    const renderChecklistPhotos = (item: ExecutionItem, allowUpload: boolean) => {
+      const entry = selectedOrder.partDetails[item.id] ?? createDefaultPartDetailEntry();
+      const canAttachToItem = item.status === "changed" || item.requiresPhoto;
+      if (!entry.attachments.length && (!allowUpload || !canAttachToItem)) return null;
+      return (
+        <View style={styles.checklistPhotos}>
+          <View style={styles.cardHead}>
+            <Text style={[styles.label, styles.flex]}>
+              Photos {entry.attachments.length}/5{item.requiresPhoto ? " · Required" : ""}
             </Text>
+            {allowUpload && canAttachToItem && !executionReadOnly ? (
+              <Pressable
+                onPress={() => openAttachSheet(selectedOrder.id, item.id)}
+                style={styles.addPhoto}
+                accessibilityRole="button"
+                accessibilityLabel={`${entry.attachments.length > 0 ? "Add" : "Upload"} a photo for ${item.label}`}
+              >
+                <Camera size={18} color={ui.navy} />
+                <Text style={styles.link}>{entry.attachments.length > 0 ? "Add photo" : "Upload photo"}</Text>
+              </Pressable>
+            ) : null}
           </View>
-        ))}
-      </View>
-    );
+          {entry.attachments.length ? entry.attachments.map((attachment) => (
+            <View key={attachment.id} style={styles.fileRow}>
+              {attachment.storageName ? (
+                isImageAttachment(attachment) ? (
+                  <PhotoPreview
+                    scheduleId={selectedOrder.id}
+                    attachment={attachment}
+                    onPress={() => void viewAttachment(
+                      selectedOrder.id,
+                      attachment,
+                      canRemovePhotos ? () => void removeAttachment(selectedOrder.id, item.id, attachment) : undefined,
+                    )}
+                  />
+                ) : (
+                  <Pressable
+                    onPress={() => void viewAttachment(
+                      selectedOrder.id,
+                      attachment,
+                      canRemovePhotos ? () => void removeAttachment(selectedOrder.id, item.id, attachment) : undefined,
+                    )}
+                    style={styles.fileLink}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.link} numberOfLines={1}>{attachment.name}</Text>
+                  </Pressable>
+                )
+              ) : (
+                <Text style={[styles.rowHint, styles.flex]}>Upload “{attachment.name}” again to view it.</Text>
+              )}
+            </View>
+          )) : (
+            <Text style={styles.muted}>No photos yet.</Text>
+          )}
+        </View>
+      );
+    };
     const checklistNoItems = checklistRequiredError?.startsWith("No ") ?? false;
 
     return (
@@ -2073,6 +2110,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                             onChangeText={(text) => updateExecutionNote(selectedOrder.id, item.id, text)}
                           />
                         ) : null}
+                        {isMechanicRole ? renderChecklistPhotos(item, true) : null}
                       </View>
                     ))
                   )}
@@ -2239,7 +2277,8 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                 <Text style={[styles.rowHint, styles.listNote]}>Check the work {selectedOrder.mechanic} sent.</Text>
                 {canChiefReviewSelectedOrder ? (
                   <Card style={styles.card}>
-                    <Text style={styles.label}>Labor cost (PHP)</Text>
+                    <Text style={type.h2}>Work order costs</Text>
+                    <Text style={[styles.label, styles.labelGap]}>Labor cost (PHP)</Text>
                     <TextInput
                       style={styles.input}
                       keyboardType="decimal-pad"
@@ -2249,22 +2288,25 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                       onChangeText={(text) => updateLaborCost(selectedOrder.id, text)}
                       accessibilityLabel="Labor cost"
                     />
-                    <Text style={styles.rowHint}>Enter the labor cost during inspection. It is required before completing this work order.</Text>
+                    <Text style={styles.rowHint}>Required before completing this work order.</Text>
+                    <View style={[styles.costRow, styles.line, styles.costFirstRow]}>
+                      <Text style={styles.rowBody}>Parts cost</Text>
+                      <Text style={styles.money}>{materials == null ? "Incomplete" : formatPeso(materials)}</Text>
+                    </View>
+                    <View style={[styles.costRow, styles.line]}>
+                      <Text style={styles.rowBody}>Parts quantity</Text>
+                      <Text style={styles.money}>
+                        {partsQuantity > 0 ? partsQuantity.toLocaleString("en-PH", { maximumFractionDigits: 3 }) : "Not recorded"}
+                      </Text>
+                    </View>
                   </Card>
                 ) : null}
-                {canChiefReviewSelectedOrder ? renderCosts() : null}
                 {canChiefReviewSelectedOrder ? (
                   <Card style={styles.card}>
-                    <Text style={type.h2}>Parts details and mechanic photos</Text>
-                    {selectedOrder.executionItems.every((item) =>
-                      item.status !== "changed" &&
-                        !(item.requiresPhoto && selectedOrder.partDetails[item.id]?.attachments.length),
-                    ) ? (
-                      <Text style={[styles.muted, styles.topGap]}>No parts or photos were recorded.</Text>
-                    ) : selectedOrder.executionItems.filter((item) =>
-                      item.status === "changed" ||
-                        Boolean(item.requiresPhoto && selectedOrder.partDetails[item.id]?.attachments.length),
-                    ).map((item, index) => {
+                    <Text style={type.h2}>Parts details</Text>
+                    {selectedOrder.executionItems.every((item) => item.status !== "changed") ? (
+                      <Text style={[styles.muted, styles.topGap]}>No parts were recorded.</Text>
+                    ) : selectedOrder.executionItems.filter((item) => item.status === "changed").map((item, index) => {
                       const entry = selectedOrder.partDetails[item.id] ?? createDefaultPartDetailEntry();
                       return (
                         <View key={item.id} style={[styles.partBlock, index > 0 && styles.line]}>
@@ -2311,25 +2353,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                               </Text>
                               <Text style={styles.money}>{formatPeso(calculatePartLineTotal(entry.quantity, entry.materialCost))}</Text>
                             </>
-                          ) : <Text style={styles.rowHint}>Photo evidence for checked item</Text>}
-                          {entry.attachments.map((attachment) => isImageAttachment(attachment) ? (
-                            <PhotoPreview
-                              key={attachment.id}
-                              scheduleId={selectedOrder.id}
-                              attachment={attachment}
-                              onPress={() => void viewAttachment(selectedOrder.id, attachment)}
-                            />
-                          ) : (
-                            <Pressable
-                              key={attachment.id}
-                              accessibilityRole="button"
-                              accessibilityLabel={"View attachment " + attachment.name}
-                              onPress={() => void viewAttachment(selectedOrder.id, attachment)}
-                              style={styles.fileRow}
-                            >
-                              <Text style={styles.link} numberOfLines={1}>{attachment.name}</Text>
-                            </Pressable>
-                          ))}
+                          ) : null}
                         </View>
                       );
                     })}
@@ -2364,6 +2388,12 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                         value={item.note}
                         onChangeText={(text) => updateInspectionNote(selectedOrder.id, item.id, text)}
                       />
+                      {selectedOrder.executionItems.find((executionItem) => executionItem.id === item.id)
+                        ? renderChecklistPhotos(
+                            selectedOrder.executionItems.find((executionItem) => executionItem.id === item.id)!,
+                            false,
+                          )
+                        : null}
                     </View>
                   ))}
                 </Card>
@@ -2627,11 +2657,13 @@ const styles = StyleSheet.create({
   suggestionEmpty: { padding: 12, marginTop: 0 },
   addPhoto: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: TOUCH, paddingHorizontal: 8 },
   fileRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: TOUCH },
+  checklistPhotos: { marginTop: 8, gap: 4 },
   photoPreview: { width: 128, height: 88, borderRadius: radius.field, overflow: "hidden", backgroundColor: ui.soft, marginVertical: 4 },
   photoPreviewImage: { width: "100%", height: "100%" },
   photoPreviewFallback: { flex: 1, alignItems: "center", justifyContent: "center" },
   partBlock: { paddingVertical: 12, gap: 2 },
   costRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 10 },
+  costFirstRow: { marginTop: 12 },
   money: { fontFamily: "monospace", fontSize: 14, fontWeight: "500", color: ui.ink },
   moneyTotal: { fontWeight: "700", fontSize: 16 },
   fileLink: { flex: 1, minHeight: TOUCH, justifyContent: "center" },
