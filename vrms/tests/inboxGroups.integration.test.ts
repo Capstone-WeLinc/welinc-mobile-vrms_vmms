@@ -112,3 +112,15 @@ describe("reads made on the phone (AC-32)", () => {
     expect(keepLocalReads(caughtUp, reads)).toMatchObject({ forcedRead: 0, stillAhead: [] });
   });
 });
+
+describe("spec 0049, AC-19: the hold notifications", () => {
+  it("have short names and the status they leave", () => {
+    expect(vrmsEventName("hold.requested")).toBe("Hold to confirm");
+    expect(vrmsEventName("hold.confirmed")).toBe("Hold confirmed");
+    expect(vrmsEventName("hold.rejected")).toBe("Hold rejected");
+    expect(vrmsEventName("hold.late")).toBe("Parts late");
+    const latest = { type: "hold.requested", createdAt: "2026-12-10T01:00:00Z" };
+    expect(nowTagFor({ status: "ON_HOLD", statusChangedAt: "2026-12-10T02:00:00Z" }, latest)).toBeNull();
+    expect(nowTagFor({ status: "IN_PROGRESS", statusChangedAt: "2026-12-10T02:00:00Z" }, latest)).toBe("Now in progress");
+  });
+});

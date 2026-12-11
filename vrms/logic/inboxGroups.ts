@@ -30,6 +30,11 @@ const EVENT_NAMES: Record<string, string> = {
   'retirement.requested': 'Retirement asked',
   'retirement.decided': 'Retirement answered',
   'timelog.auto_stopped': 'Clock stopped',
+  // Spec 0049, AC-19
+  'hold.requested': 'Hold to confirm',
+  'hold.confirmed': 'Hold confirmed',
+  'hold.rejected': 'Hold rejected',
+  'hold.late': 'Parts late',
 };
 
 /** "ticket.sent_back" → "Sent back"; an unknown type shows the item's title. */
@@ -46,6 +51,9 @@ const EVENT_STATUS: Record<string, string> = {
   'ticket.cancelled': 'CANCELLED',
   'outsource.approval_needed': 'PENDING_APPROVAL',
   'outsource.approved': 'OUTSOURCED',
+  // Spec 0049: a request leaves it On hold; a rejection of an open hold puts it back In progress
+  'hold.requested': 'ON_HOLD',
+  'hold.rejected': 'IN_PROGRESS',
 };
 
 type CachedStatus = { status: string; statusChangedAt?: string | null };
