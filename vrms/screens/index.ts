@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 
 import type { RepairsStackParamList } from '../navigation';
 import { ChiefReviewRoute } from './ChiefReviewRoute';
+import { CostsFormScreen } from './CostsForm';
 import { DueDateFormScreen, RejectTransferFormScreen, ReturnFormScreen, VerifyCloseFormScreen } from './ChiefForms';
 import { EditStepsScreen } from './EditStepsScreen';
 import { SuggestFixFormScreen, TransferFormScreen } from './MechanicForms';
@@ -32,6 +33,7 @@ export const repairsScreens: Partial<Record<keyof RepairsStackParamList, AnyScre
   RejectTransferForm: RejectTransferFormScreen,
   TransferForm: TransferFormScreen,
   DueDateForm: DueDateFormScreen,
+  CostsForm: CostsFormScreen,
   SuggestFixForm: SuggestFixFormScreen,
   KnownFixes: KnownFixesScreen,
   KnownFix: KnownFixScreen,

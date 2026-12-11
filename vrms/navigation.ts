@@ -21,6 +21,8 @@ export type RepairsStackParamList = {
   RejectTransferForm: { requestId: string; plate: string; requesterName?: string; ticketId?: string };
   TransferForm: { ticketId: string };
   DueDateForm: { ticketId: string };
+  /** QA: the chief's costs and parts (the web's rules). */
+  CostsForm: { ticketId: string };
   /** Spec 0049, AC-22: Put on hold and Change date. */
   HoldForm: { ticketId: string };
   HoldDateForm: { ticketId: string };
@@ -41,7 +43,7 @@ export type RepairsScreenProps<Name extends keyof RepairsStackParamList> = Nativ
  * Ticket and Review) with `gestureEnabled: false`, so a swipe can't drop typed text; Cancel and
  * the Android back button ask first.
  */
-export const FORM_ROUTES = ['EditSteps', 'ReturnForm', 'VerifyCloseForm', 'RejectTransferForm', 'TransferForm', 'DueDateForm', 'SuggestFixForm', 'FixFlagForm', 'HoldForm', 'HoldDateForm', 'RejectHoldForm'] as const satisfies readonly (keyof RepairsStackParamList)[];
+export const FORM_ROUTES = ['EditSteps', 'ReturnForm', 'VerifyCloseForm', 'RejectTransferForm', 'TransferForm', 'DueDateForm', 'CostsForm', 'SuggestFixForm', 'FixFlagForm', 'HoldForm', 'HoldDateForm', 'RejectHoldForm'] as const satisfies readonly (keyof RepairsStackParamList)[];
 
 /** Screens that cover the tab bar and the working on bar (AC-10, AC-13). */
 export const FULL_SCREEN_ROUTES: (keyof RepairsStackParamList)[] = ['Ticket', 'Review', 'SendFlow', 'Search', 'KnownFixes', 'KnownFix', ...FORM_ROUTES];

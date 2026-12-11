@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { Check, ChevronLeft, ChevronRight, CircleCheck, ClipboardList, Clock, Undo2, X } from 'lucide-react-native';
+import { Check, ChevronLeft, ChevronRight, CircleCheck, ClipboardList, Clock, ReceiptText, Undo2, X } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +12,7 @@ import { useReviewMarks } from '../hooks/useReviewMarks';
 import { useTicket } from '../hooks/useTicket';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { ago, initials } from '../logic/format';
+import { canEditCosts, costsLine } from '../logic/costs';
 import { typicalHoursOf } from '../logic/forms';
 import { phoneMoves } from '../logic/moves';
 import { dueChip, hoursText, stepProgress } from '../logic/myTickets';
@@ -151,6 +152,22 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
             onReopen={() => setReopened((now) => new Set(now).add(issue.id))}
           />
         ))}
+        {canEditCosts(ticket) ? (
+          // QA: the chief orders the parts and knows the prices, so costs are a tap away in review
+          <Pressable
+            onPress={() => (offline ? showNeedsConnection() : navigation.navigate('CostsForm', { ticketId }))}
+            style={({ pressed }) => [styles.full, pressed && { backgroundColor: ui.softPress }]}
+            accessibilityRole="button"
+            accessibilityLabel="Costs and parts"
+          >
+            <ReceiptText size={20} color={ui.muted} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.fullTitle}>Costs and parts</Text>
+              <Text style={type.cap}>{costsLine(ticket)}</Text>
+            </View>
+            <ChevronRight size={18} color={ui.muted} />
+          </Pressable>
+        ) : null}
         <Pressable onPress={() => navigation.navigate('Ticket', { ticketId })} style={({ pressed }) => [styles.full, pressed && { backgroundColor: ui.softPress }]} accessibilityRole="button" accessibilityLabel="Open the full ticket">
           <ClipboardList size={20} color={ui.muted} />
           <View style={{ flex: 1, minWidth: 0 }}>

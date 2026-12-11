@@ -37,6 +37,12 @@ export async function moveDueDate(ticketId: string, body: { dueAt: string; reaso
   return data;
 }
 
+/** QA (chief costs): the web's PATCH /vrms/repairs/:id/costs (ticket.costs.edit). */
+export async function updateCosts(ticketId: string, body: Record<string, unknown>): Promise<TicketDetail> {
+  const { data } = await vrmsApi.patch<TicketDetail>(`/vrms/repairs/${ticketId}/costs`, body);
+  return data;
+}
+
 /** Spec 0030, AC-9: the date a reset would set now (the web's preview). */
 export type AutomaticDuePreview = {
   dueAt: string;

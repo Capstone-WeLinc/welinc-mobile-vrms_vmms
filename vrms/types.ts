@@ -286,6 +286,11 @@ export type TicketDetail = TicketView & {
   /** Present on a detail read by a cost editor; the phone's close sheet reads it (AC-28). */
   partsCost?: number | null;
   laborCost?: number | null;
+  /** QA (chief costs), present for a cost reader as on the web: lump sum or itemized parts. */
+  isLumpSum?: boolean;
+  /** A finished ticket the Admin unlocked: costs can be saved once, which locks it again. */
+  isUnlocked?: boolean;
+  repairParts?: TicketPart[];
   /** Spec 0039: absent on tickets cached before this update or from an older server. */
   timeLog?: TicketTimeLog;
   /** Spec 0039, AC-25: computed on the server for the chief's review panel. */
@@ -295,6 +300,8 @@ export type TicketDetail = TicketView & {
   /** Returned by PATCH /vrms/repairs/:id/status when moving into In progress paused another truck. */
   clockSwitched?: TimeSwitched | null;
 };
+
+export type TicketPart = { id: string; description: string; unitCost: number; quantity: number; subtotal: number; knowledgeEntryPartId?: string | null };
 
 export type TicketPage = { data: TicketView[]; total: number };
 

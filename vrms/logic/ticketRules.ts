@@ -3,6 +3,7 @@ import { chiefActions } from './chiefActions';
 import type { OutboxRow, SuggestionPayload } from '../sync/replayRules';
 import type { TicketDetail, TicketIssue, TicketView, VrmsPermissions } from '../types';
 import { hasKey } from './permissions';
+import { canEditCosts } from './costs';
 
 // VRMS spec 0035 child 0002, T2e with the H3 header: what the ticket screen shows, decided from
 // `status`, `moves[]`, `can`, `canRequestTransfer` and the permission keys, never a role.
@@ -154,11 +155,11 @@ export function changedStepsLine(issue: Pick<TicketIssue, 'steps'>): string | nu
   return added ? `You added ${added}` : `You reworded ${reworded}`;
 }
 
-export type MenuItem = 'transfer' | 'hold' | 'holdDate' | 'editSteps' | 'suggest' | 'reassign' | 'moveDue';
+export type MenuItem = 'transfer' | 'hold' | 'holdDate' | 'editSteps' | 'suggest' | 'reassign' | 'moveDue' | 'costs';
 
 /** AC-13: the "…" menu. Spec 0049, AC-22: Put on hold next to Ask for a transfer, Change date while held. */
 export function menuItems(
-  ticket: Pick<TicketDetail, 'status' | 'can' | 'canRequestTransfer'>,
+  ticket: Pick<TicketDetail, 'status' | 'can' | 'canRequestTransfer'> & Partial<Pick<TicketDetail, 'isUnlocked'>>,
   suggestableIssues: number,
   permissions: VrmsPermissions | null,
   hold: { canHold?: boolean; canChangeDate?: boolean } = {},
@@ -173,6 +174,8 @@ export function menuItems(
   const chief = chiefActions(ticket, permissions);
   if (chief.reassign) items.push('reassign');
   if (chief.moveDue) items.push('moveDue');
+  // QA: costs and parts, by the web's rule (can.editCosts and the status)
+  if (canEditCosts(ticket)) items.push('costs');
   // No history entry: the History tab already holds the truck's past repairs and this job's timeline
   return items;
 }

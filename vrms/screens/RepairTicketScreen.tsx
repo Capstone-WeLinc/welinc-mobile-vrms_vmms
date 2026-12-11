@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, CirclePause, Clock, Lightbulb, ListChecks, MapPin, MoreHorizontal, Pause, Play, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, CirclePause, Clock, Lightbulb, ListChecks, MapPin, MoreHorizontal, Pause, Play, ReceiptText, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -210,6 +210,10 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
     menu.current?.close();
     if (item === 'editSteps') navigation.navigate('EditSteps', { ticketId, issueId: ticket.issues[0]?.id ?? '' });
     else if (item === 'reassign' || item === 'moveDue') chiefAction(item);
+    else if (item === 'costs') {
+      if (offline) showNeedsConnection();
+      else navigation.navigate('CostsForm', { ticketId });
+    }
     else if (item === 'hold') navigation.navigate('HoldForm', { ticketId });
     else if (item === 'holdDate') navigation.navigate('HoldDateForm', { ticketId });
     else extras.onMenu?.(item, ticket);
@@ -571,6 +575,7 @@ const MENU: Record<MenuItem, { label: string; hint: string; Icon: LucideIcon }> 
   suggest: { label: 'Suggest a guide', hint: 'Save what worked for the next mechanic', Icon: Lightbulb },
   reassign: { label: 'Who’s on this job', hint: 'Add a helper or swap someone', Icon: UserRoundCog },
   moveDue: { label: 'Move due date', hint: 'Set a new date, with a reason', Icon: CalendarClock },
+  costs: { label: 'Costs and parts', hint: 'Parts, prices and labour', Icon: ReceiptText },
 };
 
 function chiefCan(items: MenuItem[]): boolean {
