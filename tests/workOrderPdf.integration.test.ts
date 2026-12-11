@@ -53,6 +53,26 @@ test("renders an empty checklist state when there are no execution items", () =>
   expect(html).toContain("No checklist items are available for this work order.");
 });
 
+test("mechanic exports retain photos while hiding chief mechanic part and cost details", () => {
+  const html = buildWorkOrderPdfHtml({
+    ...workOrder,
+    partsCost: 450,
+    laborCost: 300,
+    totalCost: 750,
+    showPartCostDetails: false,
+    partDetails: {
+      belt: { attachments: [{ name: "belt-photo.jpg" }] },
+    },
+  });
+
+  expect(html).toContain("Photos and evidence");
+  expect(html).toContain("belt-photo.jpg");
+  expect(html).not.toContain("Drive belt");
+  expect(html).not.toContain("Unit price");
+  expect(html).not.toContain("PHP 450.00");
+  expect(html).not.toContain("Cost summary");
+});
+
 test("a schedule detail the work order also carries prints once", () => {
   const html = buildWorkOrderPdfHtml({
     ...workOrder,

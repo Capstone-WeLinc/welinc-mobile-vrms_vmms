@@ -31,9 +31,9 @@ import { haptic, showToast } from "../vrms/ui/feedback";
 import { Camera, ChevronLeft, CircleX, FileDown, Image as ImageIcon, MoreHorizontal } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Sheet, type SheetHandle } from "../vrms/ui/Sheet";
-import { Button, Card, DueTag, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from "../vrms/ui/primitives";
+import { Button, Card, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from "../vrms/ui/primitives";
 import { TOUCH, radius, type, ui } from "../vrms/ui/tokens";
-import { WORK_ORDER_TRACKER, checklistCount, priorityTag, statusText, workOrderCue, workOrderTrack } from "./workOrderLook";
+import { WORK_ORDER_TRACKER, checklistCount, priorityTag, statusText, workOrderTrack } from "./workOrderLook";
 import { WorkOrderStatusTag } from "./WorkOrderStatusTag";
 import {
   ActivityIndicator,
@@ -1291,14 +1291,22 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
           : null,
         serviceOdometerReading: selectedOrder.serviceOdometerReading,
         summary: selectedOrder.summary,
-        partsCost: calculateWorkOrderPartsCost(selectedOrder),
-        laborCost: selectedOrder.laborCost,
-        totalCost: Math.round((calculateWorkOrderPartsCost(selectedOrder) + (Number(selectedOrder.laborCost) || 0) + Number.EPSILON) * 100) / 100,
+        partsCost: isMechanicRole ? null : calculateWorkOrderPartsCost(selectedOrder),
+        laborCost: isMechanicRole ? null : selectedOrder.laborCost,
+        totalCost: isMechanicRole
+          ? null
+          : Math.round((calculateWorkOrderPartsCost(selectedOrder) + (Number(selectedOrder.laborCost) || 0) + Number.EPSILON) * 100) / 100,
+        showPartCostDetails: !isMechanicRole,
         scheduleDetails: selectedOrder.scheduleDetails,
         maintenanceRemarks: selectedOrder.maintenanceRemarks,
         rejectionRemarks: isMechanicRole ? selectedOrder.rejectionRemarks : "",
         executionItems: selectedOrder.executionItems,
-        partDetails: selectedOrder.partDetails,
+        partDetails: isMechanicRole
+          ? Object.fromEntries(Object.entries(selectedOrder.partDetails).map(([itemId, entry]) => [
+              itemId,
+              { attachments: entry.attachments },
+            ]))
+          : selectedOrder.partDetails,
       });
 
       if (Platform.OS === "web") {
@@ -1510,11 +1518,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     const canEditDetails = isMechanicRole && !selectedOrder.mechanicSubmitted && !mechanicOrderLocked;
     const recordedParts = selectedOrder.executionItems.flatMap((item) => {
       const entry = selectedOrder.partDetails[item.id];
-      const hasPartDetails = (item.status === "changed" && (
+      const hasPartDetails = (!isMechanicRole && item.status === "changed" && (
         (typeof entry?.partsUsed === "string" && entry.partsUsed.trim()) ||
         Boolean(entry?.attachments?.length)
       )) ||
-        (item.requiresPhoto && Boolean(entry?.attachments?.length));
+        Boolean(entry?.attachments?.length);
       return hasPartDetails
         ? [{ item, entry }]
         : [];
@@ -1650,7 +1658,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                   <PriorityTag label={priorityTag(selectedOrder.priority)} />
                   <WorkOrderStatusTag status={selectedOrder.status} />
                   <View style={styles.flex} />
-                  <DueTag pill={workOrderCue(selectedOrder)} />
                 </View>
                 <Text style={styles.headerTitle}>{selectedOrder.maintenanceType}</Text>
                 <Text style={styles.headerLine}>
@@ -1961,14 +1968,16 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                 ) : null}
 
                 <Card style={styles.card}>
-                  <Text style={type.h2}>Parts and photos</Text>
+                  <Text style={type.h2}>{isMechanicRole ? "Photos and evidence" : "Parts and photos"}</Text>
                   {recordedParts.length === 0 ? (
-                    <Text style={[styles.muted, styles.topGap]}>No parts recorded yet.</Text>
+                    <Text style={[styles.muted, styles.topGap]}>
+                      {isMechanicRole ? "No photos or evidence uploaded yet." : "No parts recorded yet."}
+                    </Text>
                   ) : (
                     recordedParts.map(({ item, entry }, index) => (
                       <View key={item.id} style={[styles.partBlock, index > 0 && styles.line]}>
                         <Text style={styles.rowTitle}>{item.label}</Text>
-                        {item.status === "changed" ? (
+                        {item.status === "changed" && !isMechanicRole ? (
                           <>
                             <Text style={styles.rowBody}>
                               {entry.partsUsed || "No part name"} · {entry.quantity || "–"} ×{" "}
@@ -1976,7 +1985,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                             </Text>
                             <Text style={styles.money}>{formatPeso(calculatePartLineTotal(entry.quantity, entry.materialCost))}</Text>
                           </>
-                        ) : <Text style={styles.rowHint}>Photo evidence for checked item</Text>}
+                        ) : <Text style={styles.rowHint}>
+                          {isMechanicRole ? "Photo evidence" : "Photo evidence for checked item"}
+                        </Text>}
                         {Array.isArray(entry.attachments) && entry.attachments.length > 0
                           ? entry.attachments.map((file) => (
                               <View key={file.id} style={styles.fileRow}>
