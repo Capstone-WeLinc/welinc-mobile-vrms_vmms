@@ -6,6 +6,7 @@ import { DueDateFormScreen, RejectTransferFormScreen, ReturnFormScreen, VerifyCl
 import { EditStepsScreen } from './EditStepsScreen';
 import { SuggestFixFormScreen, TransferFormScreen } from './MechanicForms';
 import { FixFlagFormScreen } from './FixFlagForm';
+import { HoldDateFormScreen, HoldFormScreen, RejectHoldFormScreen } from './HoldForms';
 import { KnownFixesScreen } from './KnownFixesScreen';
 import { KnownFixScreen } from './KnownFixScreen';
 import { MechanicTicketRoute } from './MechanicTicketRoute';
@@ -35,6 +36,9 @@ export const repairsScreens: Partial<Record<keyof RepairsStackParamList, AnyScre
   KnownFixes: KnownFixesScreen,
   KnownFix: KnownFixScreen,
   FixFlagForm: FixFlagFormScreen,
+  HoldForm: HoldFormScreen,
+  HoldDateForm: HoldDateFormScreen,
+  RejectHoldForm: RejectHoldFormScreen,
 };
 
 export { WorkingOnBar } from '../components/WorkingOnBar';

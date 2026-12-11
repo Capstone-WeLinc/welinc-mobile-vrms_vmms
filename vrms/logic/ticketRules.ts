@@ -154,16 +154,19 @@ export function changedStepsLine(issue: Pick<TicketIssue, 'steps'>): string | nu
   return added ? `You added ${added}` : `You reworded ${reworded}`;
 }
 
-export type MenuItem = 'transfer' | 'editSteps' | 'suggest' | 'reassign' | 'moveDue';
+export type MenuItem = 'transfer' | 'hold' | 'holdDate' | 'editSteps' | 'suggest' | 'reassign' | 'moveDue';
 
-/** AC-13: the "…" menu. */
+/** AC-13: the "…" menu. Spec 0049, AC-22: Put on hold next to Ask for a transfer, Change date while held. */
 export function menuItems(
   ticket: Pick<TicketDetail, 'status' | 'can' | 'canRequestTransfer'>,
   suggestableIssues: number,
   permissions: VrmsPermissions | null,
+  hold: { canHold?: boolean; canChangeDate?: boolean } = {},
 ): MenuItem[] {
   const items: MenuItem[] = [];
   if (ticket.canRequestTransfer) items.push('transfer');
+  if (hold.canHold) items.push('hold');
+  if (hold.canChangeDate) items.push('holdDate');
   if (canEditSteps(ticket)) items.push('editSteps');
   if (hasKey(permissions, 'knowledge.suggest') && suggestableIssues > 0) items.push('suggest');
   // The chief's answers to a late job, in the menu on any open ticket (the bar has them when late)

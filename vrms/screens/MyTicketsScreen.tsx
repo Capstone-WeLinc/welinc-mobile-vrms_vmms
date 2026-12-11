@@ -5,6 +5,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { holdIsLate, holdRowText } from '../logic/hold';
 import { issueLines, issueText } from '../logic/issueText';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { queueTransferWithdraw } from '../actions';
@@ -316,7 +317,10 @@ function TicketRow({ ticket, onPress }: { ticket: TicketView; onPress: () => voi
   const progress = stepProgress(ticket);
   const issue = issueLines(ticket);
   const next = ticket.status === 'IN_PROGRESS' ? progress.next : null;
-  const tag = ticket.status === 'ON_HOLD' ? 'On hold' : ticket.status === 'FOR_VERIFICATION' ? 'Sent to check' : null;
+  // Spec 0049, AC-22: a held ticket says when it comes back in place of its next step
+  const held = holdRowText(ticket, new Date());
+  const heldLate = Boolean(ticket.hold && ticket.status === 'ON_HOLD' && holdIsLate(ticket.hold, new Date()));
+  const tag = ticket.status === 'FOR_VERIFICATION' ? 'Sent to check' : null;
   return (
     <Row label={`${ticket.vehiclePlate}, ${issueText(ticket.issueDescription)}`} onPress={onPress}>
       <StepRing ticked={progress.ticked} total={progress.total} />
@@ -335,7 +339,11 @@ function TicketRow({ ticket, onPress }: { ticket: TicketView; onPress: () => voi
           {issue.title}
         </Text>
         {issue.caption ? <Text style={styles.category}>{issue.caption}</Text> : null}
-        {next ? (
+        {held ? (
+          <Text style={[styles.nextStep, heldLate ? styles.heldLate : styles.held]} numberOfLines={1}>
+            {held}
+          </Text>
+        ) : next ? (
           <Text style={styles.nextStep} numberOfLines={1}>
             Next: {next}
           </Text>
@@ -520,6 +528,8 @@ const styles = StyleSheet.create({
   issue: { fontSize: 14, color: ui.body, marginTop: 2 },
   category: { fontSize: 13, color: ui.muted, marginTop: 2 },
   nextStep: { fontSize: 13, fontWeight: '600', color: ui.navy, marginTop: 2 },
+  held: { color: ui.soonFg },
+  heldLate: { color: ui.lateFg },
   remark: { fontSize: 14, color: ui.soonFg, marginTop: 4 },
   times: { fontSize: 12, color: ui.soonFg, marginTop: 2, fontWeight: '600' },
   onHold: { fontSize: 12, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },

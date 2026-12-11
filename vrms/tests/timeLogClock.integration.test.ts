@@ -488,3 +488,26 @@ describe('timelog.auto_stopped push and group (Part 4.3)', () => {
     expect(grouped).toEqual([{ group: 'Your work', types: [pref] }]);
   });
 });
+
+describe('Spec 0049, AC-22: hold rows and the clock', () => {
+  const now = mnl('2026-12-08T11:00:00');
+  const running = () => ticket('t1', { entries: [entry('e-run', iso('2026-12-08T09:00:00'), null)] });
+
+  it('a queued hold stops the running clock at its time and the held ticket shows no clock', () => {
+    const hold = waitRow('hold.start', 't1', { reasonId: 'r', expectedAt: iso('2026-12-10T08:00:00'), parts: [], clockAt: iso('2026-12-08T10:00:00') });
+    const state = computeMyClock([running()], [hold], now);
+    expect(state.running).toBeNull();
+    expect(state.perTicketSeconds.t1).toBe(3600);
+    expect(canClockOnTicket({ ...running(), status: 'ON_HOLD' }, [hold], state)).toBe(false);
+  });
+
+  it('a queued resume starts the clock at once, with its entry id', () => {
+    const held = ticket('t1', { status: 'ON_HOLD', entries: [entry('e-old', iso('2026-12-08T08:00:00'), iso('2026-12-08T09:00:00'))] });
+    const resume = waitRow('hold.resume', 't1', { clockEntryId: 'e-new', clockAt: iso('2026-12-08T10:30:00'), clockSource: 'PHONE' });
+    const state = computeMyClock([held], [resume], now);
+    expect(state.running?.entryId).toBe('e-new');
+    expect(state.running?.ticketId).toBe('t1');
+    expect(canClockOnTicket({ ...held, status: 'IN_PROGRESS', timeLog: { ...held.timeLog!, can: { clock: false, manage: false } } }, [resume], { running: null })).toBe(true);
+    expect(effectiveTicketEntries(held, [resume], now).some((one) => one.startedAt.getTime() === Date.parse(iso('2026-12-08T10:30:00')))).toBe(true);
+  });
+});

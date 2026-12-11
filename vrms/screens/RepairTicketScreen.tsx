@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, Clock, Lightbulb, ListChecks, MapPin, MoreHorizontal, Pause, Play, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeftRight, CalendarClock, Camera, Check, ChevronLeft, CirclePause, Clock, Lightbulb, ListChecks, MapPin, MoreHorizontal, Pause, Play, Undo2, UserRoundCog, X, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { queueClockPause, queueClockStart } from '../actions';
 import { AddPhotoSheet, HistoryTab, InfoTab, PhotosTab } from '../components/ticket/OtherTabs';
+import { HoldCard } from '../components/ticket/HoldCard';
 import { ReassignSheet } from '../components/ticket/ReassignSheet';
 import { NotAppliedCard, OfflineStrip, StepsBanner, TransferCard } from '../components/ticket/TicketCards';
 import { WorkTab } from '../components/ticket/WorkTab';
@@ -15,6 +16,7 @@ import { useTicket } from '../hooks/useTicket';
 import { MultiShotCamera } from '../camera/MultiShotCamera';
 import { useTicketPhotos } from '../hooks/useTicketPhotos';
 import { markLastWorked } from '../hooks/useWorkingOn';
+import { canPutOnHold, detailHold } from '../logic/hold';
 import { knowledgeOn } from '../logic/knownFixes';
 import { lateBarActions } from '../logic/chiefActions';
 import { moveDoneText, phoneMoves } from '../logic/moves';
@@ -35,7 +37,7 @@ import { useVrmsSession } from '../session';
 import { forgottenClockSnoozedUntil, snoozeForgottenClock, useClock } from '../sync/clockStore';
 import { effectiveBlock } from '../sync/overlay';
 import type { OutboxRow } from '../sync/replayRules';
-import type { TicketDetail, TicketIssue } from '../types';
+import type { HoldDetail, TicketDetail, TicketIssue } from '../types';
 import { haptic, showNeedsConnection, showQueued, showToast } from '../ui/feedback';
 import { Button, Card, DueChip, EmptyState, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
@@ -59,6 +61,8 @@ export type TicketExtras = {
   /** Takes a move before the screen does (Return and Verify and close open their sheets). */
   onMove?: (to: string, ticket: TicketDetail) => boolean;
   renderSheets?: (ticket: TicketDetail, reload: () => Promise<void>) => ReactNode;
+  /** Spec 0049, AC-23: an approver's Confirm and Reject on the hold card. */
+  holdActions?: (ticket: TicketDetail, hold: HoldDetail, reload: () => Promise<void>) => { onConfirm?: () => void; onReject?: () => void };
 };
 
 export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsScreenProps<'Ticket'> & { extras?: TicketExtras }) {
@@ -130,12 +134,19 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   const deciding = ticket.status === 'FOR_VERIFICATION';
   // A request still on this phone: a second one would only be refused
   const asked = state.waiting.some((row) => row.kind === 'transfer.request');
-  const items = menuItems({ ...ticket, canRequestTransfer: ticket.canRequestTransfer && !asked }, extras.suggestableIssues?.(ticket) ?? 0, permissions);
+  // Spec 0049, AC-22: the open hold (or one queued here), Put on hold and Change date
+  const hold = detailHold(ticket);
+  const holdQueued = state.waiting.some((row) => row.kind === 'hold.start' || row.kind === 'hold.resume');
+  const canResume = ticket.status === 'ON_HOLD' && Boolean(hold?.canResume) && state.waitingMoveTo !== 'IN_PROGRESS';
+  const items = menuItems({ ...ticket, canRequestTransfer: ticket.canRequestTransfer && !asked }, extras.suggestableIssues?.(ticket) ?? 0, permissions, {
+    canHold: canPutOnHold(ticket, userId, permissions) && !state.waitingMoveTo,
+    canChangeDate: Boolean(hold?.canChangeDate) && state.waitingMoveTo !== 'IN_PROGRESS',
+  });
   // A step edit that lost to someone else's shows on its issue, with Edit steps again (AC-22)
   const onIssue = new Set(ticket.issues.flatMap((issue) => staleStepEdits(state.refused, issue.id)));
   const refused = state.refused.filter((row) => !onIssue.has(row));
   // A late job the chief only oversees: the bar holds Reassign and Move due date
-  const late = moves.length === 0 && !deciding ? lateBarActions(ticket, permissions) : null;
+  const late = moves.length === 0 && !deciding && ticket.status !== 'ON_HOLD' ? lateBarActions(ticket, permissions) : null;
   const queuedPhotoRows = [...state.waiting, ...state.refused].filter((row) => row.kind === 'ticket.photo');
   const showClock = canClockOnTicket(ticket, state.waiting, clock);
   const isRunningHere = clock.running?.ticketId === ticket.id;
@@ -173,6 +184,20 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
     }
   };
 
+  /** AC-10 and AC-22: Resume, through the hold route; an assigned mechanic's clock starts at once. */
+  const resume = async () => {
+    setBarError(null);
+    const result = await state.move({ lastUpdatedAt: ticket.updatedAt }, 'hold.resume');
+    if (result.ok) {
+      haptic.success();
+      if (result.waiting) showQueued();
+      else showToast(moveDoneText('ON_HOLD', 'IN_PROGRESS').title);
+    } else {
+      haptic.warning();
+      setBarError(result.message);
+    }
+  };
+
   const chiefAction = (item: 'reassign' | 'moveDue') => {
     if (offline) return showNeedsConnection();
     if (item === 'reassign') reassignSheet.current?.open();
@@ -183,6 +208,8 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
     menu.current?.close();
     if (item === 'editSteps') navigation.navigate('EditSteps', { ticketId, issueId: ticket.issues[0]?.id ?? '' });
     else if (item === 'reassign' || item === 'moveDue') chiefAction(item);
+    else if (item === 'hold') navigation.navigate('HoldForm', { ticketId });
+    else if (item === 'holdDate') navigation.navigate('HoldDateForm', { ticketId });
     else extras.onMenu?.(item, ticket);
   };
 
@@ -259,6 +286,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               </View>
             ) : null}
           </Card>
+          {hold ? <HoldCard hold={hold} waiting={holdQueued} {...(offline ? {} : extras.holdActions?.(ticket, hold, state.reload))} /> : null}
           <TicketTransferDecision
             ticket={ticket}
             offline={offline}
@@ -388,6 +416,14 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                 />
               );
             })}
+          </View>
+        </View>
+      ) : null}
+      {moves.length === 0 && canResume ? (
+        <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
+          {barError ? <Text style={styles.barError}>{barError}</Text> : null}
+          <View style={styles.barRow}>
+            <Button label="Resume" icon={Play} disabled={state.moving} style={{ flex: 1 }} onPress={() => void resume()} />
           </View>
         </View>
       ) : null}
@@ -527,6 +563,8 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
 /** AC-13: the "…" menu as an action sheet, an icon and a one line hint per action (T2e). */
 const MENU: Record<MenuItem, { label: string; hint: string; Icon: LucideIcon }> = {
   transfer: { label: 'Ask for a transfer', hint: 'Hand this truck to another mechanic', Icon: ArrowLeftRight },
+  hold: { label: 'Put on hold', hint: 'Waiting for parts, an approval or a tool', Icon: CirclePause },
+  holdDate: { label: 'Change date', hint: 'When work can go on, with a reason', Icon: CalendarClock },
   editSteps: { label: 'Edit steps', hint: 'Add, reword or reorder the checklist', Icon: ListChecks },
   suggest: { label: 'Suggest a guide', hint: 'Save what worked for the next mechanic', Icon: Lightbulb },
   reassign: { label: 'Who’s on this job', hint: 'Add a helper or swap someone', Icon: UserRoundCog },

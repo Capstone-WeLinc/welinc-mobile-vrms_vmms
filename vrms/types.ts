@@ -100,7 +100,38 @@ export type TicketView = {
   afterPhotoThumbUrl?: string | null;
   /** Child 0001, AC-3: this phone's waiting changes for the ticket (from the cache, never the server). */
   pendingCount?: number;
+  /** Spec 0049: the open hold (short on list rows, in full on the detail); absent from older servers. */
+  hold?: HoldShort | HoldDetail | null;
 };
+
+/** Spec 0049: hold decisions (AC-6, AC-9). */
+export type HoldDecision = 'PENDING' | 'CONFIRMED' | 'REJECTED';
+
+/** Spec 0049, AC-20: a list row's open hold. */
+export type HoldShort = {
+  reasonName: string;
+  startedAt: string;
+  expectedAt: string;
+  decision: HoldDecision | string;
+  late: boolean;
+};
+
+export type HoldPart = { id: string; name: string; quantity: number; supplier: string | null };
+
+/** Spec 0049: the single ticket answer's open hold, with what the caller may do. */
+export type HoldDetail = HoldShort & {
+  id: string;
+  reasonCode: string | null;
+  note: string | null;
+  requestedByName: string;
+  parts: HoldPart[];
+  canConfirm: boolean;
+  canResume: boolean;
+  canChangeDate: boolean;
+};
+
+/** Spec 0049, AC-9: an ended hold nobody decided, shown to approvers. */
+export type HoldToDecide = { id: string; reasonName: string; startedAt: string; endedAt: string | null; requestedByName: string };
 
 export type TicketMove = {
   to: RepairStatus | string;
@@ -259,6 +290,8 @@ export type TicketDetail = TicketView & {
   timeLog?: TicketTimeLog;
   /** Spec 0039, AC-25: computed on the server for the chief's review panel. */
   verifyChecks?: VerifyChecks;
+  /** Spec 0049, AC-9: an ended hold still to decide (approvers only). */
+  holdToDecide?: HoldToDecide | null;
   /** Returned by PATCH /vrms/repairs/:id/status when moving into In progress paused another truck. */
   clockSwitched?: TimeSwitched | null;
 };

@@ -1,5 +1,5 @@
 import { statusLabel } from '../logic/moves';
-import type { TicketStep } from '../types';
+import type { TicketDetail, TicketStep } from '../types';
 
 // VRMS spec 0035 child 0001: the one rule. The server's state wins; the person's intent replays
 // only if it still makes sense. Pure, so every case is unit tested.
@@ -20,7 +20,11 @@ export type OutboxKind =
   | 'knowledge.not_followed'
   // Spec 0039, AC-10
   | 'time.start'
-  | 'time.pause';
+  | 'time.pause'
+  // Spec 0049, AC-22
+  | 'hold.start'
+  | 'hold.resume'
+  | 'hold.date';
 export type OutboxState = 'waiting' | 'sending' | 'not_applied';
 
 export type OutboxRow = {
@@ -96,6 +100,84 @@ export type FeedbackPayload = {
   issueId?: string;
 };
 
+// Spec 0049, AC-22: the three hold kinds. Each carries the phone's time so the server places the
+// hold, the resume and the date change when they happened, not when the phone got signal.
+
+export type HoldPartPayload = { name: string; quantity: number; supplier?: string };
+/** `POST /vrms/repairs/:id/holds` without `lastUpdatedAt` (AC-5). */
+export type HoldStartPayload = {
+  reasonId: string;
+  note?: string;
+  expectedAt: string;
+  parts: HoldPartPayload[];
+  clockAt: string;
+  /** What the form showed, for the hold card while the row waits; never sent (the server refuses unknown fields). */
+  shown?: { reasonName: string; reasonCode: string | null; approver?: boolean };
+};
+/** `POST /vrms/repairs/:id/holds/current/resume`: the status endpoint's Resume clock fields (AC-10). */
+export type HoldResumePayload = { clockEntryId?: string; clockAt: string; clockSource?: 'PHONE' };
+/** `PATCH /vrms/repairs/:id/holds/current` (AC-13). */
+export type HoldDatePayload = { expectedAt: string; reason: string; clockAt: string };
+
+export const HOLD_KINDS: ReadonlySet<OutboxKind> = new Set<OutboxKind>(['hold.start', 'hold.resume', 'hold.date']);
+
+/**
+ * Spec 0049: a queued row read as the status move it makes. A hold start moves to On hold at its
+ * `clockAt` (every clock on the ticket stops), a resume moves to In progress and carries the
+ * clock start. A date change and every other kind make no move.
+ */
+export function moveOf(row: Pick<OutboxRow, 'kind' | 'payload'>): MovePayload | null {
+  if (row.kind !== 'ticket.status' && row.kind !== 'hold.start' && row.kind !== 'hold.resume') return null;
+  let payload: Record<string, unknown>;
+  try {
+    payload = JSON.parse(row.payload) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (row.kind === 'ticket.status') return payload as MovePayload;
+  if (row.kind === 'hold.start') {
+    return { status: 'ON_HOLD', ...(typeof payload.clockAt === 'string' ? { clockAt: payload.clockAt } : {}) };
+  }
+  const resume = payload as HoldResumePayload;
+  return {
+    status: 'IN_PROGRESS',
+    ...(resume.clockEntryId ? { clockEntryId: resume.clockEntryId } : {}),
+    ...(resume.clockAt ? { clockAt: resume.clockAt } : {}),
+    ...(resume.clockSource ? { clockSource: resume.clockSource } : {}),
+  };
+}
+
+export const ALREADY_HELD_REASON = 'Not applied: someone else put it on hold first';
+
+const sameTime = (a: string | null | undefined, b: string | null | undefined) =>
+  Boolean(a && b) && Date.parse(a!) === Date.parse(b!);
+
+/**
+ * Spec 0049, AC-22: a queued hold action sends only while the ticket is where the person left it.
+ * The answer to a send that was lost on the way counts as done: the hold with this expected date
+ * is there, the ticket is back In progress, or the date already reads the new one.
+ */
+export function holdDecision(
+  kind: 'hold.start' | 'hold.resume' | 'hold.date',
+  payload: { expectedAt?: string },
+  current: Pick<TicketDetail, 'status' | 'hold'>,
+): MoveDecision {
+  if (kind === 'hold.start') {
+    if (current.status === 'IN_PROGRESS') return { action: 'send' };
+    if (current.status === 'ON_HOLD') {
+      return sameTime(current.hold?.expectedAt, payload.expectedAt) ? { action: 'done' } : { action: 'not_applied', reason: ALREADY_HELD_REASON };
+    }
+    return { action: 'not_applied', reason: notAppliedStatus(current.status) };
+  }
+  if (kind === 'hold.resume') {
+    if (current.status === 'ON_HOLD') return { action: 'send' };
+    if (current.status === 'IN_PROGRESS') return { action: 'done' };
+    return { action: 'not_applied', reason: notAppliedStatus(current.status) };
+  }
+  if (current.status !== 'ON_HOLD') return { action: 'not_applied', reason: notAppliedStatus(current.status) };
+  return sameTime(current.hold?.expectedAt, payload.expectedAt) ? { action: 'done' } : { action: 'send' };
+}
+
 export const STALE_STEPS_REASON = 'Someone changed these steps';
 
 /** AC-38: a server code that means the world moved on, in the phone's words. */
@@ -103,6 +185,10 @@ const CODE_REASONS: Record<string, string> = {
   STALE_CHECKLIST: STALE_STEPS_REASON,
   TRANSFER_DECIDED: 'The chief already decided',
   TICKET_FINISHED: 'This ticket is finished',
+  // Spec 0049
+  HOLD_OPEN: 'Not applied: this ticket is already on hold',
+  NO_OPEN_HOLD: 'Not applied: this ticket is no longer on hold',
+  NO_MECHANIC: 'Not applied: assign a mechanic first',
 };
 /** Codes whose own server message is the clearest reason. */
 const MESSAGE_CODES = new Set(['BEFORE_PHOTO_PROTECTED', 'NOT_YOUR_FILE', 'TRANSFER_PENDING', 'TRANSFER_NOT_ALLOWED']);
@@ -116,6 +202,9 @@ const NEW_KINDS = new Set<OutboxKind>([
   'knowledge.suggestion',
   'knowledge.flag',
   'knowledge.not_followed',
+  'hold.start',
+  'hold.resume',
+  'hold.date',
 ]);
 
 /** The server trims a step and joins its spaces. */

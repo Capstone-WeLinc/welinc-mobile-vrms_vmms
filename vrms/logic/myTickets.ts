@@ -64,6 +64,8 @@ export function duePill(
   now: Date = new Date(),
 ): DuePill | null {
   if (!ticket.dueAt || ticket.status === 'CLOSED' || ticket.status === 'CANCELLED') return null;
+  // Spec 0049, AC-14: a held ticket's date waits for the hold; its lateness is the hold's own
+  if (ticket.status === 'ON_HOLD') return null;
   const due = new Date(ticket.dueAt);
   if (Number.isNaN(due.getTime())) return null;
   if (due.getTime() < now.getTime()) {
@@ -89,6 +91,8 @@ export function dueChip(
   now: Date = new Date(),
 ): DueChip | null {
   if (!ticket.dueAt || ticket.status === 'CLOSED' || ticket.status === 'CANCELLED') return null;
+  // Spec 0049: the hold card says when it comes back
+  if (ticket.status === 'ON_HOLD') return { tone: 'plain', text: 'Due paused' };
   const due = new Date(ticket.dueAt);
   if (Number.isNaN(due.getTime())) return null;
   const pill = duePill(ticket, now);

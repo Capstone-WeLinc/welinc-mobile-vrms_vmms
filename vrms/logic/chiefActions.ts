@@ -23,7 +23,8 @@ export function chiefActions(ticket: Pick<TicketDetail, 'status' | 'can'>, permi
   const assign = ticket.can?.assign ?? hasKey(permissions, 'ticket.assign');
   return {
     reassign: assign && REASSIGNABLE.includes(ticket.status),
-    moveDue: hasKey(permissions, 'ticket.due_date.edit') && !DONE.includes(ticket.status),
+    // Spec 0049, AC-12: a held ticket's date follows the hold (Change date), never a hand edit
+    moveDue: hasKey(permissions, 'ticket.due_date.edit') && !DONE.includes(ticket.status) && ticket.status !== 'ON_HOLD',
   };
 }
 
