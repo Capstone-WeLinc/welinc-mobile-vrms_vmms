@@ -1,4 +1,4 @@
-import { teamChoices } from '../logic/chiefActions';
+import { teamBadge, teamChoices } from '../logic/chiefActions';
 import { fromLabel, garageChoices, garageFirst, mechanicWithOrigin, otherGarageOf, resolvePick, rosterInGarage, ticketsInGarage } from '../logic/garagePick';
 
 const pulilan = { id: 'g1', name: 'Pulilan' };
@@ -40,6 +40,20 @@ describe('from label and order', () => {
   it('teamChoices applies the garage order after the existing one', () => {
     const row = (id: string, garage: typeof pulilan | null) => ({ mechanicId: id, name: id, garage, isActive: true, assignable: true, total: 0, occupied: false });
     expect(teamChoices([row('a', marikina), row('b', pulilan)], new Set(), { id: 'g1' }).map((r) => r.mechanicId)).toEqual(['b', 'a']);
+  });
+  it('teamChoices keeps the people on the job first, even from another garage (QA, Dec 2026)', () => {
+    const row = (id: string, garage: typeof pulilan | null) => ({ mechanicId: id, name: id, garage, isActive: true, assignable: true, total: 0, occupied: false });
+    const rows = [row('local1', pulilan), row('away', marikina), row('local2', pulilan), row('away2', marikina)];
+    expect(teamChoices(rows, new Set(['away']), { id: 'g1' }).map((r) => r.mechanicId)).toEqual(['away', 'local1', 'local2', 'away2']);
+  });
+  it('teamBadge follows the tick: On it now, Coming off, Adding', () => {
+    const onIt = new Set(['on']);
+    expect(teamBadge({ mechanicId: 'on', garage: pulilan }, onIt, new Set(['on']), { id: 'g1' })).toBe('On it now');
+    expect(teamBadge({ mechanicId: 'on', garage: pulilan }, onIt, new Set(), { id: 'g1' })).toBe('Coming off');
+    expect(teamBadge({ mechanicId: 'new', garage: pulilan }, onIt, new Set(['new']), { id: 'g1' })).toBe('Adding');
+    expect(teamBadge({ mechanicId: 'new', garage: marikina }, onIt, new Set(['new']), { id: 'g1' })).toBe('Adding, from Marikina');
+    expect(teamBadge({ mechanicId: 'new', garage: marikina }, onIt, new Set(), { id: 'g1' })).toBe('from Marikina');
+    expect(teamBadge({ mechanicId: 'new', garage: pulilan }, onIt, new Set(), { id: 'g1' })).toBeNull();
   });
 });
 

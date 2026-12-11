@@ -5,6 +5,7 @@ import { ChiefReviewRoute } from './ChiefReviewRoute';
 import { CostsFormScreen } from './CostsForm';
 import { DueDateFormScreen, RejectTransferFormScreen, ReturnFormScreen, VerifyCloseFormScreen } from './ChiefForms';
 import { EditStepsScreen } from './EditStepsScreen';
+import { DeclineExpediteFormScreen } from './ExpediteForms';
 import { SuggestFixFormScreen, TransferFormScreen } from './MechanicForms';
 import { FixFlagFormScreen } from './FixFlagForm';
 import { HoldDateFormScreen, HoldFormScreen, RejectHoldFormScreen } from './HoldForms';
@@ -12,8 +13,10 @@ import { KnownFixesScreen } from './KnownFixesScreen';
 import { KnownFixScreen } from './KnownFixScreen';
 import { MechanicTicketRoute } from './MechanicTicketRoute';
 import { MyTicketsScreen } from './MyTicketsScreen';
+import { OpenTicketsScreen } from './OpenTicketsScreen';
 import { SearchScreen } from './SearchScreen';
 import { SendFlowScreen } from './SendFlowScreen';
+import { ReturnShopJobFormScreen } from './ShopJobForms';
 
 // VRMS spec 0035 child 0002, the shell contract: the shell registers each entry under its name
 // in the Repairs stack (Ticket also in Inbox and Dashboard). Strangler: routes not redesigned
@@ -24,6 +27,7 @@ type AnyScreen = ComponentType<any>;
 export const repairsScreens: Partial<Record<keyof RepairsStackParamList, AnyScreen>> = {
   MyTickets: MyTicketsScreen,
   Search: SearchScreen,
+  OpenTickets: OpenTicketsScreen,
   Ticket: MechanicTicketRoute,
   SendFlow: SendFlowScreen,
   EditSteps: EditStepsScreen,
@@ -41,6 +45,8 @@ export const repairsScreens: Partial<Record<keyof RepairsStackParamList, AnyScre
   HoldForm: HoldFormScreen,
   HoldDateForm: HoldDateFormScreen,
   RejectHoldForm: RejectHoldFormScreen,
+  DeclineExpediteForm: DeclineExpediteFormScreen,
+  ReturnShopJobForm: ReturnShopJobFormScreen,
 };
 
 export { WorkingOnBar } from '../components/WorkingOnBar';

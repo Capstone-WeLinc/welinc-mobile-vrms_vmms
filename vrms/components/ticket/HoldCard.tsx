@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { holdCardText } from '../../logic/hold';
 import type { HoldDetail } from '../../types';
 import { Button, Card } from '../../ui/primitives';
-import { TOUCH, type, ui } from '../../ui/tokens';
+import { ICON, TOUCH, type, ui } from '../../ui/tokens';
 
 // VRMS spec 0049, AC-22: a held ticket's card at the top: the reason, since when, the back date,
 // the parts, "Waiting for the Chief to confirm" while undecided and the late label once past its
@@ -17,7 +17,7 @@ export function HoldCard({ hold, waiting, onConfirm, onReject, now = new Date() 
     <Card style={[styles.card, text.late ? styles.lateCard : null]}>
       <View style={styles.head}>
         <View style={[styles.icon, text.late ? { backgroundColor: ui.lateBg } : null]}>
-          <CirclePause size={18} color={text.late ? ui.lateFg : ui.navy} strokeWidth={2.2} />
+          <CirclePause size={ICON.md} color={text.late ? ui.lateFg : ui.navy} strokeWidth={ICON.stroke} />
         </View>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Text style={styles.title}>{text.title}</Text>

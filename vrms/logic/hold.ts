@@ -1,6 +1,7 @@
 import type { HoldDetail, HoldPart, HoldShort, TicketDetail, TicketView, VrmsPermissions } from '../types';
 import { dueAtOf, type DuePick } from './chiefActions';
 import { hasKey } from './permissions';
+import { formatClock, formatDay, formatWeekday } from './format';
 
 // VRMS spec 0049 on the phone (AC-22, AC-23): pure rules for holds. They follow the web's
 // features/repair/lib/hold.ts so both say the same; the server checks every rule again.
@@ -134,8 +135,8 @@ export function shortDay(at: string, now: Date): string {
   const diff = Math.round((local(day) - local(now)) / DAY_MS);
   if (diff === 0) return 'today';
   if (diff === 1) return 'tomorrow';
-  if (diff > 1 && diff < 7) return day.toLocaleDateString('en-GB', { weekday: 'short' });
-  return day.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  if (diff > 1 && diff < 7) return formatWeekday(day);
+  return formatDay(day);
 }
 
 /** AC-22, My tickets: "On hold · back Thu", or the late label once past the date. */
@@ -158,18 +159,18 @@ export function heldFor(startedAt: string, now: Date): string {
   return `${minutes % 60} m`;
 }
 
-/** "Thu 09:40", "today 09:40", "12 Dec 09:40". */
+/** "Thu 09:40", "today 09:40", "Dec 12 09:40". */
 export function dayTime(at: string, now: Date): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return '';
-  const time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const time = formatClock(date);
   const local = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const diff = Math.round((local(date) - local(now)) / DAY_MS);
   if (diff === 0) return `today ${time}`;
   if (diff === 1) return `tomorrow ${time}`;
   if (diff === -1) return `yesterday ${time}`;
-  if (Math.abs(diff) < 7) return `${date.toLocaleDateString('en-GB', { weekday: 'short' })} ${time}`;
-  return `${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${time}`;
+  if (Math.abs(diff) < 7) return `${formatWeekday(date)} ${time}`;
+  return `${formatDay(date)} ${time}`;
 }
 
 /** AC-22: the hold card's lines. */

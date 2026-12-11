@@ -3,26 +3,69 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
+import { priorityLabel, statusGroup, statusLabel, type StatusGroup } from '../logic/moves';
 import type { DueChip as DueChipValue, DuePill } from '../logic/myTickets';
-import { TOUCH, radius, type, ui } from './tokens';
+import { ICON, TOUCH, radius, type, ui } from './tokens';
 
 // VRMS spec 0035 child 0002: the shared pieces of the redesigned Repairs screens, drawn from
 // Phone-R8-K6 (rows, rings, pills, section heads, skeletons, empty and error lines).
 
-export function Plate({ plate, inverse = false, size = 15 }: { plate: string; inverse?: boolean; size?: number }) {
+/** The web's PlateText: plain text, uppercase, semibold, no box. */
+export function Plate({ plate, inverse = false, size = type.plate.fontSize }: { plate: string; inverse?: boolean; size?: number }) {
   return (
     <Text style={[type.plate, { fontSize: size, flexShrink: 1 }, inverse && { color: '#ffffff' }]}>
-      {plate}
+      {plate.toUpperCase()}
     </Text>
   );
 }
 
-export function PriorityTag({ label }: { label: 'Critical' | 'High' | null }) {
+const PRIORITY_LOOK: Record<string, { bg: string; fg: string }> = {
+  CRITICAL: { bg: ui.priorityCriticalBg, fg: ui.priorityCriticalFg },
+  HIGH: { bg: ui.priorityHighBg, fg: ui.priorityHighFg },
+  MEDIUM: { bg: ui.priorityRoutineBg, fg: ui.priorityRoutineFg },
+  LOW: { bg: ui.priorityRoutineBg, fg: ui.priorityRoutineFg },
+};
+
+/** The web's PriorityBadge, all four levels: on the ticket header and wherever every level shows. */
+export function PriorityBadge({ priority }: { priority: string }) {
+  const look = PRIORITY_LOOK[priority] ?? PRIORITY_LOOK.LOW!;
+  const label = priorityLabel(priority);
   if (!label) return null;
-  const critical = label === 'Critical';
   return (
-    <Text style={[styles.priority, critical ? styles.priorityCritical : styles.priorityHigh]} maxFontSizeMultiplier={1.3} accessibilityLabel={`${label} priority`}>
-      {label.toUpperCase()}
+    <Text style={[styles.pill, { backgroundColor: look.bg, color: look.fg }]} maxFontSizeMultiplier={1.3} accessibilityLabel={`${label} priority`}>
+      {label}
+    </Text>
+  );
+}
+
+/** List rows show only the urgent levels (Critical, High), in the same looks as PriorityBadge. */
+export function PriorityTag({ label }: { label: 'Critical' | 'High' | null }) {
+  return label ? <PriorityBadge priority={label.toUpperCase()} /> : null;
+}
+
+const STATUS_LOOK: Record<StatusGroup, { bg: string; fg: string }> = {
+  waiting: { bg: ui.statusWaitingBg, fg: ui.statusWaitingFg },
+  working: { bg: ui.statusWorkingBg, fg: ui.statusWorkingFg },
+  signOff: { bg: ui.statusSignOffBg, fg: ui.statusSignOffFg },
+  finished: { bg: ui.statusFinishedBg, fg: ui.statusFinishedFg },
+  stopped: { bg: ui.statusStoppedBg, fg: ui.statusStoppedFg },
+};
+
+/** The one status pill: the web StatusBadge's five groups, the status in sentence case. */
+export function StatusPill({ status }: { status: string }) {
+  const look = STATUS_LOOK[statusGroup(status)];
+  return (
+    <Text style={[styles.pill, { backgroundColor: look.bg, color: look.fg }]} maxFontSizeMultiplier={1.3}>
+      {statusLabel(status)}
+    </Text>
+  );
+}
+
+/** A finished ticket an Admin unlocked: costs can be saved once, which locks it again. */
+export function UnlockedBadge() {
+  return (
+    <Text style={[styles.pill, { backgroundColor: ui.statusWaitingBg, color: ui.statusWaitingFg }]} maxFontSizeMultiplier={1.3} accessibilityLabel="Unlocked by an Admin">
+      Unlocked
     </Text>
   );
 }
@@ -46,7 +89,7 @@ export function DueChip({ chip }: { chip: DueChipValue | null }) {
     chip.tone === 'late' ? { bg: ui.lateBg, fg: ui.lateFg } : chip.tone === 'soon' ? { bg: ui.soonBg, fg: ui.soonFg } : { bg: ui.soft, fg: ui.inkSoft };
   return (
     <View style={[styles.dueChip, { backgroundColor: colors.bg }]} accessibilityLabel={chip.text}>
-      <Clock size={14} color={colors.fg} strokeWidth={2.2} />
+      <Clock size={ICON.md} color={colors.fg} strokeWidth={ICON.stroke} />
       <Text style={[styles.dueChipText, { color: colors.fg }]} maxFontSizeMultiplier={1.3}>
         {chip.text}
       </Text>
@@ -90,7 +133,7 @@ export function StepRing({ ticked, total, dark = false, size = 44 }: { ticked: n
 export function IconWell({ icon: Icon, bg = ui.soft, color = ui.body }: { icon: LucideIcon; bg?: string; color?: string }) {
   return (
     <View style={[styles.well, { backgroundColor: bg }]}>
-      <Icon size={20} color={color} strokeWidth={2.2} />
+      <Icon size={ICON.lg} color={color} strokeWidth={ICON.stroke} />
     </View>
   );
 }
@@ -153,7 +196,7 @@ export function IconButton({ icon: Icon, label, onPress, tone = 'chip', disabled
       hitSlop={4}
       style={({ pressed }) => [styles.iconButton, tone === 'chip' && { backgroundColor: ui.chip }, pressed && { opacity: 0.7 }, disabled && { opacity: 0.3 }]}
     >
-      <Icon size={20} color={ui.inkSoft} strokeWidth={2} />
+      <Icon size={ICON.lg} color={ui.inkSoft} strokeWidth={ICON.stroke} />
     </Pressable>
   );
 }
@@ -161,7 +204,7 @@ export function IconButton({ icon: Icon, label, onPress, tone = 'chip', disabled
 export function OfflinePill({ label = 'Offline' }: { label?: string }) {
   return (
     <View style={styles.offline} accessibilityRole="text">
-      <WifiOff size={15} color="#ffffff" strokeWidth={2} />
+      <WifiOff size={ICON.md} color="#ffffff" strokeWidth={ICON.stroke} />
       <Text style={styles.offlineText} maxFontSizeMultiplier={1.3}>
         {label}
       </Text>
@@ -346,7 +389,30 @@ export function Tracker({
   );
 }
 
-type ButtonTone = 'gold' | 'navy' | 'soft' | 'line' | 'danger';
+/**
+ * The web's Button variants, 1:1: default (navy), outline (line), ghost (soft), destructive
+ * (quiet red text, never a solid red fill) and commit (gold, only on a save bar). The older phone
+ * names stay as aliases so screens read either way.
+ */
+export type ButtonVariant = 'default' | 'outline' | 'ghost' | 'destructive' | 'commit';
+type ButtonTone = ButtonVariant | 'gold' | 'navy' | 'soft' | 'line' | 'danger';
+
+const VARIANT_OF: Record<ButtonTone, ButtonVariant> = {
+  default: 'default',
+  navy: 'default',
+  outline: 'outline',
+  line: 'outline',
+  ghost: 'ghost',
+  soft: 'ghost',
+  destructive: 'destructive',
+  danger: 'destructive',
+  commit: 'commit',
+  gold: 'commit',
+};
+
+export function buttonVariant(tone: ButtonTone): ButtonVariant {
+  return VARIANT_OF[tone];
+}
 
 export function Button({
   label,
@@ -363,14 +429,14 @@ export function Button({
   icon?: LucideIcon;
   style?: StyleProp<ViewStyle>;
 }) {
-  const tones: Record<ButtonTone, { bg: string; fg: string; border?: string }> = {
-    gold: { bg: ui.gold, fg: ui.navyDeep },
-    navy: { bg: ui.navy, fg: '#ffffff' },
-    soft: { bg: ui.soft, fg: ui.navy },
-    line: { bg: ui.card, fg: ui.navy, border: ui.trackerIdle },
-    danger: { bg: ui.lateFg, fg: '#ffffff' },
+  const variants: Record<ButtonVariant, { bg: string; fg: string; border?: string }> = {
+    commit: { bg: ui.gold, fg: ui.navyDeep },
+    default: { bg: ui.navy, fg: '#ffffff' },
+    ghost: { bg: ui.soft, fg: ui.navy },
+    outline: { bg: ui.card, fg: ui.navy, border: ui.trackerIdle },
+    destructive: { bg: ui.card, fg: ui.lateFg, border: ui.lateBg },
   };
-  const colors = tones[tone];
+  const colors = variants[buttonVariant(tone)];
   return (
     <Pressable
       onPress={onPress}
@@ -385,7 +451,7 @@ export function Button({
         style,
       ]}
     >
-      {Icon ? <Icon size={18} color={colors.fg} strokeWidth={2.2} /> : null}
+      {Icon ? <Icon size={ICON.md} color={colors.fg} strokeWidth={ICON.stroke} /> : null}
       <Text style={[styles.buttonText, { color: colors.fg }]} maxFontSizeMultiplier={1.3}>
         {label}
       </Text>
@@ -411,9 +477,7 @@ export const styles = StyleSheet.create({
   dueChipText: { fontSize: 13, fontWeight: '600' },
   button: { minHeight: 52, borderRadius: radius.button, borderWidth: 1.5, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
   buttonText: { fontSize: 16, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
-  priority: { fontSize: 11, fontWeight: '700', letterSpacing: 0.3, borderRadius: radius.tag, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
-  priorityCritical: { backgroundColor: ui.lateFg, color: '#ffffff' },
-  priorityHigh: { backgroundColor: ui.soonBg, color: ui.soonFg },
+  pill: { fontSize: 12, fontWeight: '600', borderRadius: radius.tag, paddingHorizontal: 7, paddingVertical: 2, overflow: 'hidden' },
   due: { minHeight: 26, paddingHorizontal: 9, paddingVertical: 3, borderRadius: radius.pill, justifyContent: 'center' },
   dueText: { fontSize: 13, fontWeight: '700' },
   ringText: { flex: 1, textAlign: 'center', textAlignVertical: 'center', lineHeight: 44, fontFamily: 'monospace', fontSize: 12, fontWeight: '600' },

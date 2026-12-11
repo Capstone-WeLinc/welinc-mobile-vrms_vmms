@@ -399,7 +399,7 @@ function matches(person: PickPerson, query: string): boolean {
 /**
  * The picker's rows. With no search: a short "Suggested" list, people you suggested before
  * first (newest first), then people who share your jobs, then whoever is least loaded. With a
- * search: everyone whose name or email holds it, in the same order. The server has no garage per
+ * search: everyone whose name holds it (R9: names only), in the same order. The server has no garage per
  * mechanic, so likely people come from this phone's own history.
  */
 export function rankPeople(

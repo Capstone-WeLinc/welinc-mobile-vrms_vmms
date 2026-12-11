@@ -29,12 +29,31 @@ export const ui = {
   backIcon: '#fbe7a6',
   ok: '#166534',
   okBg: '#e7f6ec',
+  // VMMS work orders only (screens/workOrderLook.ts); Repairs screens use the status groups below
   statusInfoBg: '#e8f1fe',
   statusInfoFg: '#175cd3',
   statusCautionBg: '#ffedd5',
   statusCautionFg: '#c2410c',
   statusErrorBg: '#fde8e6',
   statusErrorFg: '#b42318',
+  // VRMS design.md, the five ticket status groups (web index.css --status-*)
+  statusWaitingBg: '#fdf0d5',
+  statusWaitingFg: '#8a3b0c',
+  statusWorkingBg: '#eceefa',
+  statusWorkingFg: '#1a1f6e',
+  statusSignOffBg: '#f1edfd',
+  statusSignOffFg: '#5b21b6',
+  statusFinishedBg: '#e3f5ec',
+  statusFinishedFg: '#05603a',
+  statusStoppedBg: '#f1f3f6',
+  statusStoppedFg: '#475569',
+  // The web PriorityBadge: Critical solid red, High gold tint, Medium and Low neutral
+  priorityCriticalBg: '#b42318',
+  priorityCriticalFg: '#ffffff',
+  priorityHighBg: '#faefc8',
+  priorityHighFg: '#0f1445',
+  priorityRoutineBg: '#f1f3f6',
+  priorityRoutineFg: '#334155',
   skeleton: '#e8ebf1',
   skeletonHi: '#f3f5f9',
   ringTrack: '#e6e9f1',
@@ -50,8 +69,12 @@ export const type = {
   body: { fontSize: 15, color: ui.ink },
   row: { fontSize: 14, color: ui.body },
   cap: { fontSize: 13, color: ui.muted },
-  plate: { fontFamily: 'monospace', fontWeight: '700' as const, fontSize: 15, letterSpacing: 0.15, color: ui.ink },
+  /** design.md "Plates": plain text, no box, semibold, never mono (mono is for money and codes). */
+  plate: { fontWeight: '600' as const, fontSize: 14, letterSpacing: 0.4, color: ui.ink, fontVariant: ['tabular-nums'] as ('tabular-nums')[] },
 } as const;
+
+/** Web parity (lucide 16/20 px, stroke 2): the two icon sizes and one stroke. */
+export const ICON = { md: 16, lg: 20, stroke: 2 } as const;
 
 /** AC-40: every tap target is at least 48 dp. */
 export const TOUCH = 48;

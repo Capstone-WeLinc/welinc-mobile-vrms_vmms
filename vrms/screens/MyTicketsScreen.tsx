@@ -24,6 +24,7 @@ import {
   stepProgress,
   type WaitingCard,
 } from '../logic/myTickets';
+import { showsOpenList } from '../logic/openTickets';
 import { firstTab, type TabKey } from '../logic/permissions';
 import { todayDurationLabel } from '../logic/timeLog';
 import type { RepairsScreenProps } from '../navigation';
@@ -52,11 +53,12 @@ import {
   UnderlineTabs,
 } from '../ui/primitives';
 import { type SheetHandle } from '../ui/Sheet';
-import { type, ui } from '../ui/tokens';
+import { ICON, type, ui } from '../ui/tokens';
 import { CheckedRows } from '../components/CheckedRows';
 import { TeamView } from './TeamView';
 import { ToCheckView } from './ToCheckView';
 import { FreshnessCaption } from '../components/FreshnessCaption';
+import { formatClock, formatDay, formatWeekday } from '../logic/format';
 
 // VRMS spec 0035 child 0002, K6 (AC-7 to AC-11): the Repairs tab's home. Big title, search,
 // the tab strip from the permission keys, To do in three sections, Waiting cards, Done by week.
@@ -169,14 +171,14 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
       >
         {counts.notApplied > 0 ? (
           <Pressable style={styles.notApplied} accessibilityRole="button" onPress={() => counts.firstNotAppliedTicket && open({ id: counts.firstNotAppliedTicket })}>
-            <AlertTriangle size={18} color={ui.lateFg} strokeWidth={2.2} />
+            <AlertTriangle size={ICON.md} color={ui.lateFg} strokeWidth={ICON.stroke} />
             <Text style={styles.notAppliedText}>
               <Text style={{ fontWeight: '700' }}>
                 {counts.notApplied} {counts.notApplied === 1 ? 'change' : 'changes'} not applied.
               </Text>{' '}
               Open the job to see why.
             </Text>
-            <ChevronRight size={18} color={ui.lateFg} />
+            <ChevronRight size={ICON.md} color={ui.lateFg} />
           </Pressable>
         ) : null}
         {all !== 'checked' && (tab === 'toDo' || tab === 'waiting' || tab === 'done' || tab === 'myWork') ? (
@@ -193,7 +195,7 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
           <ToCheckView onCount={setToCheckCount} navigation={navigation} checked={checked} onAllChecked={() => showAll('checked')} pulled={pulled + refreshSignal} garage={garages.garage} />
         ) : null}
         {tab === 'myWork' && !all ? <MyWork home={home} open={open} onAll={() => showAll('finished')} /> : null}
-        {tab === 'team' ? <TeamView data={team} open={open} /> : null}
+        {tab === 'team' ? <TeamView data={team} open={open} onAll={showsOpenList(permissions) ? (filter) => navigation.navigate('OpenTickets', { filter }) : undefined} /> : null}
         {tab === 'toDo' ? <ToDo home={home} open={open} onDone={() => setPicked('done')} /> : null}
         {tab === 'waiting' ? <Waiting cards={home.waiting} details={home.details} loading={home.mine.loading} open={open} userId={userId} offline={showOffline} /> : null}
         {tab === 'done' ? <Done list={home.done} open={open} /> : null}
@@ -217,7 +219,7 @@ function ToDo({ home, open, onDone }: { home: Home; open: (ticket: TicketView) =
           <Row label="Done jobs" onPress={onDone}>
             <IconWell icon={CheckCircle2} color={ui.ok} />
             <Text style={[type.body, { flex: 1, fontWeight: '600' }]}>Done jobs</Text>
-            <ChevronRight size={20} color={ui.faint} />
+            <ChevronRight size={ICON.lg} color={ui.faint} />
           </Row>
         </Card>
       </>
@@ -383,7 +385,7 @@ function SentBackRow({ ticket, detail, onPress }: { ticket: TicketView; detail: 
 }
 
 /** "Mon 14:20" */
-const time = (iso: string) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
+const time = (iso: string) => `${formatWeekday(iso)} ${formatClock(iso)}`;
 
 function Waiting({
   cards,
@@ -460,7 +462,7 @@ function Waiting({
         icon={ArrowLeftRight}
         title="Withdraw your request?"
         body={`You keep ${withdrawing?.ticket.vehiclePlate ?? 'the truck'}. The chief won’t see the request.`}
-        confirmLabel="Withdraw"
+        confirmLabel="Withdraw request"
         onConfirm={() => void withdraw()}
         onCancel={() => confirm.current?.close()}
       />
@@ -502,12 +504,12 @@ function DoneRow({ ticket, onPress, weekday = false }: { ticket: TicketView; onP
           {issueText(ticket.issueDescription)}
         </Text>
         <View style={styles.verified}>
-          <CheckCircle2 size={14} color={ui.ok} strokeWidth={2.4} />
+          <CheckCircle2 size={ICON.md} color={ui.ok} strokeWidth={ICON.stroke} />
           <Text style={styles.verifiedText}>{doneLine(ticket)}</Text>
         </View>
       </View>
       {ticket.closedAt ? (
-        <Text style={styles.date}>{new Date(ticket.closedAt).toLocaleDateString('en-GB', weekday ? { weekday: 'short' } : { day: 'numeric', month: 'short' })}</Text>
+        <Text style={styles.date}>{weekday ? formatWeekday(ticket.closedAt) : formatDay(ticket.closedAt)}</Text>
       ) : null}
     </Row>
   );

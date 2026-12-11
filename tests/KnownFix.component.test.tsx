@@ -90,7 +90,7 @@ test("shows the guide with its warnings and sends a one tap reason, with no cost
   const view = await render(<KnownFixScreen {...props({ entryId: "k1", ticketId: "t1", issueId: "i1" })} />);
   expect(await view.findByText("Brake pads worn")).toBeTruthy();
   expect(view.getByText("v3 · Brakes · Brake pads")).toBeTruthy();
-  expect(view.getByText(/Flagged unsafe on 5 Dec/)).toBeTruthy();
+  expect(view.getByText(/Flagged unsafe on Dec 5/)).toBeTruthy();
   expect(view.getByText("Chock the wheels")).toBeTruthy();
   expect(view.getByText("4 × Brake pad")).toBeTruthy();
   expect(view.getByText("Made for this truck")).toBeTruthy();
@@ -106,6 +106,6 @@ test("offline the saved copy shows with its time", async () => {
   mockSession.offline = true;
   mockSaved.value = { entry: mockEntry, fetchedAt: "2026-12-09T01:00:00.000Z" };
   const view = await render(<KnownFixScreen {...props({ entryId: "k1" })} />);
-  expect(await view.findByText(/^As of 9 Dec/)).toBeTruthy();
+  expect(await view.findByText(/^As of Dec 9/)).toBeTruthy();
   expect(view.getByText("Flag")).toBeTruthy();
 });

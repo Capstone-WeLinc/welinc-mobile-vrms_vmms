@@ -6,13 +6,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isOfflineError, vrmsApi } from '../api/client';
 import { doneLine, duePill, mergeServerDone, searchCache, searchLine, type SearchResult, type SearchTab } from '../logic/myTickets';
 import { knowledgeOn } from '../logic/knownFixes';
-import { statusLabel } from '../logic/moves';
+import { openSearchParams, otherOpenHits, showsOpenList } from '../logic/openTickets';
 import type { RepairsScreenProps } from '../navigation';
 import { readCachedTickets } from '../repositories/ticketCache';
 import { useVrmsSession } from '../session';
 import type { TicketPage, TicketView } from '../types';
-import { Card, Divider, DueTag, EmptyState, IconButton, OfflinePill, Plate, Row, SectionHead } from '../ui/primitives';
-import { TOUCH, radius, type, ui } from '../ui/tokens';
+import { Card, Divider, DueTag, EmptyState, IconButton, OfflinePill, Plate, Row, SectionHead, StatusPill } from '../ui/primitives';
+import { ICON, TOUCH, radius, type, ui } from '../ui/tokens';
+import { formatDay } from '../logic/format';
 
 // VRMS spec 0035 child 0002, AC-12: one field over the cached To do, Waiting and Done (plate,
 // repair number, issue text), grouped by tab; online, older closed tickets from the server's
@@ -31,6 +32,9 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
   const [entries, setEntries] = useState<{ ticket: TicketView; lists: string[] }[]>([]);
   const [server, setServer] = useState<TicketView[]>([]);
   const [serverOffline, setServerOffline] = useState(false);
+  // A chief (ticket.view_all) also finds anyone's open ticket by plate, as the web's All open
+  const [openHits, setOpenHits] = useState<TicketView[]>([]);
+  const seesAll = showsOpenList(permissions);
   const latest = useRef(0);
 
   useEffect(() => {
@@ -53,16 +57,30 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
         .catch((error: unknown) => {
           if (request === latest.current && isOfflineError(error)) setServerOffline(true);
         });
+      if (seesAll) {
+        vrmsApi
+          .get<TicketPage>('/vrms/repairs', { params: openSearchParams(trimmed) })
+          .then(({ data }) => {
+            if (request === latest.current) setOpenHits(data.data);
+          })
+          .catch(() => {
+            if (request === latest.current) setOpenHits([]);
+          });
+      }
     }, 300);
     return () => clearTimeout(timer);
-  }, [offline, term]);
+  }, [offline, seesAll, term]);
 
   const result: SearchResult = useMemo(
     () =>
       mergeServerDone(searchCache(entries, term), term.trim().length >= 2 && !offline ? server : []),
     [entries, offline, server, term],
   );
-  const total = result.toDo.length + result.waiting.length + result.done.length;
+  const others = useMemo(
+    () => (term.trim().length >= 2 && !offline ? otherOpenHits([...result.toDo, ...result.waiting, ...result.done], openHits) : []),
+    [offline, openHits, result, term],
+  );
+  const total = result.toDo.length + result.waiting.length + result.done.length + others.length;
   const open = (ticket: TicketView) => navigation.navigate('Ticket', { ticketId: ticket.id, from: 'Repairs' });
 
   return (
@@ -70,11 +88,11 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
       <View style={styles.bar}>
         <IconButton icon={ArrowLeft} label="Back to Repairs" tone="plain" onPress={() => navigation.goBack()} />
         <View style={styles.field}>
-          <SearchIcon size={18} color={ui.muted} />
+          <SearchIcon size={ICON.md} color={ui.muted} />
           <TextInput
             value={term}
             onChangeText={setTerm}
-            placeholder="Plate, repair number or issue"
+            placeholder={seesAll ? "Plate or repair number, any open ticket" : "Plate, repair number or issue"}
             placeholderTextColor={ui.muted}
             autoFocus
             autoCapitalize="characters"
@@ -84,7 +102,7 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
           />
           {term ? (
             <Pressable onPress={() => setTerm('')} accessibilityRole="button" accessibilityLabel="Clear the search" hitSlop={15}>
-              <X size={18} color={ui.muted} />
+              <X size={ICON.md} color={ui.muted} />
             </Pressable>
           ) : null}
         </View>
@@ -99,9 +117,9 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
         {knowledgeOn(permissions) ? (
           <Card style={[styles.inset, { marginTop: 8 }]}>
             <Row label="Search guides" onPress={() => navigation.navigate('KnownFixes', { q: term.trim() || undefined })}>
-              <BookOpen size={18} color={ui.navy} />
+              <BookOpen size={ICON.md} color={ui.navy} />
               <Text style={styles.guides}>{term.trim() ? `Search guides for “${term.trim()}”` : 'Search guides'}</Text>
-              <ChevronRight size={18} color={ui.faint} />
+              <ChevronRight size={ICON.md} color={ui.faint} />
             </Row>
           </Card>
         ) : null}
@@ -118,9 +136,7 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
                       <View style={styles.top}>
                         <Plate plate={ticket.vehiclePlate} />
                         {group.key === 'done' ? null : (
-                          <Text style={styles.status} maxFontSizeMultiplier={1.3}>
-                            {statusLabel(ticket.status)}
-                          </Text>
+                          <StatusPill status={ticket.status} />
                         )}
                       </View>
                       <Text style={styles.line} numberOfLines={2}>
@@ -128,13 +144,40 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
                       </Text>
                       {group.key === 'done' ? <Text style={styles.done}>{doneLine(ticket)}</Text> : null}
                     </View>
-                    {group.key === 'toDo' ? <DueTag pill={duePill(ticket)} /> : ticket.closedAt ? <Text style={type.cap}>{new Date(ticket.closedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</Text> : null}
+                    {group.key === 'toDo' ? <DueTag pill={duePill(ticket)} /> : ticket.closedAt ? <Text style={type.cap}>{formatDay(ticket.closedAt)}</Text> : null}
                   </Row>
                 </View>
               ))}
             </Card>
           </View>
         ))}
+        {others.length > 0 ? (
+          <View>
+            <SectionHead title="Other open tickets" count={others.length} />
+            <Card style={styles.inset}>
+              {others.map((ticket, index) => (
+                <View key={ticket.id}>
+                  {index > 0 ? <Divider inset={16} /> : null}
+                  <Row label={`${ticket.vehiclePlate}, ${searchLine(ticket)}`} onPress={() => open(ticket)}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <View style={styles.top}>
+                        <Plate plate={ticket.vehiclePlate} />
+                        <StatusPill status={ticket.status} />
+                      </View>
+                      <Text style={styles.line} numberOfLines={2}>
+                        <Marked text={searchLine(ticket)} term={term} />
+                      </Text>
+                      <Text style={type.cap} numberOfLines={1}>
+                        {ticket.mechanics.length ? ticket.mechanics.map((one) => one.name).join(', ') : 'Nobody on it'}
+                      </Text>
+                    </View>
+                    <DueTag pill={duePill(ticket)} />
+                  </Row>
+                </View>
+              ))}
+            </Card>
+          </View>
+        ) : null}
       </ScrollView>
     </View>
   );
@@ -165,7 +208,6 @@ const styles = StyleSheet.create({
   line: { fontSize: 14, color: ui.body, marginTop: 2 },
   done: { fontSize: 13, color: ui.ok, marginTop: 4, fontWeight: '600' },
   top: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  status: { fontSize: 11, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   guides: { flex: 1, minWidth: 0, fontSize: 15, fontWeight: '600', color: ui.ink },
   mark: { backgroundColor: ui.soonBg, color: ui.ink },
 });

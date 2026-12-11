@@ -1,5 +1,6 @@
 import { issueText } from './issueText';
 import type { TicketDetail, TicketView } from '../types';
+import { formatClock, formatDay, formatWeekday } from './format';
 
 // VRMS spec 0035 child 0002, K6: the pure rules behind My tickets (AC-7 to AC-10, AC-12), kept
 // apart from React so they are unit tested.
@@ -76,7 +77,7 @@ export function duePill(
   const dayDiff = Math.round((localDay(due) - localDay(now)) / DAY_MS);
   if (dayDiff <= 0) return { tone: 'soon', text: 'Due today' };
   if (dayDiff === 1) return { tone: 'soon', text: 'Due tomorrow' };
-  return { tone: 'soon', text: due.toLocaleDateString('en-GB', { weekday: 'long' }) };
+  return { tone: 'soon', text: formatWeekday(due, true) };
 }
 
 export type DueChip = { tone: 'late' | 'soon' | 'plain'; text: string };
@@ -97,7 +98,7 @@ export function dueChip(
   if (Number.isNaN(due.getTime())) return null;
   const pill = duePill(ticket, now);
   if (pill?.tone === 'late') return { tone: 'late', text: pill.text };
-  const time = due.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const time = formatClock(due);
   const dayDiff = Math.round((localDay(due) - localDay(now)) / DAY_MS);
   const text =
     dayDiff <= 0
@@ -105,8 +106,8 @@ export function dueChip(
       : dayDiff === 1
         ? `Due tomorrow, ${time}`
         : dayDiff < 7
-          ? `Due ${due.toLocaleDateString('en-GB', { weekday: 'short' })}, ${time}`
-          : `Due ${due.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+          ? `Due ${formatWeekday(due)}, ${time}`
+          : `Due ${formatDay(due)}`;
   return { tone: pill || dayDiff <= 0 ? 'soon' : 'plain', text };
 }
 

@@ -1,7 +1,7 @@
 import type { TicketDetail, VrmsPermissions } from '../types';
 import type { RosterRow } from './decisions';
-import { firstName } from './format';
-import { garageFirst, type TicketGarage } from './garagePick';
+import { firstName, formatClock, formatDay, formatWeekday } from './format';
+import { fromLabel, garageFirst, type TicketGarage } from './garagePick';
 import { lateText } from './myTickets';
 import { hasKey } from './permissions';
 
@@ -29,6 +29,25 @@ export function chiefActions(ticket: Pick<TicketDetail, 'status' | 'can'>, permi
   };
 }
 
+/**
+ * F7 (owner, Dec 2026): on a ticket sent for checking or at an outside shop, the backend also takes
+ * a team change (0019 AC-9). The phone lets the chief add people there, never take anyone off;
+ * a closed or cancelled ticket stays off (it needs an unlock and a reason, a web job).
+ */
+const ADD_ONLY = ['FOR_VERIFICATION', 'OUTSOURCED', 'PENDING_APPROVAL'];
+
+export function canAddMechanics(ticket: Pick<TicketDetail, 'status' | 'can'>, permissions: VrmsPermissions | null): boolean {
+  return (ticket.can?.assign ?? hasKey(permissions, 'ticket.assign')) && ADD_ONLY.includes(ticket.status);
+}
+
+/** Add only: a tap on someone on the job does nothing; anyone else toggles. */
+export function toggleAddOnly(picked: ReadonlySet<string>, current: readonly string[], id: string): ReadonlySet<string> {
+  if (current.includes(id)) return picked;
+  const next = new Set(picked);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
+
 /** The bottom bar's late actions: only on a late ticket, only what the chief may do. */
 export function lateBarActions(ticket: Pick<TicketDetail, 'status' | 'can' | 'dueAt' | 'dueSoonAt'>, permissions: VrmsPermissions | null, now: Date = new Date()): ChiefActions | null {
   if (!lateText(ticket, now)) return null;
@@ -49,8 +68,22 @@ export function teamChoices(roster: RosterRow[], onIt: ReadonlySet<string>, tick
       if (a.occupied !== b.occupied) return a.occupied ? 1 : -1;
       return a.total - b.total || a.name.localeCompare(b.name);
     });
-  // Spec 0046, AC-15: the ticket's garage first, then the others
-  return ticketGarage ? garageFirst(ordered, ticketGarage) : ordered;
+  if (!ticketGarage) return ordered;
+  // Spec 0046, AC-15: the ticket's garage first, then the others, but below the people on the
+  // job, so someone on it from another garage never sinks under every local mechanic
+  const on = ordered.filter((row) => onIt.has(row.mechanicId));
+  return [...on, ...garageFirst(ordered.filter((row) => !onIt.has(row.mechanicId)), ticketGarage)];
+}
+
+/**
+ * The tag on a "Who's on this job" row, following the tick so a change reads before Save:
+ * "On it now", "Coming off" (unticked), "Adding" (newly ticked), or where an unticked helper is from.
+ */
+export function teamBadge(row: Pick<RosterRow, 'mechanicId' | 'garage'>, onIt: ReadonlySet<string>, picked: ReadonlySet<string>, ticketGarage?: TicketGarage | null): string | null {
+  const from = fromLabel(row.garage, ticketGarage);
+  if (onIt.has(row.mechanicId)) return picked.has(row.mechanicId) ? 'On it now' : 'Coming off';
+  if (picked.has(row.mechanicId)) return from ? `Adding, ${from}` : 'Adding';
+  return from;
 }
 
 /** The ticket's whole mechanic list: those kept in their order, then those added. */
@@ -144,12 +177,12 @@ export function dayPickable(offset: number): boolean {
   return offset >= 0 && offset <= MAX_DUE_DAYS;
 }
 
-/** The day stepper's text: "Today", "Tomorrow", else "Mon 8 Dec". */
+/** The day stepper's text: "Today", "Tomorrow", else "Mon, Dec 8". */
 export function dayText(offset: number, now: Date = new Date()): string {
   if (offset === 0) return 'Today';
   if (offset === 1) return 'Tomorrow';
   const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
-  return day.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return `${formatWeekday(day)}, ${formatDay(day)}`;
 }
 
 /** "17:00". */
@@ -174,11 +207,9 @@ export function dueDateError(at: Date, now: Date = new Date()): string | null {
   return null;
 }
 
-/** "Mon 8 Dec, 17:00". */
+/** "Mon, Dec 8, 17:00". */
 export function dueText(at: Date): string {
-  const day = at.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-  const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
-  return `${day}, ${time}`;
+  return `${formatWeekday(at)}, ${formatDay(at)}, ${formatClock(at)}`;
 }
 
 /** Reasons a chief gives most; a tap fills the box, which they can still change. */

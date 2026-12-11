@@ -1,4 +1,4 @@
-import { automaticDueLine, calendarWeeks, chiefActions, dayOffset, dayPickable, dayText, dueAtOf, dueBody, dueDateError, isoWithOffset, lateBarActions, quickDuePicks, stepDay, stepTime, teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText, timeText } from '../logic/chiefActions';
+import { automaticDueLine, calendarWeeks, canAddMechanics, chiefActions, toggleAddOnly, dayOffset, dayPickable, dayText, dueAtOf, dueBody, dueDateError, isoWithOffset, lateBarActions, quickDuePicks, stepDay, stepTime, teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText, timeText } from '../logic/chiefActions';
 import type { RosterRow } from '../logic/decisions';
 import { menuItems } from '../logic/ticketRules';
 import type { TicketDetail, VrmsPermissions } from '../types';
@@ -127,5 +127,32 @@ describe('Move due date matches the web (QA)', () => {
     expect(automaticDueLine({ source: 'PRIORITY', priorityHours: 24, issueHours: 0, escalated: false })).toBe('From its priority: 24 h.');
     expect(automaticDueLine({ source: 'ISSUE_TYPE', priorityHours: 24, issueHours: 6.5, escalated: false })).toBe('From its issues: 6.5 h of work.');
     expect(automaticDueLine({ source: 'ISSUE_TYPE', priorityHours: 8, issueHours: 6.5, escalated: true })).toBe('Its usual time has passed, so it is due 8 h from now.');
+  });
+});
+
+describe("F7: a chief adds people to a ticket being checked or at a shop", () => {
+  const perms = { keys: ["ticket.assign"], version: 1, modules: {}, inRoster: true };
+  test("add only on For verification, Outsourced and Pending approval; never on closed or the reassign statuses", () => {
+    expect(["FOR_VERIFICATION", "OUTSOURCED", "PENDING_APPROVAL"].map((status) => canAddMechanics({ status }, perms))).toEqual([true, true, true]);
+    expect(["CLOSED", "CANCELLED", "IN_PROGRESS", "OPEN"].map((status) => canAddMechanics({ status }, perms))).toEqual([false, false, false, false]);
+    expect(canAddMechanics({ status: "OUTSOURCED" }, { ...perms, keys: [] })).toBe(false);
+    expect(canAddMechanics({ status: "OUTSOURCED", can: { assign: false } as never }, perms)).toBe(false);
+  });
+  test("REASSIGNABLE stays as it was: Reassign is still off on those statuses", () => {
+    expect(chiefActions({ status: "FOR_VERIFICATION" }, perms).reassign).toBe(false);
+  });
+  test("a tap on someone on the job changes nothing; anyone else toggles, and the body keeps everyone on it", () => {
+    const current = ["ana"];
+    let picked: ReadonlySet<string> = new Set(current);
+    picked = toggleAddOnly(picked, current, "ana");
+    expect([...picked]).toEqual(["ana"]);
+    picked = toggleAddOnly(picked, current, "juan");
+    expect(teamBody(current, picked, "v1")).toEqual({ mechanics: [{ id: "ana" }, { id: "juan" }], lastUpdatedAt: "v1" });
+    picked = toggleAddOnly(picked, current, "juan");
+    expect([...picked]).toEqual(["ana"]);
+  });
+  test("the menu offers Add a mechanic there, Who's on this job elsewhere", () => {
+    expect(menuItems({ status: "OUTSOURCED", canRequestTransfer: false } as never, 0, perms)).toContain("addMechanics");
+    expect(menuItems({ status: "IN_PROGRESS", canRequestTransfer: false } as never, 0, perms)).not.toContain("addMechanics");
   });
 });

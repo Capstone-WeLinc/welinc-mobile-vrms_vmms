@@ -8,7 +8,7 @@ import { dueChip, hoursText } from '../logic/myTickets';
 import { useTicket } from '../hooks/useTicket';
 import { closeFieldOf, decisionFailure, declinedText } from '../logic/decisions';
 import { transferDecided } from '../events';
-import { firstName } from '../logic/format';
+import { firstName, formatPeso } from '../logic/format';
 import { closeBody, closeErrors, closeFormDirty, closeShape, distanceLine, remarksError, returnBody, type CloseErrors, type CloseForm } from '../logic/forms';
 import type { RepairsScreenProps } from '../navigation';
 import { saveDetail } from '../repositories/ticketCache';
@@ -206,7 +206,7 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
           </View>
           <View style={styles.total}>
             <Text style={type.body}>Total</Text>
-            <Text style={styles.totalValue}>₱{total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+            <Text style={styles.totalValue}>{formatPeso(total)}</Text>
           </View>
           <Text style={type.cap}>Costs are needed to close. The admin can split them into parts later.</Text>
         </>

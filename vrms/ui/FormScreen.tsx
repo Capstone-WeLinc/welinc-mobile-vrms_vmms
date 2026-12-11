@@ -95,9 +95,9 @@ export function FormScreen({
           hitSlop={4}
           accessibilityRole="button"
           accessibilityState={{ disabled: Boolean(action.disabled) }}
-          style={({ pressed }) => [styles.action, danger && { backgroundColor: ui.lateFg }, action.disabled && { opacity: 0.45 }, pressed && !action.disabled && { transform: [{ scale: 0.96 }] }]}
+          style={({ pressed }) => [styles.action, danger && { backgroundColor: ui.lateBg }, action.disabled && { opacity: 0.45 }, pressed && !action.disabled && { transform: [{ scale: 0.96 }] }]}
         >
-          <Text style={[styles.actionText, danger && { color: '#ffffff' }]} maxFontSizeMultiplier={1.3}>
+          <Text style={[styles.actionText, danger && { color: ui.lateFg }]} maxFontSizeMultiplier={1.3}>
             {action.label}
           </Text>
         </Pressable>

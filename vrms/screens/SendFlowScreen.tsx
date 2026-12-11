@@ -29,7 +29,7 @@ import { haptic, showQueued, showToast } from '../ui/feedback';
 import { FormChips } from '../ui/FormScreen';
 import { Button, Card, ErrorLine, SkeletonRows } from '../ui/primitives';
 import { closeTopSheet, type SheetHandle } from '../ui/Sheet';
-import { TOUCH, type, ui } from '../ui/tokens';
+import { ICON, TOUCH, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, S2 (AC-19): Send for verification, one issue a page, then "Ready for
 // the chief" with each answer, the After photos and Send. What was typed is kept on the phone
@@ -288,7 +288,7 @@ function IssuePage({ plate, issue, form, error, onChange }: { plate: string; iss
       ) : null}
       {issue.knowledgeEntry ? (
         <View style={styles.toggle}>
-          <BookOpen size={18} color={ui.navy} strokeWidth={2} />
+          <BookOpen size={ICON.md} color={ui.navy} strokeWidth={ICON.stroke} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.toggleText}>Followed the guide</Text>
             {issue.knowledgeEntry.name ? (
@@ -330,7 +330,7 @@ function IssuePage({ plate, issue, form, error, onChange }: { plate: string; iss
       <View style={styles.under}>
         {error ? (
           <View style={styles.errorRow}>
-            <AlertCircle size={15} color={ui.lateFg} strokeWidth={2.2} />
+            <AlertCircle size={ICON.md} color={ui.lateFg} strokeWidth={ICON.stroke} />
             <Text style={[styles.error, { flexShrink: 1 }]}>{error}</Text>
           </View>
         ) : fromSteps ? (
@@ -426,7 +426,7 @@ function UnitStepper({
       <Text style={[styles.hoursLabel, { flex: 1 }]}>{label}</Text>
       <View style={styles.stepper}>
         <Pressable onPress={() => { setText(null); onStep(-1); }} style={styles.stepButton} accessibilityRole="button" accessibilityLabel={`One ${unit} less`}>
-          <Minus size={18} color={ui.navy} strokeWidth={2.2} />
+          <Minus size={ICON.md} color={ui.navy} strokeWidth={ICON.stroke} />
         </Pressable>
         <TextInput
           value={text ?? (value === 0 ? '' : shown)}
@@ -445,7 +445,7 @@ function UnitStepper({
           accessibilityLabel={`${label} on this issue`}
         />
         <Pressable onPress={() => { setText(null); onStep(1); }} style={styles.stepButton} accessibilityRole="button" accessibilityLabel={`One ${unit} more`}>
-          <Plus size={18} color={ui.navy} strokeWidth={2.2} />
+          <Plus size={ICON.md} color={ui.navy} strokeWidth={ICON.stroke} />
         </Pressable>
       </View>
     </View>
@@ -456,7 +456,7 @@ function TopBar({ onBack, page, pages }: { onBack: () => void; page: number; pag
   return (
     <View style={styles.topbar}>
       <Pressable onPress={onBack} style={styles.back} accessibilityRole="button" accessibilityLabel="Back">
-        <ChevronLeft size={24} color={ui.navy} />
+        <ChevronLeft size={ICON.lg} color={ui.navy} />
       </Pressable>
       <View style={styles.progress}>
         {Array.from({ length: pages }, (_, index) => (

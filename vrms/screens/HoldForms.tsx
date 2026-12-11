@@ -38,7 +38,7 @@ import { DayTimePicker } from '../ui/DayTimePicker';
 import { haptic, showQueued, showToast } from '../ui/feedback';
 import { FormChips, FormError, FormLabel, FormScreen, FormText, useFormExit } from '../ui/FormScreen';
 import { ErrorLine, SkeletonRows } from '../ui/primitives';
-import { TOUCH, type, ui } from '../ui/tokens';
+import { ICON, TOUCH, type, ui } from '../ui/tokens';
 
 // VRMS spec 0049, AC-22: Put on hold and Change date, full screen forms like Ask for a transfer.
 // Both go through the outbox, so they work offline and replay with the phone's time.
@@ -105,7 +105,7 @@ function PartRows({ rows, onChange, tried }: { rows: HoldPartDraft[]; onChange: 
               <TextInput value={row.quantity} onChangeText={(quantity) => set(row.key, { quantity: quantity.replace(/\D/g, '').slice(0, 3) })} keyboardType="number-pad" style={[styles.input, styles.qty]} accessibilityLabel={`Part ${index + 1} quantity`} />
               {rows.length > 1 ? (
                 <Pressable onPress={() => onChange(rows.filter((one) => one.key !== row.key))} style={styles.remove} accessibilityRole="button" accessibilityLabel={`Remove part ${index + 1}`} hitSlop={4}>
-                  <Trash2 size={18} color={ui.muted} strokeWidth={2} />
+                  <Trash2 size={ICON.md} color={ui.muted} strokeWidth={ICON.stroke} />
                 </Pressable>
               ) : null}
             </View>
@@ -115,7 +115,7 @@ function PartRows({ rows, onChange, tried }: { rows: HoldPartDraft[]; onChange: 
         );
       })}
       <Pressable onPress={() => onChange([...rows, newPart()])} style={styles.add} accessibilityRole="button">
-        <Plus size={18} color={ui.navy} strokeWidth={2.4} />
+        <Plus size={ICON.md} color={ui.navy} strokeWidth={ICON.stroke} />
         <Text style={styles.addText}>Add a part</Text>
       </Pressable>
     </View>

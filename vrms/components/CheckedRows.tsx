@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { issueText } from '../logic/issueText';
 import { checkedLine, type CheckedRow } from '../logic/team';
 import { Card, Divider, Plate, Row } from '../ui/primitives';
-import { type, ui } from '../ui/tokens';
+import { ICON, type, ui } from '../ui/tokens';
 
 /** D4b M1: jobs this chief verified, at the foot of To check and behind its All link. */
 export function CheckedRows({ rows, open }: { rows: CheckedRow[]; open: (ticket: { id: string }) => void }) {
@@ -23,7 +23,7 @@ export function CheckedRows({ rows, open }: { rows: CheckedRow[]; open: (ticket:
                 {checkedLine(row)}
               </Text>
             </View>
-            <ChevronRight size={18} color={ui.faint} />
+            <ChevronRight size={ICON.md} color={ui.faint} />
           </Row>
         </View>
       ))}

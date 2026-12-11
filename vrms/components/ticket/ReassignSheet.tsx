@@ -3,8 +3,7 @@ import { Text } from 'react-native';
 
 import { failureParts, fetchRoster, reassignTicket } from '../../api/decisions';
 import { searchByName } from '../../logic/forms';
-import { fromLabel } from '../../logic/garagePick';
-import { teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText } from '../../logic/chiefActions';
+import { teamBadge, teamBody, teamChange, teamChoices, teamSaveLabel, teamSavedText, toggleAddOnly } from '../../logic/chiefActions';
 import { decisionFailure, type RosterRow } from '../../logic/decisions';
 import { saveDetail } from '../../repositories/ticketCache';
 import type { TicketView } from '../../types';
@@ -25,12 +24,15 @@ export function ReassignSheet({
   userId,
   offline,
   onDone,
+  addOnly = false,
 }: {
   sheetRef: React.RefObject<SheetHandle | null>;
   ticket: Pick<TicketView, 'id' | 'vehiclePlate' | 'updatedAt' | 'mechanics'> & Partial<Pick<TicketView, 'garage' | 'garageLocation'>>;
   userId: string;
   offline: boolean;
   onDone: () => void;
+  /** F7: add people only (a ticket being checked or at a shop); those on it stay ticked. */
+  addOnly?: boolean;
 }) {
   const current = ticket.mechanics.map((one) => one.id);
   const [roster, setRoster] = useState<RosterRow[] | null>(null);
@@ -48,6 +50,7 @@ export function ReassignSheet({
 
   const toggle = (id: string) =>
     setPicked((now) => {
+      if (addOnly) return toggleAddOnly(now, current, id);
       const next = new Set(now);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -83,7 +86,7 @@ export function ReassignSheet({
     <Sheet
       ref={sheetRef}
       snap="85%"
-      title={`Who’s on ${ticket.vehiclePlate}`}
+      title={addOnly ? `Add to ${ticket.vehiclePlate}` : `Who’s on ${ticket.vehiclePlate}`}
       onOpened={() => {
         setPicked(new Set(ticket.mechanics.map((one) => one.id)));
         setQuery('');
@@ -92,12 +95,14 @@ export function ReassignSheet({
           .catch(() => setRoster([]));
       }}
     >
-      <Text style={type.cap}>Tick a helper to add them, untick someone to take them off. Everyone changed gets a note.</Text>
+      <Text style={type.cap}>
+        {addOnly ? 'Tick someone to add them. The people on it stay on. Everyone added gets a note.' : 'Tick a helper to add them, untick someone to take them off. Everyone changed gets a note.'}
+      </Text>
       {!roster ? <SkeletonRows count={3} /> : null}
       {roster && choices.length === 0 ? <Text style={type.body}>No one can take repairs right now.</Text> : null}
       {roster && choices.length > 1 ? <MechanicSearch query={query} onQuery={setQuery} /> : null}
       {query && shown.length === 0 ? <Text style={type.cap}>No one matches “{query.trim()}”</Text> : null}
-      <MechanicPicks multi rows={shown} chosen={picked} onPick={toggle} badge={(row) => (onIt.has(row.mechanicId) ? 'On it now' : fromLabel(row.garage, ticketGarage))} />
+      <MechanicPicks multi rows={shown} chosen={picked} onPick={toggle} badge={(row) => teamBadge(row, onIt, picked, ticketGarage)} />
       {roster && picked.size === 0 ? <Text style={type.cap}>Keep at least one person on the job.</Text> : null}
       <Button label={picked.size === 0 ? 'Pick someone' : (label ?? 'No changes')} tone="navy" disabled={busy || offline || !label || picked.size === 0} onPress={() => void send()} />
     </Sheet>

@@ -20,7 +20,7 @@ import { haptic, showQueued, showToast } from '../ui/feedback';
 import { useFormExit } from '../ui/FormScreen';
 import { Button, ErrorLine, IconButton, SkeletonRows } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
-import { TOUCH, type, ui } from '../ui/tokens';
+import { ICON, TOUCH, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, E2 (AC-22): one issue's steps as a list to reword, add, remove and
 // reorder (Move up and Move down; drag comes later). Saving queues one checklist write that
@@ -217,7 +217,7 @@ export function EditStepsScreen({ navigation, route }: RepairsScreenProps<'EditS
         icon={ListChecks}
         title="Save these changes?"
         body={`${lost} ticked ${lost === 1 ? 'step' : 'steps'} will lose ${lost === 1 ? 'its tick' : 'their ticks'}.`}
-        confirmLabel="Save"
+        confirmLabel="Save steps"
         busy={saving}
         onConfirm={() => {
           confirm.current?.close();
@@ -264,7 +264,7 @@ function StepRow({
     <View style={[styles.row, index === 0 && styles.rowFirst, index === count - 1 && styles.rowLast, index > 0 && styles.rowLine, active && styles.rowActive]}>
       {editable ? (
         <Pressable onLongPress={drag} delayLongPress={150} hitSlop={{ left: 6, right: 6 }} style={styles.grip} accessibilityRole="button" accessibilityLabel={`Drag step ${index + 1}`} accessibilityHint="Hold, then move up or down">
-          <GripVertical size={20} color={ui.faint} />
+          <GripVertical size={ICON.lg} color={ui.faint} />
         </Pressable>
       ) : (
         <Text style={styles.number}>{index + 1}</Text>
@@ -291,7 +291,7 @@ function StepRow({
                 {tag}
               </Text>
             ) : null}
-            {editable ? <ChevronDown size={16} color={ui.faint} /> : null}
+            {editable ? <ChevronDown size={ICON.md} color={ui.faint} /> : null}
           </Pressable>
         )}
         {error ? <Text style={styles.error}>{error}</Text> : null}

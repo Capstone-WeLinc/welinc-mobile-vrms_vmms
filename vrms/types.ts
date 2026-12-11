@@ -297,8 +297,46 @@ export type TicketDetail = TicketView & {
   verifyChecks?: VerifyChecks;
   /** Spec 0049, AC-9: an ended hold still to decide (approvers only). */
   holdToDecide?: HoldToDecide | null;
+  /** Spec 0038, 0002 AC-22: the open outside shop job (single ticket answers only). */
+  outsourceJob?: OutsourceJob | null;
+  /** Spec 0029 (child 0003), AC-18: BMS's waiting requests to hurry the repair, one per Job Order. */
+  expediteRequests?: ExpediteRequest[];
   /** Returned by PATCH /vrms/repairs/:id/status when moving into In progress paused another truck. */
   clockSwitched?: TimeSwitched | null;
+};
+
+export type ApprovalRule = 'THRESHOLD' | 'OVER_AUTHORIZED' | 'BOTH';
+
+/** Spec 0038: the slice of an outside shop job the phone reads. Money is null unless `moneyVisible`. */
+export type OutsourceJob = {
+  id: string;
+  jobOrderNumber: string;
+  state: 'AT_SHOP' | 'AWAITING_APPROVAL' | 'CLOSED' | 'PULLED_BACK' | 'CANCELLED' | string;
+  shopName: string;
+  workRequested: string;
+  sentAt: string;
+  expectedAt: string;
+  moneyVisible: boolean;
+  authorizedAmount: number | null;
+  finalCost: number | null;
+  /** 0004 AC-42: the caller holds the approval key and the job waits (the server still refuses the closer). */
+  canApprove: boolean;
+  noOtherApprover?: boolean;
+  returnedAt: string | null;
+  inspectionNote: string | null;
+  closedByUserId: string | null;
+  closedByName: string | null;
+  approvalRule: ApprovalRule | null;
+};
+
+/** Spec 0029 (child 0003), AC-18: a BMS request to hurry the repair for one Job Order. */
+export type ExpediteRequest = {
+  id: string;
+  jobOrderNumber: string;
+  reason: string;
+  /** YYYY-MM-DD, or null when BMS gave no date. */
+  neededBy: string | null;
+  receivedAt: string;
 };
 
 export type TicketPart = { id: string; description: string; unitCost: number; quantity: number; subtotal: number; knowledgeEntryPartId?: string | null };

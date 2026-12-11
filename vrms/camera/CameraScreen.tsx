@@ -5,7 +5,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { haptic, showToast } from '../ui/feedback';
-import { TOUCH } from '../ui/tokens';
+import { ICON, TOUCH } from '../ui/tokens';
 import type { CaptureProps } from './MultiShotCamera';
 
 // F-3: a mechanic takes every photo of a job in one go, the way a phone camera works: each tap
@@ -59,13 +59,13 @@ export default function CameraScreen({ groupLabel, onShot, onClose }: CapturePro
 
       <View style={[styles.top, { paddingTop: insets.top + 8 }]}>
         <Pressable onPress={onClose} style={styles.round} accessibilityRole="button" accessibilityLabel="Close the camera">
-          <X size={24} color="#ffffff" strokeWidth={2.2} />
+          <X size={ICON.lg} color="#ffffff" strokeWidth={ICON.stroke} />
         </Pressable>
         <View style={styles.tag}>
           <Text style={styles.tagText} maxFontSizeMultiplier={1.3}>{groupLabel} photos</Text>
         </View>
         <Pressable onPress={() => setFlash(!flash)} style={styles.round} accessibilityRole="switch" accessibilityState={{ checked: flash }} accessibilityLabel="Flash">
-          {flash ? <Zap size={22} color="#ffd166" strokeWidth={2.2} /> : <ZapOff size={22} color="#ffffff" strokeWidth={2.2} />}
+          {flash ? <Zap size={ICON.lg} color="#ffd166" strokeWidth={ICON.stroke} /> : <ZapOff size={ICON.lg} color="#ffffff" strokeWidth={ICON.stroke} />}
         </Pressable>
       </View>
 
@@ -84,7 +84,7 @@ export default function CameraScreen({ groupLabel, onShot, onClose }: CapturePro
         <View style={[styles.side, { alignItems: 'flex-end' }]}>
           {taken.length > 0 ? (
             <Pressable onPress={onClose} style={styles.done} accessibilityRole="button" accessibilityLabel={`Done, ${taken.length} ${taken.length === 1 ? 'photo' : 'photos'}`}>
-              <Check size={18} color="#0f1445" strokeWidth={2.8} />
+              <Check size={ICON.md} color="#0f1445" strokeWidth={ICON.stroke} />
               <Text style={styles.doneText}>Done</Text>
             </Pressable>
           ) : null}
