@@ -10,6 +10,16 @@ export function hasKey(permissions: VrmsPermissions | null, key: string): boolea
   return Boolean(permissions?.keys.includes(key));
 }
 
+/**
+ * VRMS spec 0004, AC-31 (owner, 2026-12-12): an unlocked ticket matters only to people who can still
+ * change a finished ticket (Admin and Chief by default), never to a plain mechanic.
+ */
+export const LOCK_STATE_KEYS = ['ticket.unlock', 'ticket.edit', 'ticket.assign', 'ticket.costs.edit', 'ticket.time.manage'];
+
+export function seesLockState(permissions: VrmsPermissions | null): boolean {
+  return LOCK_STATE_KEYS.some((key) => hasKey(permissions, key));
+}
+
 /** AC-25: To check needs both `ticket.verify` and `ticket.view_all`. */
 export function showsToCheck(permissions: VrmsPermissions | null): boolean {
   return hasKey(permissions, 'ticket.verify') && hasKey(permissions, 'ticket.view_all');

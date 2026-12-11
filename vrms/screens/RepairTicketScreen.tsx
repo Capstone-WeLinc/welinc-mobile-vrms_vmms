@@ -24,6 +24,7 @@ import { tripsVehicleId } from '../logic/trips';
 import { canPutOnHold, detailHold } from '../logic/hold';
 import { knowledgeOn } from '../logic/knownFixes';
 import { lateBarActions } from '../logic/chiefActions';
+import { seesLockState } from '../logic/permissions';
 import { moveDoneText, phoneMoves } from '../logic/moves';
 import { dueChip, stepProgress } from '../logic/myTickets';
 import { photoGroupFor, storedPhotoCounts } from '../logic/photos';
@@ -239,7 +240,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             <View style={styles.headerTop}>
               <Plate plate={ticket.vehiclePlate} size={24} />
               <PriorityBadge priority={ticket.priority} />
-              {ticket.isUnlocked ? <UnlockedBadge /> : null}
+              {ticket.isUnlocked && seesLockState(permissions) ? <UnlockedBadge /> : null}
               <View style={{ flex: 1 }} />
               <DueChip chip={dueChip(ticket)} />
             </View>
