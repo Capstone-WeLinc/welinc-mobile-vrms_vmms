@@ -16,7 +16,7 @@ import { readCachedTickets, readTicket, saveDetail } from '../repositories/ticke
 import { currentServerToday } from '../sync/clockStore';
 import { markSwitchNotified, onOutboxChange, outboxChanged, syncNow } from '../sync/engine';
 import { applyWaiting, waitingMove } from '../sync/overlay';
-import type { OutboxRow, TimePausePayload } from '../sync/replayRules';
+import { moveOf, type OutboxKind, type OutboxRow, type TimePausePayload } from '../sync/replayRules';
 import type { TicketDetail, TicketView } from '../types';
 import { haptic, showToast } from '../ui/feedback';
 import { otherGarageOf } from '../logic/garagePick';
@@ -24,6 +24,23 @@ import { otherGarageOf } from '../logic/garagePick';
 // VRMS spec 0035, AC-6 to AC-8 and AC-11, and child 0001: one ticket, cache first, then the
 // server's detail. Every write goes into the outbox first (online too, so there is one path),
 // is drawn on top of the cached copy at once, and is sent by the sync engine.
+
+export type HoldKind = 'hold.start' | 'hold.resume' | 'hold.date';
+
+/**
+ * Spec 0049, AC-22: a hold row's payload. The start and the date change come from their forms with
+ * `clockAt` set; a resume gets a fresh clock entry when the ticket keeps a time log.
+ */
+export function holdPayload(
+  kind: HoldKind,
+  raw: Record<string, unknown>,
+  hasTimeLog: boolean,
+  atIso: string,
+): { payload: Record<string, unknown>; startsClock: boolean } {
+  if (kind !== 'hold.resume') return { payload: { ...raw, clockAt: raw.clockAt ?? atIso }, startsClock: false };
+  if (!hasTimeLog) return { payload: { clockAt: atIso }, startsClock: false };
+  return { payload: { clockEntryId: newId(), clockAt: atIso, clockSource: 'PHONE' }, startsClock: true };
+}
 
 export type MoveResult = { ok: true; waiting: boolean } | { ok: false; message: string };
 
@@ -122,7 +139,7 @@ export function useTicket(userId: string, ticketId: string, online = true) {
    * then sent at once when online. A refusal the server gave right now comes back to the caller.
    */
   const move = useCallback(
-    async (body: Record<string, unknown>): Promise<MoveResult> => {
+    async (body: Record<string, unknown>, hold?: HoldKind): Promise<MoveResult> => {
       if (!ticket) return { ok: false, message: 'This ticket is not loaded yet.' };
       setMoving(true);
       setNotice(null);
@@ -131,14 +148,12 @@ export function useTicket(userId: string, ticketId: string, online = true) {
         const tap = new Date();
         const atIso = tap.toISOString();
         const hasTimeLog = Boolean((ticket as TicketDetail).timeLog);
-        const { payload, startsClock } = withMoveClock(
-          ticket.status,
-          String(rawPayload.status ?? ''),
-          hasTimeLog,
-          rawPayload,
-          newId(),
-          atIso,
-        );
+        const kind: OutboxKind = hold ?? 'ticket.status';
+        // Spec 0049, AC-22: the hold routes take only their own fields; a resume carries the
+        // status endpoint's Resume clock fields and starts the clock at once
+        const { payload, startsClock } = hold
+          ? holdPayload(hold, rawPayload, hasTimeLog, atIso)
+          : withMoveClock(ticket.status, String(rawPayload.status ?? ''), hasTimeLog, rawPayload, newId(), atIso);
         let row: OutboxRow;
         if (startsClock) {
           const [cached, allWaiting] = await Promise.all([readCachedTickets(userId), allWaitingRows(userId)]);
@@ -153,7 +168,7 @@ export function useTicket(userId: string, ticketId: string, online = true) {
             const batch = await enqueueBatch(
               [
                 { owner: userId, kind: 'time.pause', ticketId: clock.running.ticketId, payload: pausePayload },
-                { owner: userId, kind: 'ticket.status', ticketId, payload, baseStatus: ticket.status },
+                { owner: userId, kind, ticketId, payload, baseStatus: ticket.status },
               ],
               tap,
             );
@@ -162,13 +177,13 @@ export function useTicket(userId: string, ticketId: string, online = true) {
             if (clock.running.plate) showToast(`Paused ${clock.running.plate}`);
           } else {
             row = await enqueue(
-              { owner: userId, kind: 'ticket.status', ticketId, payload, baseStatus: ticket.status },
+              { owner: userId, kind, ticketId, payload, baseStatus: ticket.status },
               tap,
             );
           }
         } else {
           row = await enqueue(
-            { owner: userId, kind: 'ticket.status', ticketId, payload, baseStatus: ticket.status },
+            { owner: userId, kind, ticketId, payload, baseStatus: ticket.status },
             tap,
           );
         }
@@ -223,7 +238,7 @@ export function useTicket(userId: string, ticketId: string, online = true) {
     async (row: OutboxRow) => {
       await dismissRow(row);
       outboxChanged();
-      if (row.kind === 'ticket.status' && online) await reload();
+      if ((moveOf(row) || row.kind === 'hold.date') && online) await reload();
     },
     [online, reload],
   );

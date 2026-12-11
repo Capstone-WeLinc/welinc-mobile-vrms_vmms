@@ -317,7 +317,8 @@ async function sendHold(
     // A refused date change leaves the later moves alone; a refused start or resume stops them
     return { kind: 'not_applied', blockMoves: move !== null, failedEntryId: move?.clockEntryId };
   }
-  const body = { ...payload, lastUpdatedAt: current.updatedAt };
+  const { shown: _shown, ...sent } = payload;
+  const body = { ...sent, lastUpdatedAt: current.updatedAt };
   let updated: TicketDetail;
   if (kind === 'hold.start') {
     if (!api.startHold) throw new Error('startHold is not configured');

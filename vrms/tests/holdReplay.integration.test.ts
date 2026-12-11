@@ -9,6 +9,7 @@ import {
   type OutboxRow,
 } from "../sync/replayRules";
 import { refusedTitle } from "../logic/refused";
+import { applyWaiting, waitingMove } from "../sync/overlay";
 import type { TicketDetail } from "../types";
 
 const OWNER = "u1";
@@ -214,5 +215,41 @@ describe("replay of a hold made offline", () => {
     const result = await replayPass(OWNER, fakeStore(rows), api, NOW);
     expect(result).toEqual({ sent: 0, notApplied: 0, waiting: 2 });
     expect(rows.every((r) => r.state === "waiting")).toBe(true);
+  });
+});
+
+describe("a hold queued offline shows at once (AC-22)", () => {
+  const base = { ...detail("IN_PROGRESS"), workStartedAt: "2026-12-09T00:00:00.000Z" } as TicketDetail;
+  const shownStart = () =>
+    row({ kind: "hold.start", payload: JSON.stringify({ ...START, shown: { reasonName: "Waiting for parts", reasonCode: "parts" } }) });
+
+  it("a start shows On hold with its card, pending, and blocks the next move", () => {
+    const rows = [shownStart()];
+    const shown = applyWaiting(base, rows);
+    expect(shown.status).toBe("ON_HOLD");
+    expect(shown.hold).toMatchObject({ reasonName: "Waiting for parts", reasonCode: "parts", decision: "PENDING", expectedAt: START.expectedAt, startedAt: START.clockAt });
+    expect(waitingMove(rows)).toBe("ON_HOLD");
+  });
+
+  it("a date change moves the back date; a resume clears the card", () => {
+    const shown = applyWaiting(base, [shownStart(), holdDate()]);
+    expect(shown.hold?.expectedAt).toBe(DATE.expectedAt);
+    const resumed = applyWaiting(base, [shownStart(), holdResume()]);
+    expect(resumed.status).toBe("IN_PROGRESS");
+    expect(resumed.hold).toBeNull();
+  });
+
+  it("what the form showed never goes to the server", async () => {
+    const rows = [shownStart()];
+    let sent: Record<string, unknown> = {};
+    const api = fakeApi(detail("IN_PROGRESS"), {
+      startHold: async (_id, body) => {
+        sent = body as unknown as Record<string, unknown>;
+        return detail("ON_HOLD", START.expectedAt);
+      },
+    });
+    await replayPass(OWNER, fakeStore(rows), api, NOW);
+    expect(sent).not.toHaveProperty("shown");
+    expect(sent).toMatchObject({ reasonId: "r-parts", lastUpdatedAt: "2026-12-10T05:00:00.000Z" });
   });
 });

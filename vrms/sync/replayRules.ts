@@ -111,6 +111,8 @@ export type HoldStartPayload = {
   expectedAt: string;
   parts: HoldPartPayload[];
   clockAt: string;
+  /** What the form showed, for the hold card while the row waits; never sent (the server refuses unknown fields). */
+  shown?: { reasonName: string; reasonCode: string | null; approver?: boolean };
 };
 /** `POST /vrms/repairs/:id/holds/current/resume`: the status endpoint's Resume clock fields (AC-10). */
 export type HoldResumePayload = { clockEntryId?: string; clockAt: string; clockSource?: 'PHONE' };

@@ -9,7 +9,7 @@ import type {
   TimeStartResponse,
   TimeTrimRange,
 } from '../types';
-import type { MovePayload, OutboxRow, StepPayload, TimePausePayload, TimeStartPayload } from '../sync/replayRules';
+import { moveOf, type OutboxRow, type StepPayload, type TimePausePayload, type TimeStartPayload } from '../sync/replayRules';
 import type { SplitEntry } from './splitHours';
 
 // Spec 0039: Manila time helpers, pure clock state from cached tickets + waiting rows,
@@ -217,8 +217,9 @@ export function computeMyClock(
       if (Number.isNaN(atMs)) continue;
       waitingEntryIds.add(payload.entryId);
       events.push({ kind: 'pause', atMs, createdMs, rowId: row.id, ticketId: row.target_id, entryId: payload.entryId });
-    } else if (row.kind === 'ticket.status') {
-      const payload = parseJson<MovePayload>(row.payload);
+    } else {
+      // Spec 0049: a hold start or resume is a move too
+      const payload = moveOf(row);
       if (!payload) continue;
       if (payload.status === 'IN_PROGRESS' && typeof payload.clockEntryId === 'string' && typeof payload.clockAt === 'string') {
         const atMs = Date.parse(payload.clockAt);
@@ -451,8 +452,8 @@ export function canClockOnTicket(
   if (tl.can.clock) return true;
   // Started work offline on this ticket: server hasn't refreshed can.clock yet
   return waitingRows.some((row) => {
-    if (row.state === 'not_applied' || row.kind !== 'ticket.status') return false;
-    const payload = parseJson<MovePayload>(row.payload);
+    if (row.state === 'not_applied') return false;
+    const payload = moveOf(row);
     return payload?.status === 'IN_PROGRESS' && typeof payload.clockEntryId === 'string';
   });
 }
@@ -462,11 +463,7 @@ export function hasWaitingTimeChange(waitingRows: readonly Pick<OutboxRow, 'kind
   return waitingRows.some((row) => {
     if (row.state === 'not_applied') return false;
     if (row.kind === 'time.start' || row.kind === 'time.pause') return true;
-    if (row.kind === 'ticket.status') {
-      const payload = parseJson<MovePayload>(row.payload);
-      return Boolean(payload?.clockAt);
-    }
-    return false;
+    return Boolean(moveOf(row)?.clockAt);
   });
 }
 
@@ -652,8 +649,9 @@ export function effectiveTicketEntries(
       if (!payload?.entryId || !payload.at) continue;
       const atMs = Date.parse(payload.at);
       if (!Number.isNaN(atMs)) events.push({ kind: 'pause', atMs, createdMs, rowId: row.id, ticketId: ticket.id, entryId: payload.entryId });
-    } else if (row.kind === 'ticket.status') {
-      const payload = parseJson<MovePayload>(row.payload);
+    } else {
+      // Spec 0049: a hold start or resume is a move too
+      const payload = moveOf(row);
       if (!payload) continue;
       if (payload.status === 'IN_PROGRESS' && typeof payload.clockEntryId === 'string' && typeof payload.clockAt === 'string') {
         const atMs = Date.parse(payload.clockAt);

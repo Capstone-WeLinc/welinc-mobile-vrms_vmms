@@ -1,8 +1,10 @@
 import { withStep } from '../logic/resolutions';
-import type { TicketDetail, TicketMove, TicketView } from '../types';
+import type { HoldDetail, TicketDetail, TicketMove, TicketView } from '../types';
 import {
+  moveOf,
   waitingPhotosByGroup,
-  type MovePayload,
+  type HoldDatePayload,
+  type HoldStartPayload,
   type OutboxRow,
   type StepPayload,
 } from './replayRules';
@@ -22,14 +24,18 @@ function pending(rows: Waiting[]): Waiting[] {
 export function applyWaiting<T extends TicketView | TicketDetail>(ticket: T, rows: Waiting[]): T {
   let shown: T = ticket;
   for (const row of pending(rows)) {
-    if (row.kind === 'ticket.status') {
-      const payload = JSON.parse(row.payload) as MovePayload;
+    const payload = moveOf(row);
+    if (payload) {
       const { status } = payload;
       const started =
         status === 'IN_PROGRESS' && 'workStartedAt' in shown && !shown.workStartedAt
           ? { workStartedAt: typeof payload.clockAt === 'string' ? payload.clockAt : row.created_at }
           : {};
-      shown = { ...shown, status, ...started };
+      shown = { ...shown, status, ...started, ...heldBy(row) };
+    } else if (row.kind === 'hold.date') {
+      // Spec 0049, AC-22: the new back date shows at once
+      const { expectedAt } = JSON.parse(row.payload) as HoldDatePayload;
+      if (shown.hold) shown = { ...shown, hold: { ...shown.hold, expectedAt, late: false } };
     } else if (row.kind === 'ticket.step') {
       const step = JSON.parse(row.payload) as StepPayload;
       shown = withStep(shown, step.issueId, step.stepId, step.checked ? (step.at ?? row.created_at) : null);
@@ -38,11 +44,39 @@ export function applyWaiting<T extends TicketView | TicketDetail>(ticket: T, row
   return shown;
 }
 
+/**
+ * Spec 0049, AC-22: a hold queued on this phone shows its card at once, from what the form saw
+ * (`shown`, never sent). A resume clears it.
+ */
+function heldBy(row: Waiting): Partial<TicketView> {
+  if (row.kind === 'hold.resume') return { hold: null };
+  if (row.kind !== 'hold.start') return {};
+  const payload = JSON.parse(row.payload) as HoldStartPayload;
+  const at = payload.clockAt ?? row.created_at;
+  const hold: HoldDetail = {
+    id: `queued:${at}`,
+    reasonCode: payload.shown?.reasonCode ?? null,
+    reasonName: payload.shown?.reasonName ?? 'On hold',
+    note: payload.note ?? null,
+    expectedAt: payload.expectedAt,
+    decision: payload.shown?.approver ? 'CONFIRMED' : 'PENDING',
+    requestedByName: '',
+    startedAt: at,
+    late: false,
+    parts: payload.parts.map((part, index) => ({ id: `queued:${index}`, name: part.name, quantity: part.quantity, supplier: part.supplier ?? null })),
+    canConfirm: false,
+    canResume: true,
+    canChangeDate: true,
+  };
+  return { hold };
+}
+
 /** A waiting move: the next move waits until it is sent, since the moves come from the server. */
 export function waitingMove(rows: Waiting[]): string | null {
-  const moves = pending(rows).filter((row) => row.kind === 'ticket.status');
-  const last = moves[moves.length - 1];
-  return last ? (JSON.parse(last.payload) as MovePayload).status : null;
+  const moves = pending(rows)
+    .map((row) => moveOf(row))
+    .filter((move) => move !== null);
+  return moves[moves.length - 1]?.status ?? null;
 }
 
 /** AC-2: photos waiting in the queue count toward a move's photo rule. */
