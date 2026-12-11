@@ -32,9 +32,11 @@ export type WorkOrderStatus =
   | "Returned";
 
 function resolveWorkOrderStatus(
-  scheduleStatus: MaintenanceSchedule["status"],
+  schedule: MaintenanceSchedule,
   progressStatus: WorkOrderStatus | undefined,
+  currentVehicleOdometer?: number | null,
 ): WorkOrderStatus {
+  const scheduleStatus = schedule.status;
   if (scheduleStatus === "CANCELLED") return "Cancelled";
   if (scheduleStatus === "COMPLETED") return "Completed";
   // Overdue is a distinct schedule status, including orders that were already
@@ -51,6 +53,28 @@ function resolveWorkOrderStatus(
     return progressStatus;
   }
 
+  if (
+    schedule.triggerType === "ODOMETER" &&
+    currentVehicleOdometer != null &&
+    scheduleDueOdometerForSorting(schedule) != null
+  ) {
+    const dueOdometer = scheduleDueOdometerForSorting(schedule)!;
+    const activationOdometer = dueOdometer - Math.max(0, schedule.bufferDistanceKm ?? 0);
+    if (currentVehicleOdometer < activationOdometer) return "Upcoming";
+    if (currentVehicleOdometer <= dueOdometer) return "Due";
+    return "Overdue";
+  }
+
+  if (schedule.triggerType === "TIME" || schedule.triggerType === "MANUAL") {
+    const dueDate = scheduleDueDateForSorting(schedule)?.slice(0, 10);
+    if (dueDate && /^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+      const today = manilaToday();
+      if (today < dueDate) return "Upcoming";
+      if (today === dueDate) return "Due";
+      return "Overdue";
+    }
+  }
+
   switch (scheduleStatus) {
     case "UPCOMING":
     case "PENDING":
@@ -64,6 +88,18 @@ function resolveWorkOrderStatus(
     default:
       return progressStatus ?? "Upcoming";
   }
+}
+
+function manilaToday(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("year")}-${value("month")}-${value("day")}`;
 }
 export type StepKey = "details" | "execution" | "parts" | "inspection";
 export type PdfExportModalState =
@@ -153,8 +189,9 @@ export type WorkOrder = {
 };
 
 function scheduleDueDateForSorting(schedule: MaintenanceSchedule): string | null {
-  if (schedule.triggerType !== "TIME") return null;
+  if (schedule.triggerType !== "TIME" && schedule.triggerType !== "MANUAL") return null;
   if (schedule.dueDate) return schedule.dueDate;
+  if (schedule.triggerType === "MANUAL") return null;
   if (!schedule.startReferenceDate) return null;
   let dueAt = new Date(schedule.startReferenceDate);
   if (!Number.isFinite(dueAt.getTime())) return null;
@@ -786,7 +823,7 @@ export async function loadWorkOrdersFromCache(
               scheduleTriggerType: schedule.triggerType,
               scheduleDueAt,
               scheduleDueOdometer,
-              status: resolveWorkOrderStatus(schedule.status, savedProgress.status),
+              status: resolveWorkOrderStatus(schedule, savedProgress.status, vehicle?.odometer),
               priority: schedule.priority ?? "MEDIUM",
               partsCost: schedule.partsCost,
               laborCost: savedProgress.laborCost ?? schedule.laborCost,
