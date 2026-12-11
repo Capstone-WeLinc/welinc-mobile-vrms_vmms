@@ -21,7 +21,7 @@ import { knowledgeOn } from '../logic/knownFixes';
 import { lateBarActions } from '../logic/chiefActions';
 import { moveDoneText, phoneMoves } from '../logic/moves';
 import { dueChip, priorityTag, stepProgress } from '../logic/myTickets';
-import { photoGroupFor } from '../logic/photos';
+import { photoGroupFor, storedPhotoCounts } from '../logic/photos';
 import { staleStepEdits } from '../logic/refused';
 import {
   canClockOnTicket,
@@ -130,6 +130,8 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
   // A send still on this phone: the old moves are behind it, so the bar only says it waits
   const sendWaiting = state.waitingMoveTo === 'FOR_VERIFICATION';
   const moves = sendWaiting ? [] : phoneMoves(ticket);
+  // QA (offline Start): photos the server already has count, as the cached moves may predate them
+  const stored = storedPhotoCounts(photos.before, photos.after);
   // The chief opened the full ticket: the same two decisions as the review
   const deciding = ticket.status === 'FOR_VERIFICATION';
   // A request still on this phone: a second one would only be refused
@@ -370,7 +372,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
           {barError ? <Text style={styles.barError}>{barError}</Text> : null}
           {deciding && offline ? <Text style={styles.barNote}>Decisions need a connection</Text> : null}
           {moves.map((move) => {
-            const blocked = effectiveBlock(move, state.waiting);
+            const blocked = effectiveBlock(move, state.waiting, stored);
             if (blocked === 'beforePhoto' && photos.canAdd) return null;
             const text = blockedText(blocked);
             return text ? (
@@ -386,7 +388,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
               </Pressable>
             ) : null}
             {(deciding ? chiefBarOrder(moves) : moves).map((move) => {
-              const reason = effectiveBlock(move, state.waiting);
+              const reason = effectiveBlock(move, state.waiting, stored);
               // The one thing in the way is a photo: the button takes it instead of going grey
               if (reason === 'beforePhoto' && photos.canAdd) {
                 return <Button key={move.to} label="Take a Before photo" icon={Camera} style={{ flex: 1 }} onPress={() => void photos.add('camera')} />;

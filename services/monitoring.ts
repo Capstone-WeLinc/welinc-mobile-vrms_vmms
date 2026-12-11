@@ -33,3 +33,13 @@ export function reportRenderCrash(error: unknown, componentStack: string | null 
   if (!DSN) return;
   Sentry.captureException(error, { contexts: { react: { componentStack: componentStack ?? "" } } });
 }
+
+/**
+ * A failure the app recovered from but that should not stay silent (the offline photo fix): reported
+ * as a warning with a short `where` tag, no request bodies. Dev builds log it too.
+ */
+export function reportHandled(error: unknown, where: string): void {
+  if (__DEV__) console.warn(`[${where}]`, error);
+  if (!DSN) return;
+  Sentry.captureException(error, { level: "warning", tags: { where } });
+}

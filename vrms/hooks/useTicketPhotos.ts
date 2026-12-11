@@ -10,6 +10,8 @@ import { haptic, showToast } from '../ui/feedback';
 import { vrmsApi, vrmsErrorMessage } from '../api/client';
 import { PHOTO_QUALITY, photoGroupFor, photoResize, photoTakenAt, withWaitingPhotoChanges, type PhotoGroup } from '../logic/photos';
 import { enqueue } from '../repositories/outbox';
+import { keepPhotoFiles, localPhotoUri } from '../repositories/photoFiles';
+import { readMeta, writeMeta } from '../repositories/ticketCache';
 import { onUploadProgress, outboxChanged, syncNow } from '../sync/engine';
 import type { OutboxRow, PhotoPayload } from '../sync/replayRules';
 
@@ -34,6 +36,9 @@ type AttachmentList = {
   items: TicketPhoto[];
   can: { addFiles: boolean };
 };
+
+/** QA (offline photos): the last list read, kept per ticket so it shows offline. */
+type KeptList = { items: TicketPhoto[]; canAdd: boolean; fetchedAt: string };
 
 export type PendingPhoto = {
   key: string;
@@ -109,18 +114,47 @@ export function useTicketPhotos(
   const [progress, setProgress] = useState<Record<string, number>>({});
   const [loaded, setLoaded] = useState(false);
 
+  // Bumped when saved photo files arrive, so the tiles switch to them
+  const [filesSaved, setFilesSaved] = useState(0);
+  // The server's list was read in this screen: the kept copy never draws over it
+  const fresh = useRef(false);
+
   const reload = useCallback(async () => {
     if (!enabled || !online) return;
     try {
       const { data } = await vrmsApi.get<AttachmentList>(`/vrms/repairs/${ticketId}/attachments`);
-      setPhotos(data.items.filter((item) => [...BEFORE_KINDS, ...AFTER_KINDS].includes(item.kind)));
+      const items = data.items.filter((item) => [...BEFORE_KINDS, ...AFTER_KINDS].includes(item.kind));
+      fresh.current = true;
+      setPhotos(items);
       setCanAdd(data.can.addFiles);
       setLoadError(null);
       setLoaded(true);
+      // QA (offline photos): kept on the phone with a saved copy of each, for the next time offline
+      const kept: KeptList = { items, canAdd: data.can.addFiles, fetchedAt: new Date().toISOString() };
+      void writeMeta(`vrms_photos_${ticketId}`, kept).catch(() => undefined);
+      void keepPhotoFiles(items)
+        .then(() => setFilesSaved((count) => count + 1))
+        .catch(() => undefined);
     } catch (error) {
       setLoadError(vrmsErrorMessage(error, "Photos couldn't load."));
     }
   }, [ticketId, enabled, online]);
+
+  // QA (offline photos): the kept list shows first, so a ticket opened offline still has its photos
+  useEffect(() => {
+    let current = true;
+    void readMeta<KeptList>(`vrms_photos_${ticketId}`)
+      .then((kept) => {
+        if (!current || !kept || fresh.current) return;
+        setPhotos(kept.items);
+        setCanAdd(kept.canAdd);
+        setLoaded(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [ticketId]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -220,7 +254,15 @@ export function useTicketPhotos(
     void reload().finally(() => setLeaving((current) => current.filter((row) => !left.includes(row))));
   }, [changes, reload]);
 
-  const shown = useMemo(() => withWaitingPhotoChanges(photos, [...leaving, ...waiting]), [leaving, photos, waiting]);
+  const shown = useMemo(() => {
+    void filesSaved;
+    // The saved copy draws the tile; offline it stands in for the full photo too (its link can't load)
+    const local = photos.map((photo) => {
+      const file = localPhotoUri(photo.id);
+      return file ? { ...photo, thumbnailUrl: file, url: online ? photo.url : file } : photo;
+    });
+    return withWaitingPhotoChanges(local, [...leaving, ...waiting]);
+  }, [filesSaved, leaving, online, photos, waiting]);
 
   return {
     /** Props for <MultiShotCamera> on the screen that uses this hook (F-3). */

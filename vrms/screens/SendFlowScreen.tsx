@@ -16,7 +16,7 @@ import { fixedFromSteps, hoursQuick, parseHours, sendBody, sendIssueError, sameS
 import { NOT_FOLLOWED_REASONS, rememberNotFollowed, saidReason, type SaidWhy } from '../logic/knownFixes';
 import { phoneMoves } from '../logic/moves';
 import { hoursText, stepProgress } from '../logic/myTickets';
-import { photoGroupFor } from '../logic/photos';
+import { photoGroupFor, storedPhotoCounts } from '../logic/photos';
 import { suggestedHours } from '../logic/splitHours';
 import { effectiveTicketEntries } from '../logic/timeLog';
 import { blockedText } from '../logic/ticketRules';
@@ -165,7 +165,7 @@ export function SendFlowScreen({ navigation, route }: RepairsScreenProps<'SendFl
   };
 
   const sendMove = phoneMoves(ticket).find((move) => move.to === 'FOR_VERIFICATION');
-  const blocked = sendMove ? effectiveBlock(sendMove, state.waiting) : null;
+  const blocked = sendMove ? effectiveBlock(sendMove, state.waiting, storedPhotoCounts(photos.before, photos.after)) : null;
   const queued = pendingPhotos(state.waiting, photos.progress).filter((photo) => photo.group === 'AFTER');
   const afterCount = photos.after.length + queued.length;
   const hours = ticket.issues.reduce((sum, one) => sum + (forms[one.id]!.hours ?? 0), 0);

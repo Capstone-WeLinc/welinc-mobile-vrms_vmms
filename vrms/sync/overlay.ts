@@ -79,11 +79,16 @@ export function waitingMove(rows: Waiting[]): string | null {
   return moves[moves.length - 1]?.status ?? null;
 }
 
-/** AC-2: photos waiting in the queue count toward a move's photo rule. */
-export function effectiveBlock(move: Pick<TicketMove, 'blockedBy'>, rows: Waiting[]): string | null {
+/** AC-2: photos waiting in the queue, and those already stored, count toward a move's photo rule. */
+export function effectiveBlock(
+  move: Pick<TicketMove, 'blockedBy'>,
+  rows: Waiting[],
+  /** The server's photos as last read (kept on the phone): offline, the cached moves may be older. */
+  stored: { BEFORE: number; AFTER: number } = { BEFORE: 0, AFTER: 0 },
+): string | null {
   const photos = waitingPhotosByGroup(pending(rows));
-  if (move.blockedBy === 'beforePhoto' && photos.BEFORE > 0) return null;
-  if (move.blockedBy === 'afterPhoto' && photos.AFTER > 0) return null;
+  if (move.blockedBy === 'beforePhoto' && photos.BEFORE + stored.BEFORE > 0) return null;
+  if (move.blockedBy === 'afterPhoto' && photos.AFTER + stored.AFTER > 0) return null;
   return move.blockedBy;
 }
 

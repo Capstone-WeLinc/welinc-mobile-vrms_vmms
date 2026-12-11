@@ -56,6 +56,11 @@ export interface OutboxStore {
   applyTimeStart?(owner: string, ticketId: string, answer: TimeStartResponse, payload: TimeStartPayload): Promise<void>;
   /** Part 1.9 fallback: patch cached ticket if the detail read fails after time.pause succeeded. */
   applyTimePause?(owner: string, ticketId: string, answer: TimePauseResponse, payload: TimePausePayload): Promise<void>;
+  /**
+   * QA (offline Start): a photo was stored but the ticket read after it failed. The cached ticket
+   * drops the move rule the photo meets, and the failure is reported.
+   */
+  photoSent?(owner: string, ticketId: string, group: PhotoPayload['group'], error: unknown): Promise<void>;
   /** Patch a switched-away ticket in cache if refreshing it fails. */
   applyTimeSwitched?(owner: string, switched: TimeSwitched, endedAt: string): Promise<void>;
 }
@@ -451,7 +456,19 @@ async function sendRow(
     await store.notApplied(row.id, 'Not applied: the photo file is missing');
     return { kind: 'not_applied' };
   }
-  await api.uploadPhoto(row.target_id, row.file_path, JSON.parse(row.payload) as PhotoPayload);
-  await refresh();
+  const photo = JSON.parse(row.payload) as PhotoPayload;
+  await api.uploadPhoto(row.target_id, row.file_path, photo);
+  // QA (offline Start): the read that carries the fresh moves is tried twice; if both fail, the
+  // cached ticket drops the photo rule this photo meets and the failure is reported, never silent
+  let failure: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await store.saveDetail(owner, await api.readTicket(row.target_id));
+      return { kind: 'done' };
+    } catch (error) {
+      failure = error;
+    }
+  }
+  await store.photoSent?.(owner, row.target_id, photo.group, failure).catch(() => undefined);
   return { kind: 'done' };
 }

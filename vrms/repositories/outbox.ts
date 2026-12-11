@@ -12,7 +12,9 @@ import {
   type TimePausePayload,
   type TimeStartPayload,
 } from '../sync/replayRules';
+import { withPhotoSent } from '../logic/photos';
 import { withStep } from '../logic/resolutions';
+import { reportHandled } from '../../services/monitoring';
 import { patchTicketTimePause, patchTicketTimeStart, patchTicketTimeSwitched } from '../logic/timeLog';
 import { patchCachedTicket, saveDetail, vrmsDb } from './ticketCache';
 import { vrmsTransaction } from './transaction';
@@ -309,6 +311,10 @@ export const outboxStore: OutboxStore = {
   },
   async applyTimePause(owner, ticketId, answer, payload) {
     await patchCachedTicket<TicketDetail>(owner, ticketId, (ticket) => patchTicketTimePause(ticket, answer, payload));
+  },
+  async photoSent(owner, ticketId, group, error) {
+    reportHandled(error, 'vrms.photo.refresh');
+    await patchCachedTicket<TicketDetail>(owner, ticketId, (ticket) => withPhotoSent(ticket, group));
   },
   async applyTimeSwitched(owner, switched, endedAt) {
     await patchCachedTicket<TicketDetail>(owner, switched.ticketId, (ticket) =>
