@@ -388,8 +388,8 @@ test("an issue's suggestion reads waiting, then sent; a refused one reads neithe
 
 describe('hoursQuick (Send for verification, Hours on this issue)', () => {
   it('keeps the common values without a known fix', () => {
-    expect(hoursQuick(null)).toEqual([0.5, 1, 2, 4]);
-    expect(hoursQuick(0)).toEqual([0.5, 1, 2, 4]);
+    expect(hoursQuick(null)).toEqual([0.5, 1, 2, 4, 8]);
+    expect(hoursQuick(0)).toEqual([0.5, 1, 2, 4, 8]);
   });
 
   it('offers about half, typical and one and a half times, in quarter hours', () => {

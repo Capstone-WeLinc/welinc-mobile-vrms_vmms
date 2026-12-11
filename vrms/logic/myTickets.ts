@@ -144,8 +144,18 @@ export function waitingCards(
 }
 
 /** "3.5 h", "1.0 h", "0.25 h": quarter hours keep their two decimals. */
+/** A working day for hours entered by hand (Send for verification): 8 hours, never 24. */
+export const WORKDAY_HOURS = 8;
+
+/** Work hours as shown: "1.5 h", or from a working day on "2 d 3 h". */
 export function hoursText(hours: number): string {
   const rounded = Math.round(hours * 100) / 100;
+  // QA: long jobs read in working days (1 d = 8 h), "2 d 3 h"; what is stored stays hours
+  if (rounded >= WORKDAY_HOURS) {
+    const days = Math.floor(rounded / WORKDAY_HOURS);
+    const rest = Math.round((rounded - days * WORKDAY_HOURS) * 100) / 100;
+    return rest > 0 ? `${days} d ${rest} h` : `${days} d`;
+  }
   return Number.isInteger(rounded * 2) ? `${rounded.toFixed(1)} h` : `${rounded} h`;
 }
 

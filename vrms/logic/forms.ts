@@ -1,5 +1,6 @@
 import { cleanStep, type ChecklistPayload, type FixReason } from '../sync/replayRules';
 import type { TicketDetail, TicketIssue, TicketStep } from '../types';
+import { WORKDAY_HOURS } from './myTickets';
 
 // VRMS spec 0035 child 0002: the phone's field rules and the bodies it sends, for the send flow
 // (S2), Edit steps (E2), Ask for a transfer (X1), Return, Verify and close (V1) and Reject.
@@ -27,7 +28,7 @@ export function stepHours(current: number | null, direction: 1 | -1): number | n
 }
 
 /** The quick hours beside the stepper: most repairs are one of these. */
-export const HOURS_QUICK = [0.5, 1, 2, 4] as const;
+export const HOURS_QUICK = [0.5, 1, 2, 4, 8] as const;
 
 /**
  * The quick hours for an issue: with a known fix's typical hours, about half, typical and one and
@@ -42,6 +43,38 @@ export function hoursQuick(typicalHours: number | null | undefined): number[] {
 /** The known fix's typical hours (from closed jobs), else its estimate. */
 export function typicalHoursOf(issue: Pick<TicketIssue, 'knowledgeEntry'>): number | null {
   return issue.knowledgeEntry?.typicalHours ?? issue.knowledgeEntry?.estimatedHours ?? null;
+}
+
+/** QA (hours in days): the entered hours as whole working days and the hours left (1 d = 8 h). */
+export function splitDays(hours: number | null): { days: number; hours: number } {
+  if (hours == null || hours <= 0) return { days: 0, hours: 0 };
+  const days = Math.floor(hours / WORKDAY_HOURS);
+  return { days, hours: Math.round((hours - days * WORKDAY_HOURS) * 4) / 4 };
+}
+
+/** Days and hours back to the hours that are sent; null when both are 0. Capped at the server's 200 h. */
+export function joinDays(days: number, hours: number): number | null {
+  const total = Math.round((Math.max(0, Math.floor(days)) * WORKDAY_HOURS + Math.max(0, hours)) * 4) / 4;
+  if (total <= 0) return null;
+  return Math.min(Math.max(total, HOURS_MIN), HOURS_MAX);
+}
+
+/** The day stepper: a working day more or less, keeping the hours part. */
+export function stepDays(current: number | null, direction: 1 | -1): number | null {
+  const parts = splitDays(current);
+  if (direction === -1 && parts.days === 0) return current;
+  return joinDays(parts.days + direction, parts.hours);
+}
+
+/** The most whole days the server's 200 h allows. */
+export const DAYS_MAX = Math.floor(HOURS_MAX / WORKDAY_HOURS);
+
+/** A typed days value: whole days from 0 to DAYS_MAX; null when not a number. */
+export function parseDays(text: string): number | null {
+  const value = Number(text.trim());
+  if (!text.trim()) return 0;
+  if (!Number.isFinite(value) || value < 0) return null;
+  return Math.min(Math.floor(value), DAYS_MAX);
 }
 
 /** A typed hours value, rounded to a quarter hour; null when it is empty or not a number. */
