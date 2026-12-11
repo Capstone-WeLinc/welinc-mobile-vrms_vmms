@@ -12,11 +12,11 @@ import { useOpenTickets } from '../hooks/useOpenTickets';
 import { issueText } from '../logic/issueText';
 import { duePill, priorityTag } from '../logic/myTickets';
 import { lateCount, openEmptyText, openRowActions, openRows, type OpenFilter } from '../logic/openTickets';
-import { jobState, type TeamTicket } from '../logic/team';
+import type { TeamTicket } from '../logic/team';
 import type { RepairsScreenProps } from '../navigation';
 import { useVrmsSession } from '../session';
 import { showNeedsConnection } from '../ui/feedback';
-import { Card, Divider, DueTag, EmptyState, ErrorLine, IconButton, OfflinePill, Plate, PriorityTag, Row, Segments, SkeletonRows } from '../ui/primitives';
+import { Card, Divider, DueTag, EmptyState, ErrorLine, IconButton, OfflinePill, Plate, PriorityTag, Row, Segments, SkeletonRows, StatusPill } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
 import { ICON, TOUCH, radius, ui } from '../ui/tokens';
 
@@ -124,12 +124,13 @@ export function OpenTicketsScreen({ navigation, route }: RepairsScreenProps<'Ope
                       <View style={styles.top}>
                         <Plate plate={ticket.vehiclePlate} />
                         <PriorityTag label={priorityTag(ticket.priority)} />
+                        <StatusPill status={ticket.status} />
                       </View>
                       <Text style={styles.line} numberOfLines={2}>
                         {issueText(ticket.issueDescription)}
                       </Text>
                       <Text style={styles.small} numberOfLines={1}>
-                        {[jobState(ticket), ticket.mechanics.length ? ticket.mechanics.map((one) => one.name).join(', ') : 'Nobody on it'].join(' · ')}
+                        {[ticket.transferPending ? 'Asked to hand over' : '', ticket.mechanics.length ? ticket.mechanics.map((one) => one.name).join(', ') : 'Nobody on it'].filter(Boolean).join(' · ')}
                       </Text>
                     </View>
                     <DueTag pill={duePill(ticket)} />

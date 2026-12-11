@@ -7,12 +7,11 @@ import { isOfflineError, vrmsApi } from '../api/client';
 import { doneLine, duePill, mergeServerDone, searchCache, searchLine, type SearchResult, type SearchTab } from '../logic/myTickets';
 import { knowledgeOn } from '../logic/knownFixes';
 import { openSearchParams, otherOpenHits, showsOpenList } from '../logic/openTickets';
-import { statusLabel } from '../logic/moves';
 import type { RepairsScreenProps } from '../navigation';
 import { readCachedTickets } from '../repositories/ticketCache';
 import { useVrmsSession } from '../session';
 import type { TicketPage, TicketView } from '../types';
-import { Card, Divider, DueTag, EmptyState, IconButton, OfflinePill, Plate, Row, SectionHead } from '../ui/primitives';
+import { Card, Divider, DueTag, EmptyState, IconButton, OfflinePill, Plate, Row, SectionHead, StatusPill } from '../ui/primitives';
 import { TOUCH, radius, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, AC-12: one field over the cached To do, Waiting and Done (plate,
@@ -136,9 +135,7 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
                       <View style={styles.top}>
                         <Plate plate={ticket.vehiclePlate} />
                         {group.key === 'done' ? null : (
-                          <Text style={styles.status} maxFontSizeMultiplier={1.3}>
-                            {statusLabel(ticket.status)}
-                          </Text>
+                          <StatusPill status={ticket.status} />
                         )}
                       </View>
                       <Text style={styles.line} numberOfLines={2}>
@@ -164,9 +161,7 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <View style={styles.top}>
                         <Plate plate={ticket.vehiclePlate} />
-                        <Text style={styles.status} maxFontSizeMultiplier={1.3}>
-                          {statusLabel(ticket.status)}
-                        </Text>
+                        <StatusPill status={ticket.status} />
                       </View>
                       <Text style={styles.line} numberOfLines={2}>
                         <Marked text={searchLine(ticket)} term={term} />
@@ -212,7 +207,6 @@ const styles = StyleSheet.create({
   line: { fontSize: 14, color: ui.body, marginTop: 2 },
   done: { fontSize: 13, color: ui.ok, marginTop: 4, fontWeight: '600' },
   top: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  status: { fontSize: 11, fontWeight: '600', color: ui.body, backgroundColor: ui.soft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   guides: { flex: 1, minWidth: 0, fontSize: 15, fontWeight: '600', color: ui.ink },
   mark: { backgroundColor: ui.soonBg, color: ui.ink },
 });

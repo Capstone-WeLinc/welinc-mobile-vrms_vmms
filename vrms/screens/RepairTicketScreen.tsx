@@ -23,7 +23,7 @@ import { canPutOnHold, detailHold } from '../logic/hold';
 import { knowledgeOn } from '../logic/knownFixes';
 import { lateBarActions } from '../logic/chiefActions';
 import { moveDoneText, phoneMoves } from '../logic/moves';
-import { dueChip, priorityTag, stepProgress } from '../logic/myTickets';
+import { dueChip, stepProgress } from '../logic/myTickets';
 import { photoGroupFor, storedPhotoCounts } from '../logic/photos';
 import { staleStepEdits } from '../logic/refused';
 import {
@@ -42,7 +42,7 @@ import { effectiveBlock } from '../sync/overlay';
 import type { OutboxRow } from '../sync/replayRules';
 import type { HoldDetail, TicketDetail, TicketIssue } from '../types';
 import { haptic, showNeedsConnection, showQueued, showToast } from '../ui/feedback';
-import { Button, Card, DueChip, EmptyState, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from '../ui/primitives';
+import { Button, Card, DueChip, EmptyState, ErrorLine, IconButton, Plate, PriorityBadge, SkeletonRows, Tracker, UnderlineTabs, UnlockedBadge } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
 import { ticketOpened } from '../events';
 import { TOUCH, type, ui } from '../ui/tokens';
@@ -236,7 +236,8 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
           <Card style={styles.header}>
             <View style={styles.headerTop}>
               <Plate plate={ticket.vehiclePlate} size={24} />
-              <PriorityTag label={priorityTag(ticket.priority)} />
+              <PriorityBadge priority={ticket.priority} />
+              {ticket.isUnlocked ? <UnlockedBadge /> : null}
               <View style={{ flex: 1 }} />
               <DueChip chip={dueChip(ticket)} />
             </View>
