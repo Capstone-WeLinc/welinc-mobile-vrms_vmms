@@ -11,7 +11,7 @@ import type { TicketDetail } from '../../types';
 import { haptic, showQueued, showToast } from '../../ui/feedback';
 import { Button, Card } from '../../ui/primitives';
 import { type SheetHandle } from '../../ui/Sheet';
-import { TOUCH, type, ui } from '../../ui/tokens';
+import { ICON, TOUCH, type, ui } from '../../ui/tokens';
 
 // VRMS spec 0035 child 0002: the cards between the ticket's header and its tabs (AC-13, AC-21):
 // offline, changes the server refused, and the mechanic's own transfer request.
@@ -19,7 +19,7 @@ import { TOUCH, type, ui } from '../../ui/tokens';
 export function OfflineStrip({ waiting }: { waiting: number }) {
   return (
     <View style={styles.offline}>
-      <WifiOff size={17} color="#ffffff" strokeWidth={2} />
+      <WifiOff size={ICON.md} color="#ffffff" strokeWidth={ICON.stroke} />
       <Text style={styles.offlineText}>{waiting > 0 ? `Offline. ${waiting} ${waiting === 1 ? 'change sends' : 'changes send'} when you’re back.` : 'Offline. Changes send when you’re back.'}</Text>
     </View>
   );
@@ -40,7 +40,7 @@ export function NotAppliedCard({ ticket, rows, onRetry, onDismiss }: { ticket: T
   return (
     <View style={styles.refused}>
       <View style={styles.refusedHead}>
-        <AlertTriangle size={18} color={ui.lateFg} strokeWidth={2.2} />
+        <AlertTriangle size={ICON.md} color={ui.lateFg} strokeWidth={ICON.stroke} />
         <Text style={styles.refusedTitle}>
           {rows.length} {rows.length === 1 ? 'change' : 'changes'} not applied
         </Text>
@@ -54,7 +54,7 @@ export function NotAppliedCard({ ticket, rows, onRetry, onDismiss }: { ticket: T
               <Image source={{ uri: row.file_path }} style={styles.refusedIcon} />
             ) : (
               <View style={styles.refusedIcon}>
-                <Icon size={18} color={ui.body} strokeWidth={2} />
+                <Icon size={ICON.md} color={ui.body} strokeWidth={ICON.stroke} />
               </View>
             )}
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -93,7 +93,7 @@ export function StepsBanner({
   if (stale.length > 0) {
     return (
       <View style={[styles.banner, styles.bannerWarn]} accessibilityRole="alert">
-        <AlertTriangle size={18} color={ui.soonFg} strokeWidth={2.2} />
+        <AlertTriangle size={ICON.md} color={ui.soonFg} strokeWidth={ICON.stroke} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={[styles.bannerTitle, { color: '#5c3800' }]}>Your step changes weren’t applied</Text>
           <Text style={[styles.bannerText, { color: '#5c3800' }]}>Someone changed these steps before yours were sent. These are the latest.</Text>
@@ -118,7 +118,7 @@ export function StepsBanner({
   if (!queued || (!offline && queued.attempts === 0)) return null;
   return (
     <View style={[styles.banner, { backgroundColor: ui.page }]}>
-      <CloudOff size={18} color={ui.inkSoft} strokeWidth={2.2} />
+      <CloudOff size={ICON.md} color={ui.inkSoft} strokeWidth={ICON.stroke} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.bannerTitle}>Step changes waiting to send</Text>
         <Text style={styles.bannerText}>Saved on this phone. They send when you’re back.</Text>
@@ -168,7 +168,7 @@ export function TransferCard({ ticket, userId, waiting, offline }: { ticket: Tic
     <Card style={styles.transfer}>
       <View style={styles.transferHead}>
         <View style={styles.transferIcon}>
-          <ArrowLeftRight size={18} color={ui.navy} strokeWidth={2.2} />
+          <ArrowLeftRight size={ICON.md} color={ui.navy} strokeWidth={ICON.stroke} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.transferTitle}>{queued ? 'Transfer request waiting to send' : `Transfer asked · ${ago(mine!.createdAt)}`}</Text>

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { WorkingOn } from '../hooks/useWorkingOn';
 import { Plate, StepRing } from '../ui/primitives';
-import { TOUCH, ui } from '../ui/tokens';
+import { ICON, TOUCH, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, AC-10 (K6) & spec 0039, AC-9: the dark bar above the tab bar while
 // a ticket is In progress or a clock runs. Tapping the bar opens the ticket; Pause and Start sit
@@ -73,7 +73,7 @@ export function WorkingOnBar({ working, onContinue, onStart, onPause }: Props) {
             accessibilityLabel={`Pause clock on ${working.plate}`}
             style={({ pressed }) => [styles.clockButton, styles.pauseButton, pressed && { transform: [{ scale: 0.96 }] }]}
           >
-            <Pause size={16} color={ui.navyDeep} strokeWidth={2.4} />
+            <Pause size={ICON.md} color={ui.navyDeep} strokeWidth={ICON.stroke} />
             <Text style={styles.pauseText} maxFontSizeMultiplier={1.2}>
               Pause
             </Text>
@@ -88,7 +88,7 @@ export function WorkingOnBar({ working, onContinue, onStart, onPause }: Props) {
           accessibilityLabel={`Start clock on ${working.plate}`}
           style={({ pressed }) => [styles.clockButton, styles.startButton, pressed && { transform: [{ scale: 0.96 }] }]}
         >
-          <Play size={16} color={ui.navyDeep} strokeWidth={2.4} />
+          <Play size={ICON.md} color={ui.navyDeep} strokeWidth={ICON.stroke} />
           <Text style={styles.startText} maxFontSizeMultiplier={1.2}>
             Start
           </Text>

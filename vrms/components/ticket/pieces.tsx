@@ -1,7 +1,7 @@
 import { Check } from 'lucide-react-native';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { ui } from '../../ui/tokens';
+import { ICON, ui } from '../../ui/tokens';
 import { formatClock } from '../../logic/format';
 
 // VRMS spec 0035 child 0002: the pieces the ticket, the send flow and the chief's review share.
@@ -28,7 +28,7 @@ export function FixedBox({ label = 'What fixed it', text }: { label?: string; te
   return (
     <View style={styles.fixed}>
       <View style={styles.fixedHead}>
-        <Check size={14} color={ui.ok} strokeWidth={2.8} />
+        <Check size={ICON.md} color={ui.ok} strokeWidth={ICON.stroke} />
         <Text style={styles.fixedLabel}>{label}</Text>
       </View>
       {text ? <Text style={styles.fixedText}>{text}</Text> : null}

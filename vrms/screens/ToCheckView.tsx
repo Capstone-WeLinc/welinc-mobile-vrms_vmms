@@ -29,7 +29,7 @@ import type { TicketDetail, TicketView, TransferQueue, TransferQueueItem } from 
 import { showNeedsConnection, showToast } from '../ui/feedback';
 import { Card, Divider, DueTag, EmptyState, ErrorLine, Plate, Row, SectionHead, SkeletonRows } from '../ui/primitives';
 import { type SheetHandle } from '../ui/Sheet';
-import { type, ui } from '../ui/tokens';
+import { ICON, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, Q1 (AC-25, AC-29, AC-30): the chief's To check list. Verify rows
 // oldest first, then the transfer requests as rows like Verify's (D3 X2): a tap opens the one
@@ -271,7 +271,7 @@ function HoldRow({ item, onPress }: { item: HoldToDecideItem; onPress: () => voi
   return (
     <Row label={text} onPress={onPress}>
       <View style={styles.swap}>
-        <CirclePause size={20} color={ui.soonFg} strokeWidth={2.2} />
+        <CirclePause size={ICON.lg} color={ui.soonFg} strokeWidth={ICON.stroke} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <View style={styles.top}>
@@ -282,7 +282,7 @@ function HoldRow({ item, onPress }: { item: HoldToDecideItem; onPress: () => voi
         {item.endedAt ? <Text style={[type.cap, { marginTop: 2 }]}>Work went on before anyone decided</Text> : null}
         {late ? <Text style={[styles.again, { marginTop: 2, color: ui.lateFg }]}>{lateLabel(item.reasonCode)}</Text> : null}
       </View>
-      <ChevronRight size={18} color={ui.faint} strokeWidth={2.2} />
+      <ChevronRight size={ICON.md} color={ui.faint} strokeWidth={ICON.stroke} />
     </Row>
   );
 }
@@ -292,7 +292,7 @@ function TransferRow({ item, onPress }: { item: TransferQueueItem; onPress: () =
   return (
     <Row label={`Transfer request for ${item.vehiclePlate} from ${item.requesterName}, ${item.reason}`} onPress={onPress}>
       <View style={styles.swap}>
-        <ArrowLeftRight size={20} color={ui.soonFg} strokeWidth={2.2} />
+        <ArrowLeftRight size={ICON.lg} color={ui.soonFg} strokeWidth={ICON.stroke} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <View style={styles.top}>
@@ -306,7 +306,7 @@ function TransferRow({ item, onPress }: { item: TransferQueueItem; onPress: () =
           From {item.requesterName}
         </Text>
       </View>
-      <ChevronRight size={18} color={ui.faint} strokeWidth={2.2} />
+      <ChevronRight size={ICON.md} color={ui.faint} strokeWidth={ICON.stroke} />
     </Row>
   );
 }
@@ -325,7 +325,7 @@ function VerifyRow({ ticket, readAt, onPress }: { ticket: TicketView; readAt: nu
           <SignedThumb uri={ticket.afterPhotoThumbUrl} readAt={readAt} />
         ) : (
           <View style={[styles.thumb, styles.thumbEmpty]}>
-            <ImageIcon size={18} color={ui.faint} />
+            <ImageIcon size={ICON.md} color={ui.faint} />
           </View>
         )}
         {ticket.afterPhotoCount ? (

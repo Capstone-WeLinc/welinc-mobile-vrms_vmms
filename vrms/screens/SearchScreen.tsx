@@ -12,7 +12,7 @@ import { readCachedTickets } from '../repositories/ticketCache';
 import { useVrmsSession } from '../session';
 import type { TicketPage, TicketView } from '../types';
 import { Card, Divider, DueTag, EmptyState, IconButton, OfflinePill, Plate, Row, SectionHead, StatusPill } from '../ui/primitives';
-import { TOUCH, radius, type, ui } from '../ui/tokens';
+import { ICON, TOUCH, radius, type, ui } from '../ui/tokens';
 import { formatDay } from '../logic/format';
 
 // VRMS spec 0035 child 0002, AC-12: one field over the cached To do, Waiting and Done (plate,
@@ -88,7 +88,7 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
       <View style={styles.bar}>
         <IconButton icon={ArrowLeft} label="Back to Repairs" tone="plain" onPress={() => navigation.goBack()} />
         <View style={styles.field}>
-          <SearchIcon size={18} color={ui.muted} />
+          <SearchIcon size={ICON.md} color={ui.muted} />
           <TextInput
             value={term}
             onChangeText={setTerm}
@@ -102,7 +102,7 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
           />
           {term ? (
             <Pressable onPress={() => setTerm('')} accessibilityRole="button" accessibilityLabel="Clear the search" hitSlop={15}>
-              <X size={18} color={ui.muted} />
+              <X size={ICON.md} color={ui.muted} />
             </Pressable>
           ) : null}
         </View>
@@ -117,9 +117,9 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
         {knowledgeOn(permissions) ? (
           <Card style={[styles.inset, { marginTop: 8 }]}>
             <Row label="Search guides" onPress={() => navigation.navigate('KnownFixes', { q: term.trim() || undefined })}>
-              <BookOpen size={18} color={ui.navy} />
+              <BookOpen size={ICON.md} color={ui.navy} />
               <Text style={styles.guides}>{term.trim() ? `Search guides for “${term.trim()}”` : 'Search guides'}</Text>
-              <ChevronRight size={18} color={ui.faint} />
+              <ChevronRight size={ICON.md} color={ui.faint} />
             </Row>
           </Card>
         ) : null}

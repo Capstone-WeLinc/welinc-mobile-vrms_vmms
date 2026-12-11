@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { calendarWeeks, dayOffset, dayPickable, dayText, dueAtOf, timeText, type DuePick } from '../logic/chiefActions';
-import { TOUCH, type, ui } from './tokens';
+import { ICON, TOUCH, type, ui } from './tokens';
 
 // R10: any day and time for a new due date, JS only (no native picker, so it ships over the air).
 // Two compact rows, Day and Time; a tap opens the one below it: a month calendar (today to 90
@@ -38,7 +38,7 @@ function FieldRow({ label, value, open, onPress }: { label: string; value: strin
     <Pressable onPress={onPress} style={({ pressed }) => [styles.row, pressed && { backgroundColor: ui.softPress }]} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${label}, ${value}`}>
       <Text style={[type.body, { flex: 1, minWidth: 0, fontWeight: '600' }]}>{label}</Text>
       <Text style={styles.value}>{value}</Text>
-      <ChevronDown size={18} color={ui.muted} strokeWidth={2.2} style={open ? { transform: [{ rotate: '180deg' }] } : undefined} />
+      <ChevronDown size={ICON.md} color={ui.muted} strokeWidth={ICON.stroke} style={open ? { transform: [{ rotate: '180deg' }] } : undefined} />
     </Pressable>
   );
 }
@@ -70,11 +70,11 @@ function MonthCalendar({
     <View style={styles.calendar}>
       <View style={styles.calendarHead}>
         <Pressable onPress={() => step(-1)} disabled={!canBack} style={styles.arrow} accessibilityRole="button" accessibilityLabel="Previous month">
-          <ChevronLeft size={20} color={canBack ? ui.navy : ui.faint} strokeWidth={2.2} />
+          <ChevronLeft size={ICON.lg} color={canBack ? ui.navy : ui.faint} strokeWidth={ICON.stroke} />
         </Pressable>
         <Text style={styles.month}>{title}</Text>
         <Pressable onPress={() => step(1)} disabled={!canNext} style={styles.arrow} accessibilityRole="button" accessibilityLabel="Next month">
-          <ChevronRight size={20} color={canNext ? ui.navy : ui.faint} strokeWidth={2.2} />
+          <ChevronRight size={ICON.lg} color={canNext ? ui.navy : ui.faint} strokeWidth={ICON.stroke} />
         </Pressable>
       </View>
       <View style={styles.week}>

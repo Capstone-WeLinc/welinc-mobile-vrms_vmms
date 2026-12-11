@@ -25,7 +25,7 @@ import { useVrmsSession } from '../session';
 import type { IssueMark, TicketDetail, TicketIssue, VerifyChecks } from '../types';
 import { haptic, showNeedsConnection, showToast } from '../ui/feedback';
 import { Button, Card, DueChip, ErrorLine, Plate, SkeletonRows } from '../ui/primitives';
-import { TOUCH, radius, type, ui } from '../ui/tokens';
+import { ICON, TOUCH, radius, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, the chief's review (Q1, AC-26 to AC-28, AC-30), board D2 V2b: the
 // photos, then each issue checked as Looks good or Not fixed (AC-42), then Return or Verify and
@@ -71,7 +71,7 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
 
   const top = (
     <Pressable onPress={() => navigation.goBack()} style={styles.back} accessibilityRole="button" accessibilityLabel="Back to Repairs">
-      <ChevronLeft size={24} color={ui.navy} />
+      <ChevronLeft size={ICON.lg} color={ui.navy} />
       <Text style={styles.backText}>Repairs</Text>
     </Pressable>
   );
@@ -160,23 +160,23 @@ export function ChiefReviewRoute({ navigation, route }: RepairsScreenProps<'Revi
             accessibilityRole="button"
             accessibilityLabel="Costs and parts"
           >
-            <ReceiptText size={20} color={ui.muted} />
+            <ReceiptText size={ICON.lg} color={ui.muted} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.fullTitle}>Costs and parts</Text>
               <Text style={type.cap}>{costsLine(ticket)}</Text>
             </View>
-            <ChevronRight size={18} color={ui.muted} />
+            <ChevronRight size={ICON.md} color={ui.muted} />
           </Pressable>
         ) : null}
         <Pressable onPress={() => navigation.navigate('Ticket', { ticketId })} style={({ pressed }) => [styles.full, pressed && { backgroundColor: ui.softPress }]} accessibilityRole="button" accessibilityLabel="Open the full ticket">
-          <ClipboardList size={20} color={ui.muted} />
+          <ClipboardList size={ICON.lg} color={ui.muted} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.fullTitle}>Full ticket</Text>
             <Text style={type.cap}>
               {[ticket.vehicleModel, ticket.repairNumber].filter(Boolean).join(' · ')}
             </Text>
           </View>
-          <ChevronRight size={18} color={ui.muted} />
+          <ChevronRight size={ICON.md} color={ui.muted} />
         </Pressable>
       </ScrollView>
       {canReturn || canCloseMove ? (
@@ -341,7 +341,7 @@ function IssueCheck({
     return (
       <Card style={bad ? styles.ringBad : undefined}>
         <Pressable onPress={onReopen} style={styles.folded} accessibilityRole="button" accessibilityLabel={`${issueText(issue.description)}, ${bad ? 'not fixed' : 'looks good'}. Open it again`}>
-          <View style={[styles.markDot, { backgroundColor: bad ? ui.lateBg : ui.okBg }]}>{bad ? <X size={16} color={ui.lateFg} strokeWidth={2.8} /> : <Check size={16} color={ui.ok} strokeWidth={2.8} />}</View>
+          <View style={[styles.markDot, { backgroundColor: bad ? ui.lateBg : ui.okBg }]}>{bad ? <X size={ICON.md} color={ui.lateFg} strokeWidth={ICON.stroke} /> : <Check size={ICON.md} color={ui.ok} strokeWidth={ICON.stroke} />}</View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.foldTitle} numberOfLines={2}>
               {issueText(issue.description)}
@@ -374,7 +374,7 @@ function IssueCheck({
       <View style={styles.facts}>
         {issue.hoursSpent ? (
           <View style={styles.fact}>
-            <Clock size={14} color={ui.muted} />
+            <Clock size={ICON.md} color={ui.muted} />
             <Text style={styles.factText}>
               {hoursText(issue.hoursSpent)}
               {!hasVerifyChecks && over && typical ? <Text style={{ color: ui.soonFg }}> · typical {hoursText(typical)}</Text> : null}
@@ -383,7 +383,7 @@ function IssueCheck({
         ) : null}
         {progress.total > 0 ? (
           <View style={styles.fact}>
-            <CircleCheck size={14} color={progress.ticked === progress.total ? ui.ok : ui.soonFg} strokeWidth={2.2} />
+            <CircleCheck size={ICON.md} color={progress.ticked === progress.total ? ui.ok : ui.soonFg} strokeWidth={ICON.stroke} />
             <Text style={styles.factText}>
               {progress.ticked}/{progress.total} steps
             </Text>
@@ -393,7 +393,7 @@ function IssueCheck({
       {checking ? (
         <View style={styles.marks}>
           <Pressable onPress={() => onMark('GOOD')} style={({ pressed }) => [styles.markButton, styles.good, pressed && styles.pressed]} accessibilityRole="button" accessibilityState={{ selected: mark === 'GOOD' }}>
-            <Check size={18} color={ui.ok} strokeWidth={2.6} />
+            <Check size={ICON.md} color={ui.ok} strokeWidth={ICON.stroke} />
             <Text style={[styles.markLabel, { color: ui.ok }]}>Looks good</Text>
           </Pressable>
           <Pressable onPress={() => onMark('NOT_FIXED')} style={({ pressed }) => [styles.markButton, styles.notFixed, pressed && styles.pressed]} accessibilityRole="button" accessibilityState={{ selected: bad }}>

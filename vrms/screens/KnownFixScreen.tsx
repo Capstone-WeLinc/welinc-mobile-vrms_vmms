@@ -21,7 +21,7 @@ import type { KnowledgeEntryDetail, TicketDetail, TicketIssue } from '../types';
 import { haptic, showQueued, showToast } from '../ui/feedback';
 import { Button, EmptyState, IconButton, Plate, SkeletonRows } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
-import { TOUCH, type, ui } from '../ui/tokens';
+import { ICON, TOUCH, type, ui } from '../ui/tokens';
 import { formatClock, formatDay } from '../logic/format';
 
 // VRMS spec 0044 AC-46 and AC-47: one guide, read only. The saved copy shows at once (and offline,
@@ -242,7 +242,7 @@ function FixView({ navigation, route, context }: Props & { context: Context | nu
         ) : null}
         {waiting.length > 0 ? (
           <View style={styles.line}>
-            <CloudOff size={15} color={ui.body} />
+            <CloudOff size={ICON.md} color={ui.body} />
             <Text style={styles.lineText}>Waiting to send</Text>
           </View>
         ) : null}
@@ -291,7 +291,7 @@ const asOf = (iso: string) => `${formatDay(iso)}, ${formatClock(iso)}`;
 function Callout({ icon: Icon, bg, fg, title, body }: { icon: typeof Flag; bg: string; fg: string; title: string; body?: string | null }) {
   return (
     <View style={[styles.callout, { backgroundColor: bg }]} accessibilityRole="alert">
-      <Icon size={18} color={fg} strokeWidth={2.2} />
+      <Icon size={ICON.md} color={fg} strokeWidth={ICON.stroke} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={[styles.calloutTitle, { color: fg }]}>{title}</Text>
         {body ? <Text style={styles.calloutText}>{body}</Text> : null}
@@ -326,7 +326,7 @@ function Step({ mark, text, note }: { mark: string; text: string; note?: string 
 function Action({ icon: Icon, label, onPress }: { icon: typeof Flag; label: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={styles.action} accessibilityRole="button">
-      <Icon size={16} color={ui.navy} strokeWidth={2.2} />
+      <Icon size={ICON.md} color={ui.navy} strokeWidth={ICON.stroke} />
       <Text style={styles.actionText}>{label}</Text>
     </Pressable>
   );

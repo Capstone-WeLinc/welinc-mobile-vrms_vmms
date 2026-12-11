@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { pickLabel, type GarageChoice } from '../logic/garagePick';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
-import { type, ui } from '../ui/tokens';
+import { ICON, type, ui } from '../ui/tokens';
 
 // Spec 0046, AC-11: a chip under the tabs; a tap opens tap-only rows. Hidden with one garage.
 
@@ -19,11 +19,11 @@ export function GaragePicker({ choices, garageId, onPick }: { choices: GarageCho
         accessibilityRole="button"
         accessibilityLabel={`Garage: ${pickLabel(choices, garageId)}`}
       >
-        <MapPin size={15} color={ui.navy} strokeWidth={2.2} />
+        <MapPin size={ICON.md} color={ui.navy} strokeWidth={ICON.stroke} />
         <Text style={styles.text}>
           {pickLabel(choices, garageId)}
         </Text>
-        <ChevronDown size={15} color={ui.navy} strokeWidth={2.2} />
+        <ChevronDown size={ICON.md} color={ui.navy} strokeWidth={ICON.stroke} />
       </Pressable>
       <Sheet ref={sheet} snap="55%" title="Garage">
         {choices.map((choice) => {
@@ -40,7 +40,7 @@ export function GaragePicker({ choices, garageId, onPick }: { choices: GarageCho
               }}
             >
               <Text style={[type.body, { flex: 1, minWidth: 0, fontWeight: on ? '700' : '500' }]}>{choice.label}</Text>
-              {on ? <Check size={18} color={ui.navy} strokeWidth={2.6} /> : null}
+              {on ? <Check size={ICON.md} color={ui.navy} strokeWidth={ICON.stroke} /> : null}
             </Pressable>
           );
         })}

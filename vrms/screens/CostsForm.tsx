@@ -26,7 +26,7 @@ import type { TicketDetail } from '../types';
 import { haptic, showToast } from '../ui/feedback';
 import { FormChips, FormError, FormLabel, FormNumber, FormScreen, FormText, useFormExit } from '../ui/FormScreen';
 import { Button, ErrorLine, SkeletonRows } from '../ui/primitives';
-import { TOUCH, type, ui } from '../ui/tokens';
+import { ICON, TOUCH, type, ui } from '../ui/tokens';
 
 // QA (defense build): the chief edits costs and parts, as on the web (CostsSection): lump sum or
 // itemized parts, labour, a live total. Straight to the server, never queued.
@@ -135,7 +135,7 @@ export function CostsFormScreen({ navigation, route }: RepairsScreenProps<'Costs
                       accessibilityRole="button"
                       accessibilityLabel={`Remove part ${index + 1}`}
                     >
-                      <Trash2 size={18} color={ui.lateFg} />
+                      <Trash2 size={ICON.md} color={ui.lateFg} />
                     </Pressable>
                   ) : null}
                 </View>

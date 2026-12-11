@@ -9,7 +9,7 @@ import type { TicketDetail, TicketIssue, TicketView } from '../../types';
 import { haptic } from '../../ui/feedback';
 import { Card, IconButton } from '../../ui/primitives';
 import { FixedBox } from './pieces';
-import { TOUCH, type, ui } from '../../ui/tokens';
+import { ICON, TOUCH, type, ui } from '../../ui/tokens';
 
 // VRMS spec 0035 child 0002, T2e Work (AC-14, AC-17, AC-24): each issue
 // with its Safety strip (F3), its steps (tap to tick, a Next marker on the first unticked one),
@@ -38,7 +38,7 @@ export function WorkTab(props: Props) {
     <View style={styles.stack}>
       {mode === 'dimmed' ? (
         <View style={styles.hint}>
-          <Lock size={15} color={ui.inkSoft} strokeWidth={2.2} />
+          <Lock size={ICON.md} color={ui.inkSoft} strokeWidth={ICON.stroke} />
           <Text style={styles.hintText}>Start work to tick steps</Text>
         </View>
       ) : null}
@@ -73,7 +73,7 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, renderIssueTop, 
           <Text style={[type.cap, { flex: 1, minWidth: 0 }]}>{category}</Text>
           {chip ? (
             <Pressable onPress={() => onGuide(issue)} hitSlop={12} style={({ pressed }) => [styles.fixChip, pressed && { opacity: 0.7 }]} accessibilityRole="button" accessibilityLabel={chip === 'linked' ? `Guide: ${issue.knowledgeEntry!.name ?? 'open it'}` : `Find a guide for ${issueText(issue.description)}`}>
-              <BookOpen size={14} color={ui.navy} strokeWidth={2.2} />
+              <BookOpen size={ICON.md} color={ui.navy} strokeWidth={ICON.stroke} />
               <Text style={styles.fixChipText} maxFontSizeMultiplier={1.3}>{chip === 'linked' ? 'Guide' : 'Find a guide'}</Text>
             </Pressable>
           ) : null}
@@ -81,7 +81,7 @@ function IssueCard({ issue, mode, canEdit, onTick, onEditSteps, renderIssueTop, 
       ) : null}
       {safety ? (
         <View style={styles.safety} accessibilityRole="alert">
-          <AlertTriangle size={16} color={ui.soonFg} strokeWidth={2.2} />
+          <AlertTriangle size={ICON.md} color={ui.soonFg} strokeWidth={ICON.stroke} />
           {/* Shown in full: a cut off safety warning is worse than none */}
           <Text style={styles.safetyText}>
             <Text style={{ fontWeight: '700' }}>Safety · </Text>
@@ -151,7 +151,7 @@ function SuggestionLine({ mark, sent }: { mark: SuggestionMark; sent: string }) 
   const color = waiting ? ui.body : ui.ok;
   return (
     <View style={styles.suggestion}>
-      <Icon size={15} color={color} strokeWidth={2.2} />
+      <Icon size={ICON.md} color={color} strokeWidth={ICON.stroke} />
       <Text style={[styles.suggestionText, { color }]}>{mark.state === 'waiting' ? 'Suggestion waiting to send' : `${sent} · ${ago(mark.at)}`}</Text>
     </View>
   );

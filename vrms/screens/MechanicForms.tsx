@@ -17,7 +17,7 @@ import type { TicketDetail } from '../types';
 import { haptic, showQueued, showToast } from '../ui/feedback';
 import { FormChips, FormError, FormLabel, FormScreen, FormText, useFormExit } from '../ui/FormScreen';
 import { ErrorLine, SkeletonRows } from '../ui/primitives';
-import { TOUCH, type, ui } from '../ui/tokens';
+import { ICON, TOUCH, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, the mechanic's typed actions as full screen forms (AC-5, AC-21, AC-23):
 // Ask for a transfer (the server's reasons as chips; text only for Other), Suggest a known fix.
@@ -174,7 +174,7 @@ function PersonPicker({
             <Text style={styles.personMeta}>{personLoad(picked)}</Text>
           </View>
           <Pressable onPress={() => onPick(null)} style={styles.clear} accessibilityRole="button" accessibilityLabel={`Remove ${picked.name}`}>
-            <X size={18} color={ui.inkSoft} strokeWidth={2.2} />
+            <X size={ICON.md} color={ui.inkSoft} strokeWidth={ICON.stroke} />
           </Pressable>
         </View>
       </>

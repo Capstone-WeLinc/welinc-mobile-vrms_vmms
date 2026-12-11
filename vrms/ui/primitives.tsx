@@ -5,7 +5,7 @@ import Svg, { Circle } from 'react-native-svg';
 
 import { priorityLabel, statusGroup, statusLabel, type StatusGroup } from '../logic/moves';
 import type { DueChip as DueChipValue, DuePill } from '../logic/myTickets';
-import { TOUCH, radius, type, ui } from './tokens';
+import { ICON, TOUCH, radius, type, ui } from './tokens';
 
 // VRMS spec 0035 child 0002: the shared pieces of the redesigned Repairs screens, drawn from
 // Phone-R8-K6 (rows, rings, pills, section heads, skeletons, empty and error lines).
@@ -89,7 +89,7 @@ export function DueChip({ chip }: { chip: DueChipValue | null }) {
     chip.tone === 'late' ? { bg: ui.lateBg, fg: ui.lateFg } : chip.tone === 'soon' ? { bg: ui.soonBg, fg: ui.soonFg } : { bg: ui.soft, fg: ui.inkSoft };
   return (
     <View style={[styles.dueChip, { backgroundColor: colors.bg }]} accessibilityLabel={chip.text}>
-      <Clock size={14} color={colors.fg} strokeWidth={2.2} />
+      <Clock size={ICON.md} color={colors.fg} strokeWidth={ICON.stroke} />
       <Text style={[styles.dueChipText, { color: colors.fg }]} maxFontSizeMultiplier={1.3}>
         {chip.text}
       </Text>
@@ -133,7 +133,7 @@ export function StepRing({ ticked, total, dark = false, size = 44 }: { ticked: n
 export function IconWell({ icon: Icon, bg = ui.soft, color = ui.body }: { icon: LucideIcon; bg?: string; color?: string }) {
   return (
     <View style={[styles.well, { backgroundColor: bg }]}>
-      <Icon size={20} color={color} strokeWidth={2.2} />
+      <Icon size={ICON.lg} color={color} strokeWidth={ICON.stroke} />
     </View>
   );
 }
@@ -196,7 +196,7 @@ export function IconButton({ icon: Icon, label, onPress, tone = 'chip', disabled
       hitSlop={4}
       style={({ pressed }) => [styles.iconButton, tone === 'chip' && { backgroundColor: ui.chip }, pressed && { opacity: 0.7 }, disabled && { opacity: 0.3 }]}
     >
-      <Icon size={20} color={ui.inkSoft} strokeWidth={2} />
+      <Icon size={ICON.lg} color={ui.inkSoft} strokeWidth={ICON.stroke} />
     </Pressable>
   );
 }
@@ -204,7 +204,7 @@ export function IconButton({ icon: Icon, label, onPress, tone = 'chip', disabled
 export function OfflinePill({ label = 'Offline' }: { label?: string }) {
   return (
     <View style={styles.offline} accessibilityRole="text">
-      <WifiOff size={15} color="#ffffff" strokeWidth={2} />
+      <WifiOff size={ICON.md} color="#ffffff" strokeWidth={ICON.stroke} />
       <Text style={styles.offlineText} maxFontSizeMultiplier={1.3}>
         {label}
       </Text>
@@ -451,7 +451,7 @@ export function Button({
         style,
       ]}
     >
-      {Icon ? <Icon size={18} color={colors.fg} strokeWidth={2.2} /> : null}
+      {Icon ? <Icon size={ICON.md} color={colors.fg} strokeWidth={ICON.stroke} /> : null}
       <Text style={[styles.buttonText, { color: colors.fg }]} maxFontSizeMultiplier={1.3}>
         {label}
       </Text>

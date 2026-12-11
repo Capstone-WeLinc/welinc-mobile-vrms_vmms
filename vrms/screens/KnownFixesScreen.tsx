@@ -11,7 +11,7 @@ import { readKnowledgeEntries } from '../repositories/ticketCache';
 import { useVrmsSession } from '../session';
 import type { KnownFixRow, KnownFixSystem } from '../types';
 import { Card, Divider, EmptyState, ErrorLine, IconButton, OfflinePill, Row, SkeletonRows } from '../ui/primitives';
-import { TOUCH, radius, type, ui } from '../ui/tokens';
+import { ICON, TOUCH, radius, type, ui } from '../ui/tokens';
 
 // VRMS spec 0044 AC-45 and AC-47: the Knowledge base on the phone. Active guides only, read only.
 // Opened from an issue it lists that issue's matches; offline it lists the guides saved here.
@@ -81,7 +81,7 @@ export function KnownFixesScreen({ navigation, route }: RepairsScreenProps<'Know
         </Text>
       </View>
       <View style={styles.field}>
-        <SearchIcon size={18} color={ui.muted} />
+        <SearchIcon size={ICON.md} color={ui.muted} />
         <TextInput
           value={term}
           onChangeText={setTerm}
@@ -94,7 +94,7 @@ export function KnownFixesScreen({ navigation, route }: RepairsScreenProps<'Know
         />
         {term ? (
           <Pressable onPress={() => setTerm('')} accessibilityRole="button" accessibilityLabel="Clear the search" hitSlop={15}>
-            <X size={18} color={ui.muted} />
+            <X size={ICON.md} color={ui.muted} />
           </Pressable>
         ) : null}
       </View>
@@ -140,7 +140,7 @@ export function KnownFixesScreen({ navigation, route }: RepairsScreenProps<'Know
                     {row.component ? <Text style={type.cap}>{row.component.name}</Text> : null}
                     <Text style={[styles.headline, row.fixedFirstTime == null && { color: ui.muted, fontWeight: '400' }]}>{headlineText(row.fixedFirstTime)}</Text>
                   </View>
-                  <ChevronRight size={18} color={ui.faint} />
+                  <ChevronRight size={ICON.md} color={ui.faint} />
                 </Row>
               </View>
             ))}

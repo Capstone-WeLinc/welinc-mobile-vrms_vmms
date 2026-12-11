@@ -1,7 +1,7 @@
 import { Search, X } from 'lucide-react-native';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
-import { TOUCH, ui } from '../ui/tokens';
+import { ICON, TOUCH, ui } from '../ui/tokens';
 
 // R9: one search field for every mechanic picker (a mechanic's transfer suggestion, the chief's
 // transfer approval and "Who's on this job", and the transfer request sheet). It searches names
@@ -10,7 +10,7 @@ import { TOUCH, ui } from '../ui/tokens';
 export function MechanicSearch({ query, onQuery, placeholder = 'Search mechanics' }: { query: string; onQuery: (text: string) => void; placeholder?: string }) {
   return (
     <View style={styles.search}>
-      <Search size={18} color={ui.muted} strokeWidth={2.2} />
+      <Search size={ICON.md} color={ui.muted} strokeWidth={ICON.stroke} />
       <TextInput
         value={query}
         onChangeText={onQuery}
@@ -24,7 +24,7 @@ export function MechanicSearch({ query, onQuery, placeholder = 'Search mechanics
       />
       {query ? (
         <Pressable onPress={() => onQuery('')} style={styles.clear} accessibilityRole="button" accessibilityLabel="Clear search">
-          <X size={16} color={ui.muted} strokeWidth={2.2} />
+          <X size={ICON.md} color={ui.muted} strokeWidth={ICON.stroke} />
         </Pressable>
       ) : null}
     </View>

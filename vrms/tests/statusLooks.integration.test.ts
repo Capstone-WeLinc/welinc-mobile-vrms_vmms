@@ -1,5 +1,5 @@
 import { priorityLabel, statusGroup, statusLabel } from "../logic/moves";
-import { ui } from "../ui/tokens";
+import { ICON, ui } from "../ui/tokens";
 
 test("the five status groups mirror the web StatusBadge", () => {
   const groups = ["OPEN", "ASSIGNED", "ON_HOLD", "PENDING_APPROVAL", "IN_PROGRESS", "OUTSOURCED", "FOR_VERIFICATION", "CLOSED", "CANCELLED", "NEW_ONE"].map(statusGroup);
@@ -22,4 +22,8 @@ test("button tones map 1:1 to the web's variant names", () => {
   const { buttonVariant } = require("../ui/primitives") as typeof import("../ui/primitives");
   expect(["navy", "line", "soft", "danger", "gold"].map((tone) => buttonVariant(tone as never))).toEqual(["default", "outline", "ghost", "destructive", "commit"]);
   expect(buttonVariant("destructive")).toBe("destructive");
+});
+
+test("icons come in the web's two sizes and one stroke", () => {
+  expect(ICON).toEqual({ md: 16, lg: 20, stroke: 2 });
 });

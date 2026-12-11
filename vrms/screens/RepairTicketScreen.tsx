@@ -45,7 +45,7 @@ import { haptic, showNeedsConnection, showQueued, showToast } from '../ui/feedba
 import { Button, Card, DueChip, EmptyState, ErrorLine, IconButton, Plate, PriorityBadge, SkeletonRows, Tracker, UnderlineTabs, UnlockedBadge } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
 import { ticketOpened } from '../events';
-import { TOUCH, type, ui } from '../ui/tokens';
+import { ICON, TOUCH, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, T2e with the H3 header (AC-13 to AC-18, AC-20): a pushed screen
 // with no tab bar. The header folds into the top bar on scroll; the bottom bar comes from
@@ -263,7 +263,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             ) : null}
             {showClock ? (
               <View style={styles.clockRow}>
-                <Clock size={18} color={isRunningHere ? ui.navy : ui.muted} strokeWidth={2.2} />
+                <Clock size={ICON.md} color={isRunningHere ? ui.navy : ui.muted} strokeWidth={ICON.stroke} />
                 <View style={styles.clockInfo}>
                   <Text style={styles.clockDuration}>
                     {isRunningHere || ticketSeconds > 0 ? formatDuration(ticketSeconds) : 'Clock off'}
@@ -280,7 +280,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                     accessibilityLabel={`Pause clock on ${ticket.vehiclePlate}`}
                     style={({ pressed }) => [styles.clockBtn, styles.clockPauseBtn, pressed && { transform: [{ scale: 0.96 }] }]}
                   >
-                    <Pause size={16} color={ui.navyDeep} strokeWidth={2.4} />
+                    <Pause size={ICON.md} color={ui.navyDeep} strokeWidth={ICON.stroke} />
                     <Text style={styles.clockPauseText}>Pause</Text>
                   </Pressable>
                 ) : (
@@ -290,7 +290,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                     accessibilityLabel={`Start clock on ${ticket.vehiclePlate}`}
                     style={({ pressed }) => [styles.clockBtn, styles.clockStartBtn, pressed && { transform: [{ scale: 0.96 }] }]}
                   >
-                    <Play size={16} color="#ffffff" strokeWidth={2.4} />
+                    <Play size={ICON.md} color="#ffffff" strokeWidth={ICON.stroke} />
                     <Text style={styles.clockStartText}>Start</Text>
                   </Pressable>
                 )}
@@ -408,7 +408,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
           <View style={styles.barRow}>
             {ticket.status === 'IN_PROGRESS' && photos.canAdd ? (
               <Pressable style={styles.camera} onPress={() => addSheet.current?.open()} accessibilityRole="button" accessibilityLabel="Add an After photo">
-                <Camera size={22} color={ui.navy} />
+                <Camera size={ICON.lg} color={ui.navy} />
               </Pressable>
             ) : null}
             {(deciding ? chiefBarOrder(moves) : moves).map((move) => {
@@ -455,7 +455,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
       ) : null}
       {moves.length === 0 && deciding ? (
         <View style={[styles.bar, styles.withChief, { paddingBottom: insets.bottom + 12 }]}>
-          <Check size={18} color={ui.ok} strokeWidth={2.6} />
+          <Check size={ICON.md} color={ui.ok} strokeWidth={ICON.stroke} />
           <Text style={styles.withChiefText}>
             <Text style={{ fontWeight: '600' }}>{sendWaiting ? 'Waiting to send.' : 'With the chief.'}</Text> {sendWaiting ? 'It goes to the chief when you’re back.' : 'Your phone tells you when it’s checked.'}
           </Text>
@@ -479,7 +479,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             {ticket.repairNumber}
           </Text>
           <Pressable onPress={() => menu.current?.close()} style={styles.menuClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={6}>
-            <X size={18} color={ui.inkSoft} strokeWidth={2.2} />
+            <X size={ICON.md} color={ui.inkSoft} strokeWidth={ICON.stroke} />
           </Pressable>
         </View>
         <View>
@@ -494,7 +494,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                 accessibilityHint={hint}
               >
                 <View style={styles.menuIcon}>
-                  <Icon size={20} color={ui.navy} strokeWidth={2} />
+                  <Icon size={ICON.lg} color={ui.navy} strokeWidth={ICON.stroke} />
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.menuLabel} maxFontSizeMultiplier={1.3}>
@@ -607,7 +607,7 @@ function TopBar({ from, onBack, onMore, folded = null }: { from: string; onBack:
   return (
     <View style={[styles.topbar, folded && styles.topbarFolded]}>
       <Pressable onPress={onBack} style={styles.back} accessibilityRole="button" accessibilityLabel={`Back to ${from}`}>
-        <ChevronLeft size={24} color={ui.navy} />
+        <ChevronLeft size={ICON.lg} color={ui.navy} />
         <Text style={styles.backText}>{from}</Text>
       </Pressable>
       {folded ? (

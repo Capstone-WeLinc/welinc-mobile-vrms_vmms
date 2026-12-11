@@ -53,7 +53,7 @@ import {
   UnderlineTabs,
 } from '../ui/primitives';
 import { type SheetHandle } from '../ui/Sheet';
-import { type, ui } from '../ui/tokens';
+import { ICON, type, ui } from '../ui/tokens';
 import { CheckedRows } from '../components/CheckedRows';
 import { TeamView } from './TeamView';
 import { ToCheckView } from './ToCheckView';
@@ -171,14 +171,14 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
       >
         {counts.notApplied > 0 ? (
           <Pressable style={styles.notApplied} accessibilityRole="button" onPress={() => counts.firstNotAppliedTicket && open({ id: counts.firstNotAppliedTicket })}>
-            <AlertTriangle size={18} color={ui.lateFg} strokeWidth={2.2} />
+            <AlertTriangle size={ICON.md} color={ui.lateFg} strokeWidth={ICON.stroke} />
             <Text style={styles.notAppliedText}>
               <Text style={{ fontWeight: '700' }}>
                 {counts.notApplied} {counts.notApplied === 1 ? 'change' : 'changes'} not applied.
               </Text>{' '}
               Open the job to see why.
             </Text>
-            <ChevronRight size={18} color={ui.lateFg} />
+            <ChevronRight size={ICON.md} color={ui.lateFg} />
           </Pressable>
         ) : null}
         {all !== 'checked' && (tab === 'toDo' || tab === 'waiting' || tab === 'done' || tab === 'myWork') ? (
@@ -219,7 +219,7 @@ function ToDo({ home, open, onDone }: { home: Home; open: (ticket: TicketView) =
           <Row label="Done jobs" onPress={onDone}>
             <IconWell icon={CheckCircle2} color={ui.ok} />
             <Text style={[type.body, { flex: 1, fontWeight: '600' }]}>Done jobs</Text>
-            <ChevronRight size={20} color={ui.faint} />
+            <ChevronRight size={ICON.lg} color={ui.faint} />
           </Row>
         </Card>
       </>
@@ -504,7 +504,7 @@ function DoneRow({ ticket, onPress, weekday = false }: { ticket: TicketView; onP
           {issueText(ticket.issueDescription)}
         </Text>
         <View style={styles.verified}>
-          <CheckCircle2 size={14} color={ui.ok} strokeWidth={2.4} />
+          <CheckCircle2 size={ICON.md} color={ui.ok} strokeWidth={ICON.stroke} />
           <Text style={styles.verifiedText}>{doneLine(ticket)}</Text>
         </View>
       </View>

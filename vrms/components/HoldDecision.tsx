@@ -12,7 +12,7 @@ import type { TicketDetail } from '../types';
 import { haptic, showToast } from '../ui/feedback';
 import { Button, Plate, SkeletonRows } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
-import { TOUCH, type, ui } from '../ui/tokens';
+import { ICON, TOUCH, type, ui } from '../ui/tokens';
 
 // VRMS spec 0049, AC-23: the chief's sheet for one undecided hold, open or ended, from To check.
 // It reads the ticket when it opens (the hold id, the parts and a fresh updatedAt), then Confirm
@@ -109,7 +109,7 @@ export function HoldDecideSheet({
             </Text>
             <Pressable onPress={() => onOpenTicket(item.ticketId)} hitSlop={8} style={styles.openLink} accessibilityRole="link" accessibilityLabel={`Open ticket ${item.plate}`}>
               <Text style={styles.openText}>Open ticket</Text>
-              <ChevronRight size={16} color={ui.navy} strokeWidth={2.2} />
+              <ChevronRight size={ICON.md} color={ui.navy} strokeWidth={ICON.stroke} />
             </Pressable>
           </View>
           <View style={styles.block}>

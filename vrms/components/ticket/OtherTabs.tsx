@@ -24,7 +24,7 @@ import { Button, Card, Divider, EmptyState, ErrorLine, SkeletonRows } from '../.
 import { PhotoTile } from './pieces';
 import { mechanicWithOrigin } from '../../logic/garagePick';
 import { Sheet, type SheetHandle } from '../../ui/Sheet';
-import { TOUCH, type, ui } from '../../ui/tokens';
+import { ICON, TOUCH, type, ui } from '../../ui/tokens';
 import { ZoomableImage } from '../../ui/ZoomableImage';
 import { formatClock, formatDay, formatDayTime, formatWeekday } from '../../logic/format';
 
@@ -224,7 +224,7 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
 
           <RNAnimated.View pointerEvents={chrome ? 'box-none' : 'none'} style={[styles.viewerTop, { paddingTop: insets.top + 6, opacity: fade }]}>
             <Pressable onPress={onClose} hitSlop={4} style={styles.roundButton} accessibilityRole="button" accessibilityLabel="Close the photo">
-              <X size={22} color="#ffffff" strokeWidth={2.2} />
+              <X size={ICON.lg} color="#ffffff" strokeWidth={ICON.stroke} />
             </Pressable>
             <View style={styles.viewerHeading}>
               <Text style={styles.viewerTitle}>{current.group === 'BEFORE' ? 'Before' : 'After'}</Text>
@@ -232,7 +232,7 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
             </View>
             {canMove || canRemove ? (
               <Pressable onPress={() => more.current?.open()} hitSlop={4} style={styles.roundButton} accessibilityRole="button" accessibilityLabel="More for this photo">
-                <MoreHorizontal size={22} color="#ffffff" strokeWidth={2.4} />
+                <MoreHorizontal size={ICON.lg} color="#ffffff" strokeWidth={ICON.stroke} />
               </Pressable>
             ) : (
               <View style={styles.roundSpacer} />
@@ -258,7 +258,7 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
             {canMove ? (
               <Pressable onPress={() => void move()} style={({ pressed }) => [styles.sheetRow, pressed && { backgroundColor: ui.softPress }]} accessibilityRole="button">
                 <View style={styles.sheetIcon}>
-                  <ArrowLeftRight size={20} color={ui.navy} strokeWidth={2} />
+                  <ArrowLeftRight size={ICON.lg} color={ui.navy} strokeWidth={ICON.stroke} />
                 </View>
                 <Text style={styles.sheetLabel}>Move to {otherWord}</Text>
               </Pressable>
@@ -273,7 +273,7 @@ export function PhotoViewer({ userId, ticketId, pages, startKey, onClose }: { us
                 accessibilityRole="button"
               >
                 <View style={[styles.sheetIcon, { backgroundColor: ui.lateBg }]}>
-                  <Trash2 size={20} color={ui.lateFg} strokeWidth={2} />
+                  <Trash2 size={ICON.lg} color={ui.lateFg} strokeWidth={ICON.stroke} />
                 </View>
                 <Text style={[styles.sheetLabel, { color: ui.lateFg }]}>Remove photo</Text>
               </Pressable>
@@ -393,7 +393,7 @@ export function HistoryTab({ ticket, userId, offline, initial }: { ticket: Ticke
         <>
           {facts.lines.length > 0 ? (
             <View style={styles.came}>
-              <History size={18} color={ui.soonFg} strokeWidth={2.2} />
+              <History size={ICON.md} color={ui.soonFg} strokeWidth={ICON.stroke} />
               <Text style={styles.cameText}>{facts.lines.join('. ')}.</Text>
             </View>
           ) : null}
@@ -436,7 +436,7 @@ export function HistoryTab({ ticket, userId, offline, initial }: { ticket: Ticke
             <View key={event.id} style={styles.rail}>
               {index < events.length - 1 ? <View style={styles.railLine} /> : null}
               <View style={styles.railDot}>
-                <Icon size={13} color={ui.navy} strokeWidth={2.2} />
+                <Icon size={ICON.md} color={ui.navy} strokeWidth={ICON.stroke} />
               </View>
               <View style={{ flex: 1, minWidth: 0, paddingBottom: 16 }}>
                 <Text style={[type.body, { fontWeight: '600' }]}>{eventTitle(event)}</Text>

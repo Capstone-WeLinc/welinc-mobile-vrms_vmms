@@ -13,7 +13,7 @@ import { haptic, showDecisionFailure, showToast } from '../ui/feedback';
 import { Button, Card, Plate, SkeletonRows } from '../ui/primitives';
 import { Sheet, type SheetHandle } from '../ui/Sheet';
 import { MechanicSearch } from './MechanicSearch';
-import { TOUCH, type, ui } from '../ui/tokens';
+import { ICON, TOUCH, type, ui } from '../ui/tokens';
 
 // VRMS spec 0035 child 0002, AC-29: the chief's transfer decision, shared by To check's rows and
 // the ticket (a "transfer asked" push opens the ticket, so the decision sits on it too). Decisions
@@ -125,7 +125,7 @@ export function DecideSheet({
             {onOpenTicket ? (
               <Pressable onPress={() => onOpenTicket(deciding)} hitSlop={8} style={styles.openLink} accessibilityRole="link" accessibilityLabel={`Open ticket ${deciding.plate}`}>
                 <Text style={styles.openText}>Open ticket</Text>
-                <ChevronRight size={16} color={ui.navy} strokeWidth={2.2} />
+                <ChevronRight size={ICON.md} color={ui.navy} strokeWidth={ICON.stroke} />
               </Pressable>
             ) : null}
           </View>
@@ -253,7 +253,7 @@ export function TicketTransferDecision({
       <Card style={styles.card}>
         <View style={styles.head}>
           <View style={[styles.icon, { backgroundColor: approved ? '#dcfce7' : ui.soft }]}>
-            <Icon size={18} color={approved ? ui.ok : ui.body} strokeWidth={2.4} />
+            <Icon size={ICON.md} color={approved ? ui.ok : ui.body} strokeWidth={ICON.stroke} />
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.title}>{approved ? 'Transfer approved' : 'Transfer declined'}</Text>
@@ -285,13 +285,13 @@ export function TicketTransferDecision({
         accessibilityLabel={`Transfer asked by ${request.requester.name}, ${request.reason.name}. Decide`}
       >
         <View style={styles.lead}>
-          <ArrowLeftRight size={18} color={ui.soonFg} strokeWidth={2.2} />
+          <ArrowLeftRight size={ICON.md} color={ui.soonFg} strokeWidth={ICON.stroke} />
         </View>
         <Text style={[type.body, { flex: 1, minWidth: 0 }]}>
           <Text style={{ fontWeight: '700' }}>{firstName(request.requester.name)} asks to hand over</Text>
           <Text style={{ color: ui.muted }}> · {request.reason.name}</Text>
         </Text>
-        <ChevronRight size={18} color={ui.faint} strokeWidth={2.2} />
+        <ChevronRight size={ICON.md} color={ui.faint} strokeWidth={ICON.stroke} />
       </Pressable>
       <DecideSheet
         sheetRef={sheet}
