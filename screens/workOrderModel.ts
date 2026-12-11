@@ -37,10 +37,13 @@ function resolveWorkOrderStatus(
 ): WorkOrderStatus {
   if (scheduleStatus === "CANCELLED") return "Cancelled";
   if (scheduleStatus === "COMPLETED") return "Completed";
+  // Overdue is a distinct schedule status, including orders that were already
+  // in progress when the due date or odometer threshold passed. The web client
+  // also presents the canonical schedule status in this case.
+  if (scheduleStatus === "OVERDUE") return "Overdue";
 
-  // Workflow progress is more specific than the date/odometer scheduling state.
-  // A started or reviewed job must not be shown as Upcoming just because its
-  // schedule's computed status still reflects its trigger date or mileage.
+  // Saved workflow progress prevents a started or reviewed job from appearing
+  // Upcoming just because a stale schedule status has not caught up yet.
   if (
     progressStatus &&
     ["In Progress", "For Verification", "Done", "Rejected", "Returned", "For Repair"].includes(progressStatus)
@@ -58,8 +61,6 @@ function resolveWorkOrderStatus(
       return "In Progress";
     case "DONE":
       return "Done";
-    case "OVERDUE":
-      return "Overdue";
     default:
       return progressStatus ?? "Upcoming";
   }
