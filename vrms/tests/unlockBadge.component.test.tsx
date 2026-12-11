@@ -7,6 +7,7 @@ import { COSTS_LOCK_HINT, UNLOCKED_BANNER } from "../logic/costs";
 import type { TicketDetail } from "../types";
 
 let mockTicket: TicketDetail | null = null;
+let mockKeys: string[] = [];
 
 jest.mock("@react-navigation/native", () => ({
   useFocusEffect: jest.fn(),
@@ -22,7 +23,7 @@ jest.mock("../session", () => ({
     userId: "u1",
     userEmail: "mech@example.com",
     offline: false,
-    permissions: { keys: [], version: 1, modules: {}, inRoster: true },
+    permissions: { keys: mockKeys, version: 1, modules: {}, inRoster: true },
   }),
 }));
 
@@ -121,14 +122,24 @@ function makeTicket(extra: Partial<TicketDetail> = {}): TicketDetail {
 const nav = { goBack: jest.fn(), navigate: jest.fn(), addListener: () => () => undefined, dispatch: jest.fn() } as never;
 
 describe("RepairTicketScreen unlocked badge and banner", () => {
-  it("shows Unlocked badge and banner whenever isUnlocked is true, even without costs permission", async () => {
+  it("shows Unlocked badge and banner to someone who can still change the ticket (a Chief with assign)", async () => {
+    mockKeys = ["ticket.view_all", "ticket.assign"];
     mockTicket = makeTicket({ isUnlocked: true, can: { work: false, verify: false, editCosts: false, assign: false, editChecklist: false } });
     const screen = await render(<RepairTicketScreen navigation={nav} route={{ key: "k", name: "Ticket", params: { ticketId: "t1" } }} />);
     expect(screen.getByText("Unlocked")).toBeTruthy();
     expect(screen.getByText(UNLOCKED_BANNER)).toBeTruthy();
   });
 
+  it("hides Unlocked badge and banner from a plain mechanic", async () => {
+    mockKeys = ["ticket.work"];
+    mockTicket = makeTicket({ isUnlocked: true });
+    const screen = await render(<RepairTicketScreen navigation={nav} route={{ key: "k", name: "Ticket", params: { ticketId: "t1" } }} />);
+    expect(screen.queryByText("Unlocked")).toBeNull();
+    expect(screen.queryByText(UNLOCKED_BANNER)).toBeNull();
+  });
+
   it("hides Unlocked badge and banner when isUnlocked is false or absent", async () => {
+    mockKeys = ["ticket.assign"];
     mockTicket = makeTicket({ isUnlocked: false });
     const screen = await render(<RepairTicketScreen navigation={nav} route={{ key: "k", name: "Ticket", params: { ticketId: "t1" } }} />);
     expect(screen.queryByText("Unlocked")).toBeNull();

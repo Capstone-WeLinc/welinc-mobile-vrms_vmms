@@ -22,10 +22,10 @@ import { markLastWorked } from '../hooks/useWorkingOn';
 import { canRespondToExpedite } from '../logic/expedite';
 import { tripsVehicleId } from '../logic/trips';
 import { UNLOCKED_BANNER } from '../logic/costs';
+import { seesLockState } from '../logic/permissions';
 import { canPutOnHold, detailHold } from '../logic/hold';
 import { knowledgeOn } from '../logic/knownFixes';
 import { lateBarActions } from '../logic/chiefActions';
-import { seesLockState } from '../logic/permissions';
 import { moveDoneText, phoneMoves } from '../logic/moves';
 import { dueChip, stepProgress } from '../logic/myTickets';
 import { photoGroupFor, storedPhotoCounts } from '../logic/photos';
@@ -74,6 +74,8 @@ export type TicketExtras = {
 
 export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsScreenProps<'Ticket'> & { extras?: TicketExtras }) {
   const { userId, userEmail, offline, permissions } = useVrmsSession();
+  // VRMS spec 0004, AC-31: the Unlocked label and banner only for people who can still change it
+  const showLock = seesLockState(permissions);
   const insets = useSafeAreaInsets();
   const { ticketId, from = 'Repairs' } = route.params;
   const state = useTicket(userId, ticketId, !offline);
@@ -241,7 +243,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
             <View style={styles.headerTop}>
               <Plate plate={ticket.vehiclePlate} size={24} />
               <PriorityBadge priority={ticket.priority} />
-              {ticket.isUnlocked && seesLockState(permissions) ? <UnlockedBadge /> : null}
+              {ticket.isUnlocked && showLock ? <UnlockedBadge /> : null}
               <View style={{ flex: 1 }} />
               <DueChip chip={dueChip(ticket)} />
             </View>
@@ -265,7 +267,7 @@ export function RepairTicketScreen({ navigation, route, extras = {} }: RepairsSc
                 <Text style={styles.remarkText}>“{ticket.lastRejection.remarks}”</Text>
               </View>
             ) : null}
-            {ticket.isUnlocked ? (
+            {ticket.isUnlocked && showLock ? (
               <View style={styles.remark} accessibilityRole="text">
                 <Text style={styles.unlockedText}>{UNLOCKED_BANNER}</Text>
               </View>
