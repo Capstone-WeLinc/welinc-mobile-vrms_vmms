@@ -25,7 +25,7 @@ import { LoginScreen } from "./screens/LoginScreen";
 import { ForgotPasswordScreen } from "./screens/ForgotPasswordScreen";
 import { SearchScreen } from "./screens/SearchScreen";
 import { ProfileScreen } from "./screens/ProfileScreen";
-import { ChangePasswordScreen, PersonalDetailsScreen } from "./screens/ProfileForms";
+import { ChangePasswordScreen, DeleteAccountScreen, PersonalDetailsScreen } from "./screens/ProfileForms";
 import { FuelApprovalsScreen } from "./screens/FuelApprovalsScreen";
 import { NotificationsScreen } from "./screens/NotificationsScreen";
 import { useFuelApprovals } from "./services/useFuelApprovals";
@@ -398,7 +398,7 @@ export default function App() {
     if (screen === "profile") void refreshProfile();
   };
 
-  const openProfileScreen = (screen: "PersonalDetails" | "ChangePassword" | "RepairNotifications" | "VmmsNotificationSettings") => {
+  const openProfileScreen = (screen: "PersonalDetails" | "ChangePassword" | "DeleteAccount" | "RepairNotifications" | "VmmsNotificationSettings") => {
     if (navigationRef.isReady()) navigationRef.navigate("profile", { screen });
   };
 
@@ -683,6 +683,7 @@ export default function App() {
             onRefresh={() => void refreshProfile(true)}
             onPersonalDetails={() => openProfileScreen("PersonalDetails")}
             onPassword={() => openProfileScreen("ChangePassword")}
+            onDeleteAccount={() => openProfileScreen("DeleteAccount")}
             repairs={holdsVrms ? { preferences: vrmsPreferences, onOpen: () => openProfileScreen("RepairNotifications") } : undefined}
             vmmsNotifications={holdsVmms}
             onVmmsNotifications={() => openProfileScreen("VmmsNotificationSettings")}
@@ -709,7 +710,7 @@ export default function App() {
       // AC-10 and AC-13: full screen flows (the ticket, Send, Edit steps, …) hide both bars
       const focused = state.routes[state.index].state;
       const leaf = focused?.routes[focused.index ?? 0]?.name;
-      const fullScreen = (FULL_SCREEN_ROUTES as string[]).includes(leaf ?? "") || ["WorkOrder", "FuelApprovals", "PersonalDetails", "ChangePassword"].includes(leaf ?? "");
+      const fullScreen = (FULL_SCREEN_ROUTES as string[]).includes(leaf ?? "") || ["WorkOrder", "FuelApprovals", "PersonalDetails", "ChangePassword", "DeleteAccount"].includes(leaf ?? "");
       // Row 76: the Repairs continue bar only on the Dashboard's and Repairs' main screens
       const atTabRoot = (focused?.index ?? 0) === 0;
       const showWorkingOn = holdsVrms && atTabRoot && (shownScreen === "dashboard" || shownScreen === "repairs");
@@ -753,6 +754,16 @@ export default function App() {
             fuelApprovals: (goBack) => <FuelApprovalsScreen source={fuelApprovals} onBack={goBack} onRefresh={inbox.refresh} />,
             personalDetails: () => <PersonalDetailsScreen user={user} authService={authService} onSaved={setUser} />,
             changePassword: () => <ChangePasswordScreen authService={authService} />,
+            deleteAccount: () => (
+              <DeleteAccountScreen
+                authService={authService}
+                unsent={() => (holdsVrms ? waitingCount(user.id) : Promise.resolve(0))}
+                onDeleted={() => {
+                  // Every session already ended on the server: the phone forgets this person and their queue
+                  void logout(false).then(() => notify({ kind: "info", title: "Your account is deleted", sub: "You're signed out on this phone." }));
+                }}
+              />
+            ),
           }}
         >
           <WorkOrderDepsProvider value={{ accessRole, user, syncService }}>

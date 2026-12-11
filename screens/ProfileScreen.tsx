@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BellRing, ChevronRight, LockKeyhole, LogOut, UserRound, Wrench, type LucideIcon } from "lucide-react-native";
+import { BellRing, ChevronRight, LockKeyhole, LogOut, UserRound, UserRoundX, Wrench, type LucideIcon } from "lucide-react-native";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import type { AuthenticatedUser } from "../services/AuthService";
@@ -19,6 +19,8 @@ type Props = {
   onRefresh: () => void;
   onPersonalDetails: () => void;
   onPassword: () => void;
+  /** Delete your own account (password, then a confirm). */
+  onDeleteAccount?: () => void;
   /** The Repairs notifications row, for a person who holds VRMS. */
   repairs?: { preferences: Pick<VrmsPreferencesSource, "view" | "error" | "pushPermission">; onOpen: () => void };
   vmmsNotifications?: boolean;
@@ -26,7 +28,7 @@ type Props = {
   onLogout: () => void;
 };
 
-export function ProfileScreen({ user, roleLine, refreshing, onRefresh, onPersonalDetails, onPassword, repairs, vmmsNotifications = false, onVmmsNotifications, onLogout }: Props) {
+export function ProfileScreen({ user, roleLine, refreshing, onRefresh, onPersonalDetails, onPassword, onDeleteAccount, repairs, vmmsNotifications = false, onVmmsNotifications, onLogout }: Props) {
   const summary = repairs ? repairsRow(repairs.preferences) : null;
   const [notificationPreferences, setNotificationPreferences] = useState<VmmsNotificationPreferences | null>(null);
   const [notificationLoadError, setNotificationLoadError] = useState(false);
@@ -67,6 +69,12 @@ export function ProfileScreen({ user, roleLine, refreshing, onRefresh, onPersona
         <SettingRow icon={UserRound} title="Personal details" caption={user.contact || "No mobile number yet"} onPress={onPersonalDetails} />
         <Divider inset={66} />
         <SettingRow icon={LockKeyhole} title="Password and security" caption="Change your password" onPress={onPassword} />
+        {onDeleteAccount ? (
+          <>
+            <Divider inset={66} />
+            <SettingRow icon={UserRoundX} title="Delete account" caption="At once, with your password" onPress={onDeleteAccount} />
+          </>
+        ) : null}
       </Card>
 
       {(repairs && summary) || vmmsNotifications ? (
