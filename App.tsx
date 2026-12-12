@@ -84,6 +84,7 @@ import { RootTabs, ShellRenderProvider } from "./navigation/RootTabs";
 import type { RootTabParams } from "./navigation/types";
 import { ShellTabBar, TAB_LABELS } from "./navigation/ShellTabBar";
 import { TabTitle } from "./navigation/TabTitle";
+import { ticketInTab } from "./navigation/ticketInTab";
 import { ShellToaster } from "./navigation/ShellToaster";
 import { useNetOffline } from "./services/useNetOffline";
 import { buildInboxRows, type VrmsInboxGroup } from "./services/inboxRows";
@@ -375,7 +376,7 @@ export default function App() {
       return;
     }
     pendingTicket.current = null;
-    navigationRef.navigate("repairs", { screen: "Ticket", params: { ticketId, from: "Repairs" } });
+    navigationRef.navigate("repairs", ticketInTab(ticketId, "Repairs"));
   };
   const openPendingTicket = () => {
     if (pendingTicket.current) openRepairsTicket(pendingTicket.current);
@@ -399,7 +400,7 @@ export default function App() {
   };
 
   const openProfileScreen = (screen: "PersonalDetails" | "ChangePassword" | "DeleteAccount" | "RepairNotifications" | "VmmsNotificationSettings") => {
-    if (navigationRef.isReady()) navigationRef.navigate("profile", { screen });
+    if (navigationRef.isReady()) navigationRef.navigate("profile", { screen, initial: false });
   };
 
   const closeSearch = useCallback(() => setIsSearchOpen(false), []);
@@ -418,7 +419,7 @@ export default function App() {
     }
     void vrmsGrouped.markTicketRead(group.ticket.id);
     if (navigationRef.isReady()) {
-      navigationRef.navigate("notifications", { screen: "Ticket", params: { ticketId: group.ticket.id, from: "Inbox" } });
+      navigationRef.navigate("notifications", ticketInTab(group.ticket.id, "Inbox"));
     }
   };
 
@@ -619,7 +620,7 @@ export default function App() {
             onOpenWorkOrder={(id) => openWorkOrder(id, "dashboard")}
             onOpenTicket={(ticketId) =>
               navigationRef.isReady() &&
-              navigationRef.navigate("dashboard", { screen: "Ticket", params: { ticketId, from: "Dashboard" } })
+              navigationRef.navigate("dashboard", ticketInTab(ticketId, "Dashboard"))
             }
             onOpenToCheck={() => goToTab("repairs")}
           />
@@ -654,7 +655,7 @@ export default function App() {
             onLoadingChange={loadingFor(key)}
             fuel={
               vmmsChief
-                ? { source: fuelApprovals, onOpen: () => navigationRef.isReady() && navigationRef.navigate("notifications", { screen: "FuelApprovals" }) }
+                ? { source: fuelApprovals, onOpen: () => navigationRef.isReady() && navigationRef.navigate("notifications", { screen: "FuelApprovals", initial: false }) }
                 : undefined
             }
             onOpen={openNotification}
@@ -725,7 +726,7 @@ export default function App() {
             showWorkingOn ? (
               <WorkingOnBar
                 working={workingOn}
-                onContinue={(ticketId) => navigation.navigate("repairs", { screen: "Ticket", params: { ticketId, from: "Repairs" } })}
+                onContinue={(ticketId) => navigation.navigate("repairs", ticketInTab(ticketId, "Repairs"))}
                 onStart={workingOn?.onStart}
                 onPause={workingOn?.onPause}
               />
