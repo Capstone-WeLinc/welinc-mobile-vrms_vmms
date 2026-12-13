@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Card, Divider, Row } from "../vrms/ui/primitives";
 import { type as text, ui } from "../vrms/ui/tokens";
 import type { DashboardWorkOrderFilter, DashboardWorkOrderStatus } from "./workOrderDashboardFilter";
+import { isForRepairWorkOrder } from "./workOrderDashboardFilter";
 import type { WorkOrder } from "./workOrderModel";
 
 // VRMS spec 0035 child 0002, AC-3 and AC-35 (board D3): VMMS's overview under Today. Same counts
@@ -21,6 +22,7 @@ type MechanicPerformanceSummary = {
   awaitingReview: number;
   completed: number;
   returned: number;
+  forRepair: number;
   checklistItemsDone: number;
   checklistItemsTotal: number;
 };
@@ -47,6 +49,7 @@ function summarizeMechanicWork(workOrders: WorkOrder[]): MechanicPerformanceSumm
         awaitingReview: 0,
         completed: 0,
         returned: 0,
+        forRepair: 0,
         checklistItemsDone: 0,
         checklistItemsTotal: 0,
       };
@@ -56,7 +59,8 @@ function summarizeMechanicWork(workOrders: WorkOrder[]): MechanicPerformanceSumm
       summary.checklistItemsTotal += items.length;
       summary.checklistItemsDone += items.filter((item) => item.status === "checked" || item.status === "changed").length;
       if (status === "Completed") summary.completed += 1;
-      else if (status === "Rejected" || status === "Returned" || status === "For Repair") summary.returned += 1;
+      else if (isForRepairWorkOrder(workOrder)) summary.forRepair += 1;
+      else if (status === "Rejected" || status === "Returned") summary.returned += 1;
       else if (status === "Done" || status === "For Verification" || workOrder.mechanicSubmitted) summary.awaitingReview += 1;
       else if (status === "In Progress") summary.inProgress += 1;
       else if (status === "Due") summary.due += 1;
@@ -78,10 +82,11 @@ function getMechanicWorkMetrics(
   const awaitingReview = { label: "Awaiting Review", value: summary.awaitingReview } satisfies MechanicWorkMetric;
   const completed = { label: "Completed", value: summary.completed } satisfies MechanicWorkMetric;
   const returned = { label: "Returned", value: summary.returned } satisfies MechanicWorkMetric;
+  const forRepair = { label: "For Repair", value: summary.forRepair } satisfies MechanicWorkMetric;
 
   return prioritizeReview
-    ? [awaitingReview, overdue, inProgress, due, upcoming, returned, completed]
-    : [upcoming, due, inProgress, overdue, awaitingReview, completed, returned];
+    ? [awaitingReview, overdue, inProgress, due, upcoming, forRepair, returned, completed]
+    : [upcoming, due, inProgress, overdue, awaitingReview, completed, returned, forRepair];
 }
 
 type OpenWorkOrders = (filter: DashboardWorkOrderFilter) => void;
@@ -148,7 +153,7 @@ export function DashboardMaintenance({ workOrders, chief, onOpenWorkOrders }: { 
   );
 }
 
-/** The seven counts as tiles that open the filtered list, then the checklist bar. */
+/** Work-order counts as tiles that open the filtered list, then the checklist bar. */
 function Overview({ summary, chief = false, onPick }: { summary: MechanicPerformanceSummary; chief?: boolean; onPick: (status: DashboardWorkOrderStatus) => void }) {
   const { checklistItemsDone: done, checklistItemsTotal: total } = summary;
   const percent = total ? Math.round((done / total) * 100) : 0;
@@ -156,7 +161,9 @@ function Overview({ summary, chief = false, onPick }: { summary: MechanicPerform
     <View style={styles.overview}>
       <View style={styles.tiles}>
         {getMechanicWorkMetrics(summary, chief).map(({ label, value }) => {
-          const name = label.charAt(0) + label.slice(1).toLowerCase();
+          const name = label === "For Repair"
+            ? "Sent to repair"
+            : label.charAt(0) + label.slice(1).toLowerCase();
           return (
             <Pressable
               key={label}

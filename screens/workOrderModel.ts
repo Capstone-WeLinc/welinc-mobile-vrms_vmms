@@ -2,7 +2,6 @@
 // (WorkOrderScreen) and the work order screen (WorkOrderDetailScreen). Moved out of
 // WorkOrderScreen unchanged so both screens read the same shape (VRMS spec 0035 child 0002, row 76).
 import {
-  getChangedExecutionItems,
   normalizePartDetailEntries,
   calculatePartLineTotal,
   type PartDetailEntry,
@@ -232,9 +231,13 @@ function scheduleDueOdometerForSorting(schedule: MaintenanceSchedule): number | 
   return reference + schedule.intervalKm;
 }
 
-export const calculateWorkOrderPartsCost = (order: Pick<WorkOrder, "executionItems" | "partDetails">) =>
+export const calculateWorkOrderPartsCost = (
+  order: Pick<WorkOrder, "executionItems" | "partDetails">,
+) =>
   Math.round(
-    getChangedExecutionItems(order.executionItems).reduce(
+    order.executionItems
+      .filter((item) => item.status === "changed")
+      .reduce(
       (total, item) => total + calculatePartLineTotal(
         order.partDetails[item.id]?.quantity,
         order.partDetails[item.id]?.materialCost,

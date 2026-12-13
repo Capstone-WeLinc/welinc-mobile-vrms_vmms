@@ -32,7 +32,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Sheet, type SheetHandle } from "../vrms/ui/Sheet";
 import { Button, Card, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from "../vrms/ui/primitives";
 import { TOUCH, radius, type, ui } from "../vrms/ui/tokens";
-import { WORK_ORDER_TRACKER, checklistCount, priorityTag, statusText, workOrderTrack } from "./workOrderLook";
+import { WORK_ORDER_TRACKER, checklistCount, displayedWorkOrderStatus, priorityTag, statusText, workOrderTrack } from "./workOrderLook";
 import { WorkOrderStatusTag } from "./WorkOrderStatusTag";
 import {
   ActivityIndicator,
@@ -1540,7 +1540,8 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     );
 
     const from = route.params.from ?? "Maintenance";
-    const track = workOrderTrack(selectedOrder);
+    const displayStatus = displayedWorkOrderStatus(selectedOrder);
+    const track = workOrderTrack({ ...selectedOrder, status: displayStatus });
     const count = checklistCount(selectedOrder);
     const inspectionRemark = getAutomaticInspectionRemark(selectedOrder.inspectionItems);
     const finished = selectedOrder.status === "Completed" || selectedOrder.approvalStatus === "Verified";
@@ -1579,6 +1580,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         handleInspectionAction();
       }
     };
+    const returnedItemIds = new Set(selectedOrder.mechanicReturnedItemIds ?? []);
     const changedPartItems = selectedOrder.executionItems.filter((item) => item.status === "changed");
     const hasCompleteParts = changedPartItems.every((item) => {
       const entry = selectedOrder.partDetails[item.id];
@@ -1696,7 +1698,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                 <View style={styles.headerTop}>
                   <Plate plate={selectedOrder.plate} size={24} />
                   <PriorityTag label={priorityTag(selectedOrder.priority)} />
-                  <WorkOrderStatusTag status={selectedOrder.status} />
+                  <WorkOrderStatusTag status={displayStatus} />
                   <View style={styles.flex} />
                 </View>
                 <Text style={styles.headerTitle}>{selectedOrder.maintenanceType}</Text>
@@ -1716,14 +1718,14 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                   <View style={styles.queueNotice}>
                     <Text style={styles.queueTitle}>Waiting for repair to close</Text>
                     <Text style={styles.queueBody}>
-                      This truck is Under Repair. This work order stays {statusText(selectedOrder.status)} until the repair is closed. Pull down to refresh after the repair closes; it will not start automatically.
+                      This truck is Under Repair. This work order stays {statusText(displayStatus)} until the repair is closed. Pull down to refresh after the repair closes; it will not start automatically.
                     </Text>
                   </View>
                 ) : queueBlocked ? (
                   <View style={styles.queueNotice}>
                     <Text style={styles.queueTitle}>Waiting for active work to close</Text>
                     <Text style={styles.queueBody}>
-                      {blockerSummary || "Another work order"}{remainingBlockers > 0 ? `, and ${remainingBlockers} more` : ""} must be completed and reviewed first. This order stays {statusText(selectedOrder.status)} with its due information unchanged. Pull down to refresh after the active work closes; it will not start automatically.
+                      {blockerSummary || "Another work order"}{remainingBlockers > 0 ? `, and ${remainingBlockers} more` : ""} must be completed and reviewed first. This order stays {statusText(displayStatus)} with its due information unchanged. Pull down to refresh after the active work closes; it will not start automatically.
                     </Text>
                   </View>
                 ) : isMechanicRole && canManuallyStart && !odometerStartReady ? (
@@ -2143,7 +2145,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
             {activeStep === "parts" ? (
               <View style={styles.section}>
                 {selectedOrder.executionItems.filter((item) =>
-                  item.status === "changed" || item.requiresPhoto,
+                  item.status === "changed" ||
+                  returnedItemIds.has(item.id) ||
+                  item.requiresPhoto,
                 ).map((item) => {
                   const partEntry = selectedOrder.partDetails[item.id] ?? createDefaultPartDetailEntry();
                   const partsQuery = partEntry.partsUsed.trim().toLowerCase();
@@ -2158,7 +2162,8 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                           Photo required - {partEntry.attachments.length}/5 uploaded
                         </Text>
                       ) : null}
-                      {item.status === "changed" && isChiefMechanicRole && canChiefReviewSelectedOrder ? (
+                      {(item.status === "changed" || returnedItemIds.has(item.id)) &&
+                      isChiefMechanicRole && canChiefReviewSelectedOrder ? (
                         <>
                           <Text style={[styles.label, styles.labelGap]}>Part used</Text>
                           <TextInput
@@ -2308,9 +2313,13 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                     </View>
                     <View style={styles.partsDetails}>
                       <Text style={styles.partsHeading}>Parts details</Text>
-                      {selectedOrder.executionItems.every((item) => item.status !== "changed") ? (
+                      {selectedOrder.executionItems.every((item) =>
+                        item.status !== "changed" && !returnedItemIds.has(item.id),
+                      ) ? (
                         <Text style={styles.muted}>No parts were recorded.</Text>
-                      ) : selectedOrder.executionItems.filter((item) => item.status === "changed").map((item, index) => {
+                      ) : selectedOrder.executionItems.filter((item) =>
+                        item.status === "changed" || returnedItemIds.has(item.id),
+                      ).map((item, index) => {
                         const entry = selectedOrder.partDetails[item.id] ?? createDefaultPartDetailEntry();
                         return (
                           <View key={item.id} style={[styles.partBlock, index > 0 && styles.line]}>

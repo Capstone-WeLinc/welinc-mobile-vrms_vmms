@@ -6,6 +6,7 @@ export const dashboardWorkOrderStatuses = [
   "Awaiting Review",
   "Completed",
   "Returned",
+  "For Repair",
 ] as const;
 
 export type DashboardWorkOrderStatus =
@@ -33,9 +34,19 @@ export function wasInProgressBeforeOverdue(workOrderProgress?: string | null): b
   }
 }
 
+export function isForRepairWorkOrder(order: {
+  status: string;
+  approvalStatus?: string;
+}): boolean {
+  // VMMS keeps the compatibility workflow status as Returned for a mechanic
+  // after a repair referral, while the authoritative decision remains For Repair.
+  return order.status === "For Repair" || order.approvalStatus === "For Repair";
+}
+
 export function matchesWorkOrderDashboardFilter(
   order: {
     status: string;
+    approvalStatus?: string;
     mechanicSubmitted: boolean;
     assignedMechanicId: string | null;
     workOrderProgress?: string | null;
@@ -56,7 +67,6 @@ export function matchesWorkOrderDashboardFilter(
           "Completed",
           "Rejected",
           "Returned",
-          "For Repair",
           "Done",
           "For Verification",
           "Due",
@@ -89,9 +99,10 @@ export function matchesWorkOrderDashboardFilter(
     case "Returned":
       return (
         order.status === "Rejected" ||
-        order.status === "Returned" ||
-        order.status === "For Repair"
+        (order.status === "Returned" && !isForRepairWorkOrder(order))
       );
+    case "For Repair":
+      return isForRepairWorkOrder(order);
     default:
       return order.status === statusFilter;
   }
