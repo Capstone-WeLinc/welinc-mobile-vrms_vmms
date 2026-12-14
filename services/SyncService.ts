@@ -194,8 +194,7 @@ export class SyncService {
     if (network.isConnected !== true || network.isInternetReachable === false) return;
     const response = await this.api.get<ServerMaintenanceSchedule[]>("/maintenance-schedules");
     const schedules = unwrapArray<ServerMaintenanceSchedule>(response.data, "maintenanceSchedules")
-      .map((schedule) => mapMaintenanceSchedule(schedule, new Date().toISOString()))
-      .filter((schedule) => !isLegacyDateBasedSeedWorkOrder(schedule));
+      .map((schedule) => mapMaintenanceSchedule(schedule, new Date().toISOString()));
     const db = await initializeDatabase();
     const [vehicles, templates] = await Promise.all([
       db.getAllAsync<{ id: string }>("SELECT id FROM vehicles"),
@@ -286,9 +285,7 @@ export class SyncService {
       const schedules = unwrapArray<ServerMaintenanceSchedule>(
         scheduleResponse.data,
         "maintenanceSchedules",
-      )
-        .map((schedule) => mapMaintenanceSchedule(schedule, synchronizedAt))
-        .filter((schedule) => !isLegacyDateBasedSeedWorkOrder(schedule));
+      ).map((schedule) => mapMaintenanceSchedule(schedule, synchronizedAt));
       const { templates, items } = mapChecklists(
         unwrapArray<ServerChecklistTemplate>(checklistResponse.data, "checklists"),
         synchronizedAt,
@@ -705,17 +702,6 @@ function resolveMaintenanceScheduleStatus(
     return normalizedStatus;
   }
   return computedStatus ?? status ?? "";
-}
-
-function isLegacyDateBasedSeedWorkOrder(schedule: MaintenanceSchedule): boolean {
-  const seededScheduleId =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-      schedule.id,
-    );
-  return (
-    seededScheduleId &&
-    /^WO-\d{8}-\d{6}$/i.test(schedule.workOrderNumber.trim())
-  );
 }
 
 function withAssignedChiefMechanicName(
