@@ -30,23 +30,29 @@ type Props = {
 
 export function ProfileScreen({ user, roleLine, refreshing, onRefresh, onPersonalDetails, onPassword, onDeleteAccount, repairs, vmmsNotifications = false, onVmmsNotifications, onLogout }: Props) {
   const summary = repairs ? repairsRow(repairs.preferences) : null;
-  const [notificationPreferences, setNotificationPreferences] = useState<VmmsNotificationPreferences | null>(null);
-  const [notificationLoadError, setNotificationLoadError] = useState(false);
+  const [notificationLoad, setNotificationLoad] = useState<{
+    userId: string;
+    preferences: VmmsNotificationPreferences | null;
+    failed: boolean;
+  } | null>(null);
   useEffect(() => {
     if (!vmmsNotifications) return;
     let active = true;
-    setNotificationPreferences(null);
-    setNotificationLoadError(false);
     void getVmmsNotificationPreferences()
-      .then((preferences) => { if (active) setNotificationPreferences(preferences); })
-      .catch(() => { if (active) setNotificationLoadError(true); });
+      .then((preferences) => {
+        if (active) setNotificationLoad({ userId: user.id, preferences, failed: false });
+      })
+      .catch(() => {
+        if (active) setNotificationLoad({ userId: user.id, preferences: null, failed: true });
+      });
     return () => { active = false; };
   }, [user.id, vmmsNotifications]);
   const vmmsRole = user.roles.find((item) => item.system === "VMMS")?.role;
   const vmmsRoleForSettings: VmmsMobileRole = vmmsRole === "CHIEF_MECHANIC" ? "CHIEF_MECHANIC" : "MECHANIC";
-  const vmmsSummary = notificationPreferences
-    ? vmmsMobileNotificationSummary(notificationPreferences, vmmsRoleForSettings)
-    : notificationLoadError ? "Couldn't load. Tap to try again." : "Loading alert preferences...";
+  const currentNotificationLoad = notificationLoad?.userId === user.id ? notificationLoad : null;
+  const vmmsSummary = currentNotificationLoad?.preferences
+    ? vmmsMobileNotificationSummary(currentNotificationLoad.preferences, vmmsRoleForSettings)
+    : currentNotificationLoad?.failed ? "Couldn't load. Tap to try again." : "Loading alert preferences...";
   return (
     <ScrollView
       style={styles.page}

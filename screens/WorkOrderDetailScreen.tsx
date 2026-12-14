@@ -1,5 +1,6 @@
 import {
   getChecklistSubmissionError,
+  getChangedPartsSubmissionError,
   calculatePartLineTotal,
   mergeUploadedAttachments,
   normalizePartDetailEntries,
@@ -201,6 +202,8 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   const [reloadVersion, setReloadVersion] = useState(0);
   const [activeStep, setActiveStep] = useState<StepKey>("details");
   const [checklistRequiredError, setChecklistRequiredError] = useState<string | null>(null);
+  const [checklistValidationOrderId, setChecklistValidationOrderId] = useState<string | null>(null);
+  const [inspectionValidationOrderId, setInspectionValidationOrderId] = useState<string | null>(null);
   const detailScrollRef = useRef<ScrollView | null>(null);
   const detailViewportHeightRef = useRef(0);
   const executionDetailCardTopRef = useRef(0);
@@ -240,6 +243,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
   useEffect(() => {
     if (checklistRequiredError) checklistSheet.current?.open();
   }, [checklistRequiredError]);
+
+  const hasAttemptedChecklistSubmission = checklistValidationOrderId === selectedOrderId;
+  const hasAttemptedInspectionReview = inspectionValidationOrderId === selectedOrderId;
 
   const centerFocusedExecutionCard = useCallback(() => {
     const scroll = detailScrollRef.current;
@@ -616,6 +622,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         selectedOrder.serviceOdometerReading == null ||
         selectedOrder.serviceOdometerReading <= 0)
     ) {
+      setChecklistValidationOrderId(selectedOrder.id);
       setActiveStep("details");
       haptic.warning();
       notify({
@@ -630,6 +637,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       selectedOrder.currentVehicleOdometer != null &&
       selectedOrder.serviceOdometerReading! < selectedOrder.currentVehicleOdometer
     ) {
+      setChecklistValidationOrderId(selectedOrder.id);
       setActiveStep("details");
       haptic.warning();
       notify({
@@ -646,10 +654,22 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
             ? "No assigned checklist items are available. Refresh the work order or ask Operations to assign a checklist."
             : null
           : getChecklistSubmissionError(selectedOrder.executionItems);
-      if (error) {
+      const evidenceError = action === "SUBMIT"
+        ? getChangedPartsSubmissionError(
+            selectedOrder.executionItems,
+            Object.fromEntries(Object.entries(selectedOrder.partDetails).map(([id, entry]) => [id, {
+              partsUsed: entry.partsUsed,
+              quantity: entry.quantity,
+              materialCost: entry.materialCost,
+              attachments: entry.attachments,
+            }])),
+          )
+        : null;
+      if (error || evidenceError) {
+        setChecklistValidationOrderId(selectedOrder.id);
         setActivePartSuggestionItemId(null);
-        setActiveStep("execution");
-        setChecklistRequiredError(error);
+        setActiveStep(evidenceError ? "parts" : "execution");
+        setChecklistRequiredError(error ?? evidenceError);
         return;
       }
     }
@@ -770,6 +790,15 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       ...order,
       executionItems: order.executionItems.map((item) =>
         item.id === itemId ? { ...item, note } : item,
+      ),
+    }));
+  };
+
+  const updateExecutionMeasurement = (orderId: string, itemId: string, measurementValue: string) => {
+    updateWorkOrder(orderId, (order) => ({
+      ...order,
+      executionItems: order.executionItems.map((item) =>
+        item.id === itemId ? { ...item, measurementValue } : item,
       ),
     }));
   };
@@ -1413,15 +1442,36 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       case "For Repair":
         return "Send to repair";
       default:
-        return "Mark as completed";
+        return "Review inspection items";
     }
   };
 
   const handleInspectionAction = () => {
     if (!selectedOrder || !isChiefMechanicRole) return;
     const remark = getAutomaticInspectionRemark(selectedOrder.inspectionItems);
-    if (remark === "Unverified") return;
+    if (remark === "Unverified") {
+      setInspectionValidationOrderId(selectedOrder.id);
+      haptic.warning();
+      notify({
+        kind: "refused",
+        title: "Inspection incomplete",
+        sub: selectedOrder.inspectionItems.length
+          ? "Choose Pass, Failed, or Not Checked for every inspection item."
+          : "There are no inspection items to review.",
+      });
+      return;
+    }
     if (remark === "Verified") {
+      if (selectedOrder.laborCost == null || !Number.isFinite(selectedOrder.laborCost) || selectedOrder.laborCost < 0) {
+        setInspectionValidationOrderId(selectedOrder.id);
+        haptic.warning();
+        notify({
+          kind: "refused",
+          title: "Labor cost required",
+          sub: "Enter a labor cost of zero or more before completing this work order.",
+        });
+        return;
+      }
       const missingParts = selectedOrder.executionItems.filter((item) => {
         if (item.status !== "changed") return false;
         const entry = selectedOrder.partDetails[item.id];
@@ -1431,6 +1481,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
           !Number.isFinite(unitPrice) || unitPrice < 0;
       });
       if (missingParts.length) {
+        setInspectionValidationOrderId(selectedOrder.id);
         haptic.warning();
         notify({
           kind: "refused",
@@ -1444,6 +1495,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       ["Rejected", "For Repair", "Returned"].includes(remark) &&
       !selectedOrder.inspectorRemarks.trim()
     ) {
+      setInspectionValidationOrderId(selectedOrder.id);
       haptic.warning();
       notify({ kind: "refused", title: "Add remarks first", sub: "Say what needs fixing before it goes back to the mechanic." });
       return;
@@ -1544,11 +1596,23 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     const track = workOrderTrack({ ...selectedOrder, status: displayStatus });
     const count = checklistCount(selectedOrder);
     const inspectionRemark = getAutomaticInspectionRemark(selectedOrder.inspectionItems);
+    const inspectionRemarksRequired = ["Rejected", "For Repair", "Returned"].includes(inspectionRemark);
+    const inspectionRemarksInvalid = hasAttemptedInspectionReview &&
+      inspectionRemarksRequired && !selectedOrder.inspectorRemarks.trim();
+    const laborCostInvalid = hasAttemptedInspectionReview && inspectionRemark === "Verified" &&
+      (selectedOrder.laborCost == null || !Number.isFinite(selectedOrder.laborCost) || selectedOrder.laborCost < 0);
+    const serviceOdometerInvalid = hasAttemptedChecklistSubmission && (
+      !Number.isSafeInteger(selectedOrder.serviceOdometerReading) ||
+      selectedOrder.serviceOdometerReading == null ||
+      selectedOrder.serviceOdometerReading <= 0 ||
+      (selectedOrder.currentVehicleOdometer != null &&
+        selectedOrder.serviceOdometerReading < selectedOrder.currentVehicleOdometer)
+    );
     const finished = selectedOrder.status === "Completed" || selectedOrder.approvalStatus === "Verified";
     const startsWork = isMechanicRole && canManuallyStart;
     const showAction = !isChiefMechanicRole || (canChiefReviewSelectedOrder && activeStep === "inspection");
     const actionDisabled = savingAction || selectedOrder.status === "Completed" || selectedOrder.status === "Cancelled" ||
-      (isChiefMechanicRole && (!selectedOrder.mechanicSubmitted || inspectionRemark === "Unverified")) ||
+      (isChiefMechanicRole && !selectedOrder.mechanicSubmitted) ||
       (isMechanicRole && selectedOrder.mechanicSubmitted) || queueBlocked || repairBlocked ||
       (isMechanicRole && canManuallyStart && (!startDateReached || !odometerStartReady));
     const actionLabel = savingAction
@@ -1571,6 +1635,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         else handleCompleteOrder();
       } else if (inspectionRemark === "For Repair") {
         if (!selectedOrder.inspectorRemarks.trim()) {
+          setInspectionValidationOrderId(selectedOrder.id);
           haptic.warning();
           notify({ kind: "refused", title: "Add remarks first", sub: "Describe the repair required before sending this work order for repair." });
           return;
@@ -1599,15 +1664,20 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const quantity = Number(selectedOrder.partDetails[item.id]?.quantity);
       return total + (Number.isFinite(quantity) && quantity > 0 ? quantity : 0);
     }, 0);
-    const renderChecklistPhotos = (item: ExecutionItem, allowUpload: boolean) => {
+    const renderChecklistPhotos = (item: ExecutionItem, allowUpload: boolean, showRequiredError = false) => {
       const entry = selectedOrder.partDetails[item.id] ?? createDefaultPartDetailEntry();
       const canAttachToItem = item.status === "changed" || item.requiresPhoto;
       if (!entry.attachments.length && (!allowUpload || !canAttachToItem)) return null;
       return (
-        <View style={styles.checklistPhotos}>
+        <View
+          style={[
+            styles.checklistPhotos,
+            showRequiredError && canAttachToItem && !entry.attachments.length && styles.checklistPhotosInvalid,
+          ]}
+        >
           <View style={styles.cardHead}>
             <Text style={[styles.label, styles.flex]}>
-              Photos {entry.attachments.length}/5{item.requiresPhoto ? " · Required" : ""}
+              Photos {entry.attachments.length}/5{item.requiresPhoto || item.status === "changed" ? " · Required" : ""}
             </Text>
             {allowUpload && canAttachToItem && !executionReadOnly ? (
               <Pressable
@@ -1654,6 +1724,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
           )) : (
             <Text style={styles.muted}>No photos yet.</Text>
           )}
+          {showRequiredError && canAttachToItem && !entry.attachments.length ? (
+            <Text accessibilityRole="alert" style={styles.errorText}>
+              Upload a photo for this item before submitting.
+            </Text>
+          ) : null}
         </View>
       );
     };
@@ -1765,7 +1840,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                     Odometer at service (km) <Text style={styles.requiredMark}>*</Text>
                   </Text>
                   <TextInput
-                    style={[styles.input, !canEditDetails && styles.inputReadOnly]}
+                    style={[styles.input, serviceOdometerInvalid && styles.inputInvalid, !canEditDetails && styles.inputReadOnly]}
                     editable={canEditDetails}
                     keyboardType="number-pad"
                     placeholder="Current reading"
@@ -1778,6 +1853,13 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                       ? `Current vehicle odometer: ${selectedOrder.currentVehicleOdometer.toLocaleString()} km. Enter a positive reading at least this high.`
                       : "Enter the current vehicle odometer in km as a positive whole number. The service reading cannot be lower."}
                   </Text>
+                  {serviceOdometerInvalid ? (
+                    <Text accessibilityRole="alert" style={styles.errorText}>
+                      {selectedOrder.serviceOdometerReading == null || selectedOrder.serviceOdometerReading <= 0
+                        ? "Enter a positive whole-number service odometer reading."
+                        : `Enter at least ${selectedOrder.currentVehicleOdometer?.toLocaleString()} km.`}
+                    </Text>
+                  ) : null}
                 </Card>
 
                 <Card style={styles.listCard}>
@@ -2085,16 +2167,55 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                         <Text style={styles.rowTitle}>{item.label}</Text>
                         {item.instruction ? <Text style={styles.rowBody}>{item.instruction}</Text> : null}
                         {item.expectedResult ? <Text style={styles.rowBody}>Expected: {item.expectedResult}</Text> : null}
-                        {item.requiresNote ? <Text style={styles.rowHint}>Needs a note</Text> : null}
-                        <View style={styles.choices}>
+                        {item.requiresNote ? <Text style={styles.rowHint}>Needs a note<Text style={styles.requiredMark}> *</Text></Text> : null}
+                        {item.measurementLabel ? (
+                          <View style={styles.topGap}>
+                            <Text style={styles.label}>{item.measurementLabel}{item.measurementUnit ? ` (${item.measurementUnit})` : ""}</Text>
+                            {item.measurementMinimum != null || item.measurementMaximum != null ? <Text style={styles.rowHint}>Acceptable range: {item.measurementMinimum ?? "any"}–{item.measurementMaximum ?? "any"}</Text> : null}
+                            <TextInput
+                              accessibilityLabel={`${item.measurementLabel} for ${item.label}`}
+                              style={[
+                                styles.input,
+                                hasAttemptedChecklistSubmission &&
+                                  (!item.measurementValue?.trim() || !Number.isFinite(Number(item.measurementValue))) &&
+                                  styles.inputInvalid,
+                                executionReadOnly && styles.inputReadOnly,
+                              ]}
+                              editable={!executionReadOnly}
+                              keyboardType="decimal-pad"
+                              value={item.measurementValue ?? ""}
+                              onChangeText={(text) => updateExecutionMeasurement(selectedOrder.id, item.id, text)}
+                              placeholder="Enter measured value"
+                              placeholderTextColor={ui.faint}
+                            />
+                            {hasAttemptedChecklistSubmission &&
+                            (!item.measurementValue?.trim() || !Number.isFinite(Number(item.measurementValue))) ? (
+                              <Text accessibilityRole="alert" style={styles.errorText}>
+                                Enter a numeric {item.measurementLabel.toLowerCase()}.
+                              </Text>
+                            ) : null}
+                            {item.measurementValue && ((item.measurementMinimum != null && Number(item.measurementValue) < item.measurementMinimum) || (item.measurementMaximum != null && Number(item.measurementValue) > item.measurementMaximum)) ? <Text style={styles.rowHint}>Outside range. Mark this inspection as failed and send it for repair.</Text> : null}
+                          </View>
+                        ) : null}
+                        <View
+                          style={[
+                            styles.choices,
+                            hasAttemptedChecklistSubmission &&
+                              !executionReadOnly &&
+                              item.status !== "checked" &&
+                              item.status !== "changed" &&
+                              styles.choicesInvalid,
+                          ]}
+                        >
                           {[
-                            { key: "checked" as const, label: "Checked" },
-                            { key: "changed" as const, label: "Changed" },
+                            { key: "checked" as const, label: "Checked", tone: "success" as const },
+                            { key: "changed" as const, label: "Changed", tone: "info" as const },
                           ].map((option) => (
                             <Choice
                               key={option.key}
                               label={option.label}
                               on={item.status === option.key}
+                              tone={option.tone}
                               disabled={executionReadOnly}
                               onPress={() => {
                                 haptic.tick();
@@ -2103,10 +2224,22 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                             />
                           ))}
                         </View>
+                        {hasAttemptedChecklistSubmission &&
+                        !executionReadOnly &&
+                        item.status !== "checked" &&
+                        item.status !== "changed" ? (
+                          <Text accessibilityRole="alert" style={styles.errorText}>
+                            Choose Checked or Changed. This item is currently Not Checked.
+                          </Text>
+                        ) : null}
                         {executionReadOnly && item.status === "pending" ? <Text style={styles.rowHint}>Not marked yet</Text> : null}
                         {!executionReadOnly || item.note ? (
                           <TextInput
-                            style={[styles.input, executionReadOnly && styles.inputReadOnly]}
+                            style={[
+                              styles.input,
+                              hasAttemptedChecklistSubmission && item.requiresNote && !item.note.trim() && styles.inputInvalid,
+                              executionReadOnly && styles.inputReadOnly,
+                            ]}
                             editable={!executionReadOnly}
                             placeholder={item.requiresNote ? "Note (needed)" : "Note"}
                             placeholderTextColor={ui.faint}
@@ -2115,7 +2248,12 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                             onChangeText={(text) => updateExecutionNote(selectedOrder.id, item.id, text)}
                           />
                         ) : null}
-                        {isMechanicRole ? renderChecklistPhotos(item, true) : null}
+                        {hasAttemptedChecklistSubmission && item.requiresNote && !item.note.trim() ? (
+                          <Text accessibilityRole="alert" style={styles.errorText}>
+                            A note is required for this checklist item.
+                          </Text>
+                        ) : null}
+                        {isMechanicRole ? renderChecklistPhotos(item, true, hasAttemptedChecklistSubmission) : null}
                       </View>
                     ))
                   )}
@@ -2151,6 +2289,8 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                 ).map((item) => {
                   const partEntry = selectedOrder.partDetails[item.id] ?? createDefaultPartDetailEntry();
                   const partsQuery = partEntry.partsUsed.trim().toLowerCase();
+                  const requiredPhotoMissing = hasAttemptedChecklistSubmission &&
+                    (item.requiresPhoto || item.status === "changed") && !partEntry.attachments.length;
                   const suggestions = partsQuery
                     ? partNameSuggestions.filter((name) => name.toLowerCase().includes(partsQuery)).slice(0, 5)
                     : [];
@@ -2162,10 +2302,54 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                           Photo required - {partEntry.attachments.length}/5 uploaded
                         </Text>
                       ) : null}
+                      {isMechanicRole && item.status === "changed" ? (
+                        <View style={styles.mechanicPartsFields}>
+                          <Text style={styles.label}>
+                            Part used<Text style={styles.requiredMark}> *</Text>
+                          </Text>
+                          <TextInput
+                            accessibilityLabel={`Part used for ${item.label}`}
+                            style={[
+                              styles.input,
+                              hasAttemptedChecklistSubmission && !partEntry.partsUsed.trim() && styles.inputInvalid,
+                            ]}
+                            value={partEntry.partsUsed}
+                            onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "partsUsed", text)}
+                            placeholder="Part name"
+                            placeholderTextColor={ui.faint}
+                          />
+                          {hasAttemptedChecklistSubmission && !partEntry.partsUsed.trim() ? (
+                            <Text accessibilityRole="alert" style={styles.errorText}>Enter the part used for this changed item.</Text>
+                          ) : null}
+                          <Text style={[styles.label, styles.labelGap]}>
+                            Quantity<Text style={styles.requiredMark}> *</Text>
+                          </Text>
+                          <TextInput
+                            accessibilityLabel={`Part quantity for ${item.label}`}
+                            style={[
+                              styles.input,
+                              hasAttemptedChecklistSubmission &&
+                                (!Number.isFinite(Number(partEntry.quantity)) || Number(partEntry.quantity) <= 0) &&
+                                styles.inputInvalid,
+                            ]}
+                            value={partEntry.quantity}
+                            keyboardType="numeric"
+                            onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "quantity", normalizeNumericEntry(text, 3))}
+                            placeholder="0"
+                            placeholderTextColor={ui.faint}
+                          />
+                          {hasAttemptedChecklistSubmission &&
+                          (!Number.isFinite(Number(partEntry.quantity)) || Number(partEntry.quantity) <= 0) ? (
+                            <Text accessibilityRole="alert" style={styles.errorText}>Enter a quantity greater than zero.</Text>
+                          ) : null}
+                        </View>
+                      ) : null}
                       {(item.status === "changed" || returnedItemIds.has(item.id)) &&
                       isChiefMechanicRole && canChiefReviewSelectedOrder ? (
                         <>
-                          <Text style={[styles.label, styles.labelGap]}>Part used</Text>
+                          <Text style={[styles.label, styles.labelGap]}>
+                            Part used{item.status === "changed" ? <Text style={styles.requiredMark}> *</Text> : null}
+                          </Text>
                           <TextInput
                             accessibilityLabel={`Part used for ${item.label}`}
                             style={[styles.input, executionReadOnly && styles.inputReadOnly]}
@@ -2200,7 +2384,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                           ) : null}
                           <View style={styles.fieldRow}>
                             <View style={styles.flex}>
-                              <Text style={styles.label}>Quantity</Text>
+                              <Text style={styles.label}>
+                                Quantity{item.status === "changed" ? <Text style={styles.requiredMark}> *</Text> : null}
+                              </Text>
                               <TextInput
                                 style={[styles.input, executionReadOnly && styles.inputReadOnly]}
                                 editable={!executionReadOnly}
@@ -2213,7 +2399,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                               />
                             </View>
                             <View style={styles.flex}>
-                              <Text style={styles.label}>Unit price (₱)</Text>
+                              <Text style={styles.label}>
+                                Unit price (₱){item.status === "changed" ? <Text style={styles.requiredMark}> *</Text> : null}
+                              </Text>
                               <TextInput
                                 style={[styles.input, executionReadOnly && styles.inputReadOnly]}
                                 editable={!executionReadOnly}
@@ -2231,26 +2419,29 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                           </Text>
                         </>
                       ) : null}
-                      <View style={[styles.cardHead, styles.labelGap]}>
-                        <Text style={[styles.label, styles.flex]}>Photos {partEntry.attachments.length}/5</Text>
-                        {!executionReadOnly ? (
-                          <Pressable
-                            onPress={() => openAttachSheet(selectedOrder.id, item.id)}
-                            style={styles.addPhoto}
-                            accessibilityRole="button"
-                            accessibilityLabel={`${partEntry.attachments.length > 0 ? "Add" : "Upload"} a photo for ${item.label}`}
-                          >
-                            <Camera size={18} color={ui.navy} />
-                            <Text style={styles.link}>
-                              {partEntry.attachments.length > 0 ? "Add photo" : "Upload photo"}
-                            </Text>
-                          </Pressable>
-                        ) : null}
-                      </View>
-                      {partEntry.attachments.length === 0 ? (
-                        <Text style={styles.muted}>No photos yet.</Text>
-                      ) : (
-                        partEntry.attachments.map((attachment) => (
+                      <View style={[styles.photoRequiredGroup, requiredPhotoMissing && styles.checklistPhotosInvalid]}>
+                        <View style={[styles.cardHead, styles.labelGap]}>
+                          <Text style={[styles.label, styles.flex]}>
+                            Photos {partEntry.attachments.length}/5{item.requiresPhoto || item.status === "changed" ? <Text style={styles.requiredMark}> · Required</Text> : null}
+                          </Text>
+                          {!executionReadOnly ? (
+                            <Pressable
+                              onPress={() => openAttachSheet(selectedOrder.id, item.id)}
+                              style={styles.addPhoto}
+                              accessibilityRole="button"
+                              accessibilityLabel={`${partEntry.attachments.length > 0 ? "Add" : "Upload"} a photo for ${item.label}`}
+                            >
+                              <Camera size={18} color={ui.navy} />
+                              <Text style={styles.link}>
+                                {partEntry.attachments.length > 0 ? "Add photo" : "Upload photo"}
+                              </Text>
+                            </Pressable>
+                          ) : null}
+                        </View>
+                        {partEntry.attachments.length === 0 ? (
+                          <Text style={styles.muted}>No photos yet.</Text>
+                        ) : (
+                          partEntry.attachments.map((attachment) => (
                           <View key={attachment.id} style={styles.fileRow}>
                             {attachment.storageName ? (
                               isImageAttachment(attachment) ? (
@@ -2266,8 +2457,14 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                               <Text style={[styles.rowHint, styles.flex]}>Upload “{attachment.name}” again to view it.</Text>
                             )}
                           </View>
-                        ))
-                      )}
+                          ))
+                        )}
+                        {requiredPhotoMissing ? (
+                          <Text accessibilityRole="alert" style={styles.errorText}>
+                            Upload a photo for this item before submitting.
+                          </Text>
+                        ) : null}
+                      </View>
                     </Card>
                   );
                 })}
@@ -2288,7 +2485,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                     <Text style={type.h2}>Labor and parts</Text>
                     <Text style={[styles.label, styles.labelGap]}>Labor cost (PHP)</Text>
                     <TextInput
-                      style={styles.input}
+                      style={[styles.input, laborCostInvalid && styles.inputInvalid]}
                       keyboardType="decimal-pad"
                       placeholder="0.00"
                       placeholderTextColor={ui.faint}
@@ -2297,6 +2494,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                       accessibilityLabel="Labor cost"
                     />
                     <Text style={styles.rowHint}>Required before completion.</Text>
+                    {laborCostInvalid ? (
+                      <Text accessibilityRole="alert" style={styles.errorText}>
+                        Enter a labor cost of zero or more before completing this work order.
+                      </Text>
+                    ) : null}
                     <View style={styles.costMetrics}>
                       <View style={styles.costMetric}>
                         <Text style={styles.costMetricLabel}>Parts cost</Text>
@@ -2324,39 +2526,68 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                         return (
                           <View key={item.id} style={[styles.partBlock, index > 0 && styles.line]}>
                             <Text style={styles.rowTitle}>{item.label}</Text>
-                            <Text style={[styles.label, styles.labelGap]}>Part used</Text>
+                            <Text style={[styles.label, styles.labelGap]}>
+                              Part used{item.status === "changed" ? <Text style={styles.requiredMark}> *</Text> : null}
+                            </Text>
                             <TextInput
                               accessibilityLabel={`Part used for ${item.label}`}
-                              style={styles.input}
+                              style={[
+                                styles.input,
+                                hasAttemptedInspectionReview && inspectionRemark === "Verified" &&
+                                  !entry.partsUsed.trim() && styles.inputInvalid,
+                              ]}
                               value={entry.partsUsed}
                               onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "partsUsed", text)}
                               placeholder="Part name"
                               placeholderTextColor={ui.faint}
                             />
+                            {hasAttemptedInspectionReview && inspectionRemark === "Verified" && !entry.partsUsed.trim() ? (
+                              <Text accessibilityRole="alert" style={styles.errorText}>Enter the part used for this changed item.</Text>
+                            ) : null}
                             <View style={styles.fieldRow}>
                               <View style={styles.flex}>
-                                <Text style={styles.label}>Quantity</Text>
+                                <Text style={styles.label}>
+                                  Quantity{item.status === "changed" ? <Text style={styles.requiredMark}> *</Text> : null}
+                                </Text>
                                 <TextInput
                                   accessibilityLabel={`Part quantity for ${item.label}`}
-                                  style={styles.input}
+                                  style={[
+                                    styles.input,
+                                    hasAttemptedInspectionReview && inspectionRemark === "Verified" &&
+                                      (!Number.isFinite(Number(entry.quantity)) || Number(entry.quantity) <= 0) && styles.inputInvalid,
+                                  ]}
                                   value={entry.quantity}
                                   keyboardType="numeric"
                                   onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "quantity", normalizeNumericEntry(text, 3))}
                                   placeholder="0"
                                   placeholderTextColor={ui.faint}
                                 />
+                                {hasAttemptedInspectionReview && inspectionRemark === "Verified" &&
+                                (!Number.isFinite(Number(entry.quantity)) || Number(entry.quantity) <= 0) ? (
+                                  <Text accessibilityRole="alert" style={styles.errorText}>Enter a quantity greater than zero.</Text>
+                                ) : null}
                               </View>
                               <View style={styles.flex}>
-                                <Text style={styles.label}>Unit price (PHP)</Text>
+                                <Text style={styles.label}>
+                                  Unit price (PHP){item.status === "changed" ? <Text style={styles.requiredMark}> *</Text> : null}
+                                </Text>
                                 <TextInput
                                   accessibilityLabel={`Part unit price for ${item.label}`}
-                                  style={styles.input}
+                                  style={[
+                                    styles.input,
+                                    hasAttemptedInspectionReview && inspectionRemark === "Verified" &&
+                                      (!entry.materialCost.trim() || !Number.isFinite(Number(entry.materialCost)) || Number(entry.materialCost) < 0) && styles.inputInvalid,
+                                  ]}
                                   value={entry.materialCost}
                                   keyboardType="decimal-pad"
                                   onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "materialCost", normalizeNumericEntry(text, 2))}
                                   placeholder="0.00"
                                   placeholderTextColor={ui.faint}
                                 />
+                                {hasAttemptedInspectionReview && inspectionRemark === "Verified" &&
+                                (!entry.materialCost.trim() || !Number.isFinite(Number(entry.materialCost)) || Number(entry.materialCost) < 0) ? (
+                                  <Text accessibilityRole="alert" style={styles.errorText}>Enter a unit price of zero or more.</Text>
+                                ) : null}
                               </View>
                             </View>
                           </View>
@@ -2366,20 +2597,33 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                   </Card>
                 ) : null}
                 <Card style={styles.listCard}>
+                  {selectedOrder.inspectionItems.length === 0 ? (
+                    <Text
+                      accessibilityRole={hasAttemptedInspectionReview ? "alert" : undefined}
+                      style={hasAttemptedInspectionReview ? [styles.errorText, styles.listNote] : [styles.muted, styles.listNote]}
+                    >
+                      No inspection items are available. Ask Operations to refresh the checklist.
+                    </Text>
+                  ) : null}
                   {selectedOrder.inspectionItems.map((item, index) => (
                     <View key={item.id} style={[styles.itemBlock, index > 0 && styles.line]}>
                       <Text style={styles.rowTitle}>{item.label}</Text>
-                      <View style={styles.choices}>
+                      <View
+                        style={[
+                          styles.choices,
+                          hasAttemptedInspectionReview && item.status === "pending" && styles.choicesInvalid,
+                        ]}
+                      >
                         {[
-                          { key: "pass" as const, label: "Pass" },
-                          { key: "fail" as const, label: "Failed" },
-                          { key: "notChecked" as const, label: "Not Checked" },
+                          { key: "pass" as const, label: "Pass", tone: "success" as const },
+                          { key: "fail" as const, label: "Failed", tone: "fail" as const },
+                          { key: "notChecked" as const, label: "Not Checked", tone: "neutral" as const },
                         ].map((option) => (
                           <Choice
                             key={option.key}
                             label={option.label}
                             on={item.status === option.key}
-                            tone={option.key === "fail" ? "fail" : "on"}
+                            tone={option.tone}
                             onPress={() => {
                               haptic.tick();
                               updateInspectionStatus(selectedOrder.id, item.id, option.key);
@@ -2387,6 +2631,11 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                           />
                         ))}
                       </View>
+                      {hasAttemptedInspectionReview && item.status === "pending" ? (
+                        <Text accessibilityRole="alert" style={styles.errorText}>
+                          Choose Pass, Failed, or Not Checked for this inspection item.
+                        </Text>
+                      ) : null}
                       <TextInput
                         style={styles.input}
                         placeholder="Remark"
@@ -2408,15 +2657,22 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                     <Text style={styles.infoLabel}>Result</Text>
                     <Text style={styles.infoValue}>{inspectionResultLabel(inspectionRemark)}</Text>
                   </View>
-                  <Text style={[styles.label, styles.labelGap]}>Inspection remarks</Text>
+                  <Text style={[styles.label, styles.labelGap]}>
+                    Inspection remarks{inspectionRemarksRequired ? <Text style={styles.requiredMark}> *</Text> : null}
+                  </Text>
                   <TextInput
-                    style={[styles.input, styles.multiline]}
+                    style={[styles.input, styles.multiline, inspectionRemarksInvalid && styles.inputInvalid]}
                     placeholder="Needed when you return it"
                     placeholderTextColor={ui.faint}
                     multiline
                     value={selectedOrder.inspectorRemarks}
                     onChangeText={(text) => updateInspectorRemarks(selectedOrder.id, text)}
                   />
+                  {inspectionRemarksInvalid ? (
+                    <Text accessibilityRole="alert" style={styles.errorText}>
+                      Add inspection remarks before returning or referring this work order for repair.
+                    </Text>
+                  ) : null}
                   {selectedOrder.rejectionRemarks.trim() ? (
                     <>
                       <Text style={[styles.label, styles.labelGap]}>Last time it was returned</Text>
@@ -2589,8 +2845,20 @@ const PRIORITY_TEXT: Record<WorkOrder["priority"], string> = { HIGH: "High", MED
 const priorityText = (priority: WorkOrder["priority"]) => PRIORITY_TEXT[priority] ?? priority;
 const sentence = (value: string) => value.charAt(0) + value.slice(1).toLowerCase();
 
-/** A choice chip: navy when picked (red for a failed inspection item). */
-function Choice({ label, on, onPress, disabled = false, tone = "on" }: { label: string; on: boolean; onPress: () => void; disabled?: boolean; tone?: "on" | "fail" }) {
+/** Choice colors reinforce the text; they are never the only status cue. */
+function Choice({ label, on, onPress, disabled = false, tone = "info" }: {
+  label: string;
+  on: boolean;
+  onPress: () => void;
+  disabled?: boolean;
+  tone?: "success" | "info" | "fail" | "neutral";
+}) {
+  const toneColors = {
+    success: { backgroundColor: ui.okBg, borderColor: ui.ok, color: ui.ok },
+    info: { backgroundColor: ui.statusInfoBg, borderColor: ui.statusInfoFg, color: ui.statusInfoFg },
+    fail: { backgroundColor: ui.statusErrorBg, borderColor: ui.statusErrorFg, color: ui.statusErrorFg },
+    neutral: { backgroundColor: ui.soft, borderColor: ui.mutedStrong, color: ui.mutedStrong },
+  }[tone];
   return (
     <Pressable
       onPress={onPress}
@@ -2599,12 +2867,12 @@ function Choice({ label, on, onPress, disabled = false, tone = "on" }: { label: 
       accessibilityState={{ selected: on, disabled }}
       style={({ pressed }) => [
         styles.choice,
-        on && { backgroundColor: tone === "fail" ? ui.lateFg : ui.navy, borderColor: tone === "fail" ? ui.lateFg : ui.navy },
+        on && { backgroundColor: toneColors.backgroundColor, borderColor: toneColors.borderColor },
         disabled && !on && styles.choiceDisabled,
         pressed && !disabled && { opacity: 0.8 },
       ]}
     >
-      <Text style={[styles.choiceText, on && styles.choiceTextOn]} maxFontSizeMultiplier={1.3}>
+      <Text style={[styles.choiceText, on && { color: toneColors.color }]} maxFontSizeMultiplier={1.3}>
         {label}
       </Text>
     </Pressable>
@@ -2617,12 +2885,12 @@ const styles = StyleSheet.create({
   topbar: { flexDirection: "row", alignItems: "center", minHeight: 56, paddingHorizontal: 8, backgroundColor: ui.page },
   back: { flexDirection: "row", alignItems: "center", minHeight: TOUCH, paddingRight: 12 },
   backText: { color: ui.navy, fontWeight: "600", fontSize: 16 },
-  scrollContent: { paddingBottom: 24 },
-  headerWrap: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 14, gap: 10 },
-  header: { padding: 14 },
-  headerTop: { flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" },
-  headerTitle: { fontSize: 16, fontWeight: "600", color: ui.ink, marginTop: 6 },
-  headerLine: { fontSize: 14, color: ui.body, marginTop: 2 },
+  scrollContent: { paddingBottom: 36 },
+  headerWrap: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 18, gap: 12 },
+  header: { padding: 18 },
+  headerTop: { flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" },
+  headerTitle: { fontSize: 18, fontWeight: "600", color: ui.ink, marginTop: 8 },
+  headerLine: { fontSize: 15, lineHeight: 22, color: ui.body, marginTop: 4 },
   mono: { fontFamily: "monospace", fontWeight: "500", color: ui.inkSoft },
   offPath: { marginTop: 12, alignSelf: "flex-start", fontSize: 13, fontWeight: "700", color: ui.body, backgroundColor: ui.soft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, overflow: "hidden" },
   remark: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: ui.backRow, borderWidth: 1, borderColor: ui.backRing },
@@ -2631,47 +2899,52 @@ const styles = StyleSheet.create({
   queueNotice: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: ui.soonBg, borderWidth: 1, borderColor: ui.backRing, gap: 4 },
   queueTitle: { fontSize: 14, fontWeight: "700", color: ui.soonFg },
   queueBody: { fontSize: 14, lineHeight: 20, color: ui.ink },
-  section: { paddingHorizontal: 16, paddingTop: 14, gap: 12 },
-  card: { backgroundColor: ui.card, borderRadius: radius.card, padding: 16 },
-  listCard: { paddingVertical: 4 },
-  cardHead: { flexDirection: "row", alignItems: "center", gap: 8 },
-  topGap: { marginTop: 8 },
-  muted: { fontSize: 14, color: ui.muted, marginTop: 4 },
-  label: { fontSize: 13, fontWeight: "600", color: ui.mutedStrong, marginBottom: 6 },
+  section: { paddingHorizontal: 18, paddingTop: 20, gap: 18 },
+  card: { backgroundColor: ui.card, borderRadius: radius.card, padding: 20 },
+  listCard: { paddingVertical: 8 },
+  cardHead: { flexDirection: "row", alignItems: "center", gap: 10 },
+  topGap: { marginTop: 12 },
+  muted: { fontSize: 15, lineHeight: 22, color: ui.muted, marginTop: 6 },
+  label: { fontSize: 14, fontWeight: "600", color: ui.mutedStrong, marginBottom: 8 },
   requiredMark: { color: "#dc2626" },
-  labelGap: { marginTop: 14 },
-  rowTitle: { fontSize: 15, fontWeight: "600", color: ui.ink },
-  rowBody: { fontSize: 14, color: ui.body, marginTop: 2, lineHeight: 20 },
-  rowHint: { fontSize: 13, color: ui.muted, marginTop: 4 },
+  labelGap: { marginTop: 18 },
+  rowTitle: { fontSize: 16, fontWeight: "600", color: ui.ink },
+  rowBody: { fontSize: 15, color: ui.body, marginTop: 4, lineHeight: 22 },
+  rowHint: { fontSize: 14, color: ui.muted, marginTop: 6, lineHeight: 20 },
   line: { borderTopWidth: 1, borderTopColor: ui.hairline },
-  listNote: { paddingHorizontal: 16, paddingVertical: 12 },
-  infoRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, paddingVertical: 12, paddingHorizontal: 16 },
+  listNote: { paddingHorizontal: 18, paddingVertical: 16 },
+  infoRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 14, paddingVertical: 16, paddingHorizontal: 18 },
   infoLabel: { fontSize: 14, color: ui.muted, flexShrink: 0, maxWidth: "45%" },
   infoValue: { fontSize: 14, color: ui.ink, fontWeight: "500", flex: 1, textAlign: "right" },
-  itemBlock: { paddingHorizontal: 16, paddingVertical: 14, gap: 4 },
-  choices: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
+  itemBlock: { paddingHorizontal: 18, paddingVertical: 18, gap: 8 },
+  choices: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 12 },
+  choicesInvalid: { borderWidth: 1.5, borderColor: ui.statusErrorFg, borderRadius: radius.field, padding: 6 },
   choice: { minHeight: TOUCH, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, borderColor: ui.trackerIdle, backgroundColor: ui.card, alignItems: "center", justifyContent: "center" },
   choiceDisabled: { opacity: 0.5 },
   choiceText: { fontSize: 14, fontWeight: "600", color: ui.inkSoft },
   choiceTextOn: { color: "#ffffff" },
-  input: { minHeight: TOUCH, borderRadius: radius.field, borderWidth: 1, borderColor: ui.tabLine, backgroundColor: ui.card, paddingHorizontal: 14, fontSize: 16, color: ui.ink, marginTop: 8 },
+  input: { minHeight: 52, borderRadius: radius.field, borderWidth: 1, borderColor: ui.tabLine, backgroundColor: ui.card, paddingHorizontal: 16, fontSize: 16, color: ui.ink, marginTop: 10 },
+  inputInvalid: { borderColor: ui.statusErrorFg, borderWidth: 1.5 },
   inputReadOnly: { backgroundColor: ui.page, color: ui.body },
-  multiline: { minHeight: 96, paddingTop: 12, textAlignVertical: "top" },
-  fieldRow: { flexDirection: "row", gap: 10, marginTop: 14 },
+  multiline: { minHeight: 112, paddingTop: 14, textAlignVertical: "top" },
+  fieldRow: { flexDirection: "row", gap: 12, marginTop: 18 },
   suggestions: { marginTop: 6, borderRadius: radius.field, borderWidth: 1, borderColor: ui.tabLine, overflow: "hidden" },
   suggestion: { minHeight: TOUCH, justifyContent: "center", paddingHorizontal: 14, borderTopWidth: 1, borderTopColor: ui.hairline },
   suggestionEmpty: { padding: 12, marginTop: 0 },
   addPhoto: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: TOUCH, paddingHorizontal: 8 },
   fileRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: TOUCH },
+  photoRequiredGroup: { marginTop: 8, borderRadius: radius.field, padding: 2 },
   checklistPhotos: { marginTop: 8, gap: 4 },
+  checklistPhotosInvalid: { borderWidth: 1.5, borderColor: ui.statusErrorFg, borderRadius: radius.field, padding: 8 },
   photoPreview: { width: 128, height: 88, borderRadius: radius.field, overflow: "hidden", backgroundColor: ui.soft, marginVertical: 4 },
   photoPreviewImage: { width: "100%", height: "100%" },
   photoPreviewFallback: { flex: 1, alignItems: "center", justifyContent: "center" },
-  partBlock: { paddingVertical: 12, gap: 2 },
-  costMetrics: { flexDirection: "row", gap: 8, marginTop: 12 },
-  costMetric: { flex: 1, minWidth: 0, padding: 12, borderRadius: radius.field, backgroundColor: ui.page },
+  partBlock: { paddingVertical: 16, gap: 6 },
+  costMetrics: { flexDirection: "row", gap: 10, marginTop: 16 },
+  costMetric: { flex: 1, minWidth: 0, padding: 14, borderRadius: radius.field, backgroundColor: ui.page },
   costMetricLabel: { fontSize: 12, fontWeight: "600", color: ui.mutedStrong },
   costMetricValue: { fontSize: 16, fontWeight: "700", color: ui.ink, marginTop: 6 },
+  mechanicPartsFields: { marginTop: 10 },
   partsDetails: { marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: ui.hairline },
   partsHeading: { fontSize: 14, fontWeight: "700", color: ui.ink, marginBottom: 4 },
   money: { fontFamily: "monospace", fontSize: 14, fontWeight: "500", color: ui.ink },
@@ -2682,8 +2955,8 @@ const styles = StyleSheet.create({
   okText: { fontSize: 14, color: ui.ok, fontWeight: "600", marginTop: 4 },
   extension: { gap: 4, marginTop: 8 },
   historyItem: { paddingVertical: 10 },
-  bar: { paddingHorizontal: 16, paddingTop: 10, backgroundColor: ui.card, borderTopWidth: 1, borderTopColor: ui.chip, gap: 8 },
+  bar: { paddingHorizontal: 18, paddingTop: 14, backgroundColor: ui.card, borderTopWidth: 1, borderTopColor: ui.chip, gap: 10 },
   barNote: { fontSize: 14, color: ui.body },
   menuRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52 },
-  sheetButtons: { flexDirection: "row", gap: 10 },
+  sheetButtons: { flexDirection: "row", gap: 12 },
 });

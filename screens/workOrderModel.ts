@@ -116,6 +116,12 @@ export type ExecutionItem = {
   expectedResult: string;
   requiresNote: boolean;
   requiresPhoto: boolean;
+  measurementLabel?: string | null;
+  measurementUnit?: string | null;
+  measurementMinimum?: number | null;
+  measurementMaximum?: number | null;
+  measurementValue?: string;
+  measurementOutOfRange?: boolean;
 };
 
 export type InspectionItem = {
@@ -633,6 +639,11 @@ export const buildExecutionItems = (
       expectedResult: item.expectedResult ?? "",
       requiresNote: Boolean(item.requiresNote),
       requiresPhoto: Boolean(item.requiresPhoto),
+      measurementLabel: item.measurementLabel ?? null,
+      measurementUnit: item.measurementUnit ?? null,
+      measurementMinimum: item.measurementMinimum == null ? null : Number(item.measurementMinimum),
+      measurementMaximum: item.measurementMaximum == null ? null : Number(item.measurementMaximum),
+      measurementValue: "",
     }));
 };
 
@@ -653,6 +664,10 @@ export const reconcileExecutionItems = (
           ? saved.status
           : "pending",
       note: typeof saved.note === "string" ? saved.note : "",
+      measurementValue: typeof saved.measurementValue === "string" || typeof saved.measurementValue === "number"
+        ? String(saved.measurementValue)
+        : item.measurementValue ?? "",
+      measurementOutOfRange: saved.measurementOutOfRange === true,
     };
   });
 };

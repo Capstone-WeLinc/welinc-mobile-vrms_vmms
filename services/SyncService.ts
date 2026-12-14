@@ -107,6 +107,10 @@ interface ServerChecklistItem {
   expectedResult?: string | null;
   requiresNote?: boolean;
   requiresPhoto?: boolean;
+  measurementLabel?: string | null;
+  measurementUnit?: string | null;
+  measurementMinimum?: number | null;
+  measurementMaximum?: number | null;
 }
 
 interface ServerChecklistTemplate {
@@ -766,6 +770,10 @@ function mapChecklists(
         expectedResult: item.expectedResult ?? null,
         requiresNote: item.requiresNote ? 1 : 0,
         requiresPhoto: item.requiresPhoto ? 1 : 0,
+        measurementLabel: item.measurementLabel ?? null,
+        measurementUnit: item.measurementUnit ?? null,
+        measurementMinimum: item.measurementMinimum ?? null,
+        measurementMaximum: item.measurementMaximum ?? null,
         order,
         deletedAt: null,
         createdAt: fallbackTimestamp,

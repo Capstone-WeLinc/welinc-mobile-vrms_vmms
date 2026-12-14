@@ -1,5 +1,5 @@
 export const DATABASE_NAME = "vmms_mobile.db";
-export const DATABASE_VERSION = 12;
+export const DATABASE_VERSION = 13;
 
 // Enums matching Prisma schema
 export enum VehicleStatus {
@@ -103,6 +103,10 @@ export interface ChecklistItem {
   expectedResult: string | null;
   requiresNote: number;
   requiresPhoto: number;
+  measurementLabel?: string | null;
+  measurementUnit?: string | null;
+  measurementMinimum?: number | null;
+  measurementMaximum?: number | null;
   order: number;
   deletedAt: string | null;
   createdAt: string;
@@ -176,6 +180,10 @@ export const CREATE_TABLES_SQL = `
     expectedResult TEXT,
     requiresNote INTEGER NOT NULL DEFAULT 0,
     requiresPhoto INTEGER NOT NULL DEFAULT 0,
+    measurementLabel TEXT,
+    measurementUnit TEXT,
+    measurementMinimum REAL,
+    measurementMaximum REAL,
     "order" INTEGER NOT NULL DEFAULT 0,
     deletedAt TEXT,
     createdAt TEXT NOT NULL,
