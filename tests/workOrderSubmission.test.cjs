@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   getChangedExecutionItems,
-  getChangedPartsSubmissionError,
+  getRequiredPhotoSubmissionError,
   getChecklistSubmissionError,
   mergeUploadedAttachments,
   normalizePartDetailEntries,
@@ -94,21 +94,18 @@ test('empty and unknown-status checklists cannot pass local validation', () => {
   assert.match(getChecklistSubmissionError([{ label: 'Brakes', status: 'unknown' }]), /- Brakes/);
 });
 
-test('changed checklist items require complete parts details and an attachment', () => {
+test('changed checklist items require an attachment but not parts details from the mechanic', () => {
   const items = [{ id: 'brakes', label: 'Brakes', status: 'changed' }];
-  assert.match(getChangedPartsSubmissionError(items, {}), /Brakes/);
-  assert.equal(getChangedPartsSubmissionError(items, {
+  assert.match(getRequiredPhotoSubmissionError(items, {}), /Brakes/);
+  assert.equal(getRequiredPhotoSubmissionError(items, {
     brakes: {
-      partsUsed: 'Brake pads',
-      quantity: '1',
-      materialCost: '1200',
       attachments: [{ name: 'receipt.jpg' }],
     },
   }), null);
 });
 
-test('parts details are optional for checklist items not marked changed', () => {
-  assert.equal(getChangedPartsSubmissionError([
+test('items that do not require photos are optional for mechanic submission', () => {
+  assert.equal(getRequiredPhotoSubmissionError([
     { id: 'oil', label: 'Oil', status: 'checked' },
   ], {}), null);
 });

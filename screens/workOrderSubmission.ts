@@ -93,33 +93,16 @@ export function getChecklistSubmissionError(
   return errors.join("\n");
 }
 
-export function getChangedPartsSubmissionError(
+export function getRequiredPhotoSubmissionError(
   items: readonly { id: string; label: string; status: string; requiresPhoto?: boolean }[],
   partDetails: Record<string, {
-    partsUsed?: string;
-    quantity?: string;
-    materialCost?: string;
     attachments?: readonly unknown[];
   }>,
 ): string | null {
-  const incompleteParts = items.filter((item) => {
-    if (item.status !== "changed") return false;
-    const entry = partDetails[item.id];
-    const quantity = Number(entry?.quantity);
-    return !entry?.partsUsed?.trim() || !Number.isFinite(quantity) || quantity <= 0;
-  });
   const missingPhotos = items.filter((item) =>
     (item.requiresPhoto || item.status === "changed") && !partDetails[item.id]?.attachments?.length,
   );
-  if (!incompleteParts.length && !missingPhotos.length) return null;
-  const messages: string[] = [];
-  if (incompleteParts.length) {
-    messages.push("Record the part and quantity for each changed item:\n" +
-      incompleteParts.map((item) => "- " + item.label).join("\n"));
-  }
-  if (missingPhotos.length) {
-    messages.push("Upload a photo for each item that needs one before submitting:\n" +
-      missingPhotos.map((item) => "- " + item.label).join("\n"));
-  }
-  return messages.join("\n");
+  if (!missingPhotos.length) return null;
+  return "Upload a photo for each item that needs one before submitting:\n" +
+    missingPhotos.map((item) => "- " + item.label).join("\n");
 }

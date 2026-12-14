@@ -1,6 +1,6 @@
 import {
   getChecklistSubmissionError,
-  getChangedPartsSubmissionError,
+  getRequiredPhotoSubmissionError,
   calculatePartLineTotal,
   mergeUploadedAttachments,
   normalizePartDetailEntries,
@@ -655,12 +655,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
             : null
           : getChecklistSubmissionError(selectedOrder.executionItems);
       const evidenceError = action === "SUBMIT"
-        ? getChangedPartsSubmissionError(
+        ? getRequiredPhotoSubmissionError(
             selectedOrder.executionItems,
             Object.fromEntries(Object.entries(selectedOrder.partDetails).map(([id, entry]) => [id, {
-              partsUsed: entry.partsUsed,
-              quantity: entry.quantity,
-              materialCost: entry.materialCost,
               attachments: entry.attachments,
             }])),
           )
@@ -2302,48 +2299,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                           Photo required - {partEntry.attachments.length}/5 uploaded
                         </Text>
                       ) : null}
-                      {isMechanicRole && item.status === "changed" ? (
-                        <View style={styles.mechanicPartsFields}>
-                          <Text style={styles.label}>
-                            Part used<Text style={styles.requiredMark}> *</Text>
-                          </Text>
-                          <TextInput
-                            accessibilityLabel={`Part used for ${item.label}`}
-                            style={[
-                              styles.input,
-                              hasAttemptedChecklistSubmission && !partEntry.partsUsed.trim() && styles.inputInvalid,
-                            ]}
-                            value={partEntry.partsUsed}
-                            onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "partsUsed", text)}
-                            placeholder="Part name"
-                            placeholderTextColor={ui.faint}
-                          />
-                          {hasAttemptedChecklistSubmission && !partEntry.partsUsed.trim() ? (
-                            <Text accessibilityRole="alert" style={styles.errorText}>Enter the part used for this changed item.</Text>
-                          ) : null}
-                          <Text style={[styles.label, styles.labelGap]}>
-                            Quantity<Text style={styles.requiredMark}> *</Text>
-                          </Text>
-                          <TextInput
-                            accessibilityLabel={`Part quantity for ${item.label}`}
-                            style={[
-                              styles.input,
-                              hasAttemptedChecklistSubmission &&
-                                (!Number.isFinite(Number(partEntry.quantity)) || Number(partEntry.quantity) <= 0) &&
-                                styles.inputInvalid,
-                            ]}
-                            value={partEntry.quantity}
-                            keyboardType="numeric"
-                            onChangeText={(text) => updatePartDetailField(selectedOrder.id, item.id, "quantity", normalizeNumericEntry(text, 3))}
-                            placeholder="0"
-                            placeholderTextColor={ui.faint}
-                          />
-                          {hasAttemptedChecklistSubmission &&
-                          (!Number.isFinite(Number(partEntry.quantity)) || Number(partEntry.quantity) <= 0) ? (
-                            <Text accessibilityRole="alert" style={styles.errorText}>Enter a quantity greater than zero.</Text>
-                          ) : null}
-                        </View>
-                      ) : null}
                       {(item.status === "changed" || returnedItemIds.has(item.id)) &&
                       isChiefMechanicRole && canChiefReviewSelectedOrder ? (
                         <>
@@ -2944,7 +2899,6 @@ const styles = StyleSheet.create({
   costMetric: { flex: 1, minWidth: 0, padding: 14, borderRadius: radius.field, backgroundColor: ui.page },
   costMetricLabel: { fontSize: 12, fontWeight: "600", color: ui.mutedStrong },
   costMetricValue: { fontSize: 16, fontWeight: "700", color: ui.ink, marginTop: 6 },
-  mechanicPartsFields: { marginTop: 10 },
   partsDetails: { marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: ui.hairline },
   partsHeading: { fontSize: 14, fontWeight: "700", color: ui.ink, marginBottom: 4 },
   money: { fontFamily: "monospace", fontSize: 14, fontWeight: "500", color: ui.ink },
