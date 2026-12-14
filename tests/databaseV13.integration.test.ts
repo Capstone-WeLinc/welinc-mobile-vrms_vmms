@@ -31,12 +31,32 @@ const columns = (db: ReturnType<typeof realDb>, table: string) =>
   (db.raw.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((row) => row.name);
 const version = (db: ReturnType<typeof realDb>) => (db.raw.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
 
-test("a new install is at version 12 with startedAt", async () => {
+test("a new install is at version 13 without retired maintenance fields", async () => {
   const db = realDb();
   await createTables(db as never);
-  expect(DATABASE_VERSION).toBe(12);
-  expect(version(db)).toBe(12);
+  expect(DATABASE_VERSION).toBe(13);
+  expect(version(db)).toBe(13);
   expect(columns(db, "maintenance_schedules")).toContain("startedAt");
+  expect(columns(db, "maintenance_schedules")).not.toContain("maintenanceDefects");
+  expect(columns(db, "checklist_items")).not.toContain("safetyCritical");
+});
+
+test("a version 12 phone drops retired fields and preserves work-order progress", async () => {
+  const db = realDb();
+  await createTables(db as never);
+  db.raw.exec("ALTER TABLE maintenance_schedules ADD COLUMN maintenanceDefects TEXT");
+  db.raw.exec("ALTER TABLE checklist_items ADD COLUMN safetyCritical INTEGER NOT NULL DEFAULT 0");
+  db.raw.exec("PRAGMA user_version = 12");
+  db.raw.exec("INSERT INTO maintenance_schedules (id, workOrderNumber, vehicleId, title, status, priority, workOrderProgress, maintenanceDefects, createdAt, updatedAt) VALUES ('m1', 'WO-1', 'v1', 'Oil change', 'IN_PROGRESS', 'HIGH', '{\"pending\":true}', '[{\"finding\":\"old\"}]', '2026-12-10T02:00:00.000Z', '2026-12-10T02:00:00.000Z')");
+
+  await createTables(db as never);
+
+  expect(version(db)).toBe(13);
+  expect(columns(db, "maintenance_schedules")).not.toContain("maintenanceDefects");
+  expect(columns(db, "checklist_items")).not.toContain("safetyCritical");
+  expect(db.raw.prepare("SELECT id, workOrderProgress FROM maintenance_schedules").all().map((row) => ({ ...(row as object) }))).toEqual([
+    { id: "m1", workOrderProgress: '{"pending":true}' },
+  ]);
 });
 
 test("a build 7 phone (version 11) upgrades in place and keeps its work orders and their progress", async () => {
@@ -63,7 +83,7 @@ test("a build 7 phone (version 11) upgrades in place and keeps its work orders a
 
   await createTables(db as never);
 
-  expect(version(db)).toBe(12);
+  expect(version(db)).toBe(13);
   expect(columns(db, "maintenance_schedules")).toContain("startedAt");
   expect(db.raw.prepare("SELECT id, status, workOrderProgress, startedAt FROM maintenance_schedules").all().map((row) => ({ ...(row as object) }))).toEqual([
     { id: "m1", status: "IN_PROGRESS", workOrderProgress: '{"pending":true}', startedAt: null },
@@ -71,6 +91,6 @@ test("a build 7 phone (version 11) upgrades in place and keeps its work orders a
 
   // A second start changes nothing
   await createTables(db as never);
-  expect(version(db)).toBe(12);
+  expect(version(db)).toBe(13);
   expect((db.raw.prepare("SELECT COUNT(*) AS n FROM maintenance_schedules").get() as { n: number }).n).toBe(1);
 });

@@ -25,7 +25,7 @@ import {
   type DashboardWorkOrderFilter,
 } from "./workOrderDashboardFilter";
 import { WORK_ORDER_ROUTE, type WorkOrderRouteParams } from "./workOrderDeps";
-import { checklistCount, priorityTag, statusText } from "./workOrderLook";
+import { checklistCount, displayedWorkOrderStatus, priorityTag, statusText } from "./workOrderLook";
 import { WorkOrderStatusTag } from "./WorkOrderStatusTag";
 import { loadWorkOrdersFromCache, type WorkOrder } from "./workOrderModel";
 import { sortWorkOrdersForQueue } from "./workOrderPriority";
@@ -53,6 +53,7 @@ const STATUS_TABS = [
   { key: "Done", filter: "Done" },
   { key: "Completed", filter: "Completed" },
   { key: "Returned", filter: "Returned" },
+  { key: "Sent to repair", filter: "For Repair" },
 ] as const;
 const sentence = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
 
@@ -189,6 +190,8 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
   );
   const selectedStatusTab = statusFilter === "Awaiting Review"
     ? "Done"
+    : statusFilter === "For Repair"
+      ? "Sent to repair"
     : statusFilter ?? "All";
   const filterCount = [statusFilter, mechanicFilter, typeFilter, priorityFilter].filter(Boolean).length;
   const clearFilters = () => {
@@ -198,7 +201,7 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
     setPriorityFilter(null);
   };
 
-  // The Dashboard's statuses already group the rest (Returned holds sent back and sent to repair)
+  // Keep sent-to-repair work orders separate from work returned to the mechanic.
   const statusOptions = [...dashboardWorkOrderStatuses];
   const typeOptions = [...new Set(visible.map((order) => order.maintenanceType))].sort();
   const countText = `${filtered.length} ${filtered.length === 1 ? "work order" : "work orders"}`;
@@ -323,9 +326,10 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
 export function WorkOrderRow({ order, chief, reviewing = false, onPress }: { order: WorkOrder; chief: boolean; reviewing?: boolean; onPress: () => void }) {
   const { done, total } = checklistCount(order);
   const facts = [order.number, chief ? order.mechanic : null];
+  const displayStatus = displayedWorkOrderStatus(order);
   return (
     <Row
-      label={`${reviewing ? "Review" : "Open"} work order ${order.number}, ${order.plate}, ${order.maintenanceType}, ${statusText(order.status)}, ${sentence(order.priority)} priority`}
+      label={`${reviewing ? "Review" : "Open"} work order ${order.number}, ${order.plate}, ${order.maintenanceType}, ${statusText(displayStatus)}, ${sentence(order.priority)} priority`}
       onPress={onPress}
     >
       <StepRing ticked={done} total={total} />
@@ -333,7 +337,7 @@ export function WorkOrderRow({ order, chief, reviewing = false, onPress }: { ord
         <View style={styles.top}>
           <Plate plate={order.plate} />
           <PriorityTag label={priorityTag(order.priority)} />
-          <WorkOrderStatusTag status={order.status} />
+          <WorkOrderStatusTag status={displayStatus} />
         </View>
         <Text style={styles.task} numberOfLines={2}>{order.maintenanceType}</Text>
         <Text style={styles.facts} numberOfLines={1}>{facts.filter(Boolean).join(" · ")}</Text>

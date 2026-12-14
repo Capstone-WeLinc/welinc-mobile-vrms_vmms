@@ -23,6 +23,13 @@ export function statusText(status: WorkOrderStatus): string {
   return STATUS_TEXT[status] ?? status;
 }
 
+/** The workflow status can be the legacy "Returned" label for an active repair referral. */
+export function displayedWorkOrderStatus(
+  order: Pick<WorkOrder, "status" | "approvalStatus">,
+): WorkOrderStatus {
+  return order.approvalStatus === "For Repair" ? "For Repair" : order.status;
+}
+
 export function workOrderStatusColors(status: WorkOrderStatus) {
   switch (status) {
     case "Overdue":

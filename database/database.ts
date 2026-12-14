@@ -115,6 +115,10 @@ export async function createTables(
       await migrateToV12(db);
     }
 
+    if (currentVersion < 13) {
+      await migrateToV13(db);
+    }
+
     if (currentVersion < DATABASE_VERSION) {
       await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
     }
@@ -416,6 +420,20 @@ async function migrateToV11(db: SQLite.SQLiteDatabase): Promise<void> {
 /** V12: persist the VMMS work-order first-start timestamp from schedule sync. */
 async function migrateToV12(db: SQLite.SQLiteDatabase): Promise<void> {
   await addColumnIfMissing(db, "maintenance_schedules", "startedAt", "TEXT");
+}
+
+/** V13: remove retired maintenance finding and safety-critical cache columns. */
+async function migrateToV13(db: SQLite.SQLiteDatabase): Promise<void> {
+  if (await hasColumn(db, "maintenance_schedules", "maintenanceDefects")) {
+    await db.execAsync(
+      "ALTER TABLE maintenance_schedules DROP COLUMN maintenanceDefects",
+    );
+  }
+  if (await hasColumn(db, "checklist_items", "safetyCritical")) {
+    await db.execAsync(
+      "ALTER TABLE checklist_items DROP COLUMN safetyCritical",
+    );
+  }
 }
 
 async function recreateMaintenanceIndexes(db: SQLite.SQLiteDatabase): Promise<void> {
@@ -750,6 +768,10 @@ async function ensureChecklistItemsSchema(
         expectedResult TEXT,
         requiresNote INTEGER NOT NULL DEFAULT 0,
         requiresPhoto INTEGER NOT NULL DEFAULT 0,
+        measurementLabel TEXT,
+        measurementUnit TEXT,
+        measurementMinimum REAL,
+        measurementMaximum REAL,
         "order" INTEGER NOT NULL DEFAULT 0,
         deletedAt TEXT,
         createdAt TEXT NOT NULL,
@@ -776,6 +798,10 @@ async function ensureChecklistItemsSchema(
   await addColumnIfMissing(db, "checklist_items", "expectedResult", "TEXT");
   await addColumnIfMissing(db, "checklist_items", "requiresNote", "INTEGER NOT NULL DEFAULT 0");
   await addColumnIfMissing(db, "checklist_items", "requiresPhoto", "INTEGER NOT NULL DEFAULT 0");
+  await addColumnIfMissing(db, "checklist_items", "measurementLabel", "TEXT");
+  await addColumnIfMissing(db, "checklist_items", "measurementUnit", "TEXT");
+  await addColumnIfMissing(db, "checklist_items", "measurementMinimum", "REAL");
+  await addColumnIfMissing(db, "checklist_items", "measurementMaximum", "REAL");
   await addColumnIfMissing(
     db,
     "checklist_items",

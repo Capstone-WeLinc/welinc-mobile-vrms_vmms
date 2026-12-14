@@ -154,7 +154,12 @@ export class AuthService {
     } catch (error) {
       // SEC1: never the error itself, whose request body holds the password
       console.error("[Auth] Login failed", isAxiosError(error) ? (error.response?.status ?? error.code) : "unknown");
-      throw new Error(getAuthErrorMessage(error));
+      const message = getAuthErrorMessage(error);
+      throw new Error(
+        message.trim().toLowerCase() === "invalid credentials"
+          ? "Incorrect email or password."
+          : message,
+      );
     }
   }
 

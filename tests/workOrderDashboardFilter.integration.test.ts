@@ -18,9 +18,10 @@ test("matches the dashboard pending and review status groups", () => {
   expect(matchesWorkOrderDashboardFilter(order("Rejected", true), "Awaiting Review", null)).toBe(false);
 });
 
-test("matches returned work and scopes chief dashboard filters to the selected mechanic", () => {
+test("keeps repair referrals separate from returned work and scopes chief filters to the selected mechanic", () => {
   expect(matchesWorkOrderDashboardFilter(order("Rejected"), "Returned", null)).toBe(true);
-  expect(matchesWorkOrderDashboardFilter(order("For Repair"), "Returned", null)).toBe(true);
+  expect(matchesWorkOrderDashboardFilter(order("Returned"), "Returned", null)).toBe(true);
+  expect(matchesWorkOrderDashboardFilter(order("For Repair"), "Returned", null)).toBe(false);
   expect(
     matchesWorkOrderDashboardFilter(order("Overdue", false, "mechanic-1"), "Overdue", "mechanic-1"),
   ).toBe(true);

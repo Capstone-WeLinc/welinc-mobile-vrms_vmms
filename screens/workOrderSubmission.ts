@@ -74,7 +74,7 @@ export function normalizePartDetailEntries(value: unknown): Record<string, PartD
 }
 
 export function getChecklistSubmissionError(
-  items: readonly { label: string; status: string }[],
+  items: readonly { label: string; status: string; note?: string; requiresNote?: boolean; measurementLabel?: string | null; measurementValue?: string }[],
 ): string | null {
   if (items.length === 0) {
     return "No checklist items are available. Refresh the work order or ask Operations to assign a checklist.";
@@ -82,8 +82,15 @@ export function getChecklistSubmissionError(
   const incomplete = items.filter((item) =>
     item.status !== "checked" && item.status !== "changed",
   );
-  if (incomplete.length === 0) return null;
-  return `Complete every assigned checklist item before submitting:\n${incomplete.map((item) => `- ${item.label}`).join("\n")}`;
+  const missingNotes = items.filter((item) => item.requiresNote && !item.note?.trim());
+  const missingMeasurements = items.filter((item) => item.measurementLabel && (!item.measurementValue?.trim() || !Number.isFinite(Number(item.measurementValue))));
+  if (incomplete.length === 0 && missingNotes.length === 0 && missingMeasurements.length === 0) return null;
+  const errors = [
+    ...(incomplete.length ? [`Complete every assigned checklist item before submitting:\n${incomplete.map((item) => `- ${item.label}`).join("\n")}`] : []),
+    ...(missingNotes.length ? [`Add a note for each item that requires one:\n${missingNotes.map((item) => `- ${item.label}`).join("\n")}`] : []),
+    ...(missingMeasurements.length ? [`Enter a numeric measurement for each item that requires one:\n${missingMeasurements.map((item) => `- ${item.label}`).join("\n")}`] : []),
+  ];
+  return errors.join("\n");
 }
 
 export function getChangedPartsSubmissionError(

@@ -2,7 +2,6 @@
 // (WorkOrderScreen) and the work order screen (WorkOrderDetailScreen). Moved out of
 // WorkOrderScreen unchanged so both screens read the same shape (VRMS spec 0035 child 0002, row 76).
 import {
-  getChangedExecutionItems,
   normalizePartDetailEntries,
   calculatePartLineTotal,
   type PartDetailEntry,
@@ -117,6 +116,12 @@ export type ExecutionItem = {
   expectedResult: string;
   requiresNote: boolean;
   requiresPhoto: boolean;
+  measurementLabel?: string | null;
+  measurementUnit?: string | null;
+  measurementMinimum?: number | null;
+  measurementMaximum?: number | null;
+  measurementValue?: string;
+  measurementOutOfRange?: boolean;
 };
 
 export type InspectionItem = {
@@ -232,9 +237,13 @@ function scheduleDueOdometerForSorting(schedule: MaintenanceSchedule): number | 
   return reference + schedule.intervalKm;
 }
 
-export const calculateWorkOrderPartsCost = (order: Pick<WorkOrder, "executionItems" | "partDetails">) =>
+export const calculateWorkOrderPartsCost = (
+  order: Pick<WorkOrder, "executionItems" | "partDetails">,
+) =>
   Math.round(
-    getChangedExecutionItems(order.executionItems).reduce(
+    order.executionItems
+      .filter((item) => item.status === "changed")
+      .reduce(
       (total, item) => total + calculatePartLineTotal(
         order.partDetails[item.id]?.quantity,
         order.partDetails[item.id]?.materialCost,
@@ -630,6 +639,11 @@ export const buildExecutionItems = (
       expectedResult: item.expectedResult ?? "",
       requiresNote: Boolean(item.requiresNote),
       requiresPhoto: Boolean(item.requiresPhoto),
+      measurementLabel: item.measurementLabel ?? null,
+      measurementUnit: item.measurementUnit ?? null,
+      measurementMinimum: item.measurementMinimum == null ? null : Number(item.measurementMinimum),
+      measurementMaximum: item.measurementMaximum == null ? null : Number(item.measurementMaximum),
+      measurementValue: "",
     }));
 };
 
@@ -650,6 +664,10 @@ export const reconcileExecutionItems = (
           ? saved.status
           : "pending",
       note: typeof saved.note === "string" ? saved.note : "",
+      measurementValue: typeof saved.measurementValue === "string" || typeof saved.measurementValue === "number"
+        ? String(saved.measurementValue)
+        : item.measurementValue ?? "",
+      measurementOutOfRange: saved.measurementOutOfRange === true,
     };
   });
 };

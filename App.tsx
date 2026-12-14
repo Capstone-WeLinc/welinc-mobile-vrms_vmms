@@ -1,5 +1,5 @@
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import {
   Animated,
   AppState,
@@ -476,6 +476,12 @@ export default function App() {
     }
   };
 
+  const openPushWorkOrder = useEffectEvent((scheduleId: string) => {
+    void openNotificationWorkOrder(scheduleId, "notifications");
+  });
+  const openPushInbox = useEffectEvent(() => navigateTo("notifications"));
+  const refreshPushInbox = useEffectEvent(() => inbox.refresh());
+
   useEffect(() => {
     if (!userId || !holdsVmms) return;
     const openVmmsPush = (response: Notifications.NotificationResponse | null) => {
@@ -487,19 +493,19 @@ export default function App() {
       if (data?.system !== "VMMS") return;
       Notifications.clearLastNotificationResponse();
       if (data.actionType === "MAINTENANCE_SCHEDULE" && typeof data.actionTargetId === "string") {
-        void openNotificationWorkOrder(data.actionTargetId, "notifications");
+        openPushWorkOrder(data.actionTargetId);
       } else {
-        navigateTo("notifications");
+        openPushInbox();
       }
     };
     try { openVmmsPush(Notifications.getLastNotificationResponse()); } catch { /* no launch response */ }
     const tapped = Notifications.addNotificationResponseReceivedListener(openVmmsPush);
     const received = Notifications.addNotificationReceivedListener((notification) => {
       const data = notification.request.content.data as { system?: unknown } | undefined;
-      if (data?.system === "VMMS") void inbox.refresh();
+      if (data?.system === "VMMS") void refreshPushInbox();
     });
     return () => { tapped.remove(); received.remove(); };
-  }, [userId, holdsVmms, inbox.refresh]);
+  }, [userId, holdsVmms]);
 
   const openDashboardWorkOrders = (filter: DashboardWorkOrderFilter) => {
     setDashboardWorkOrderFilter(filter);
