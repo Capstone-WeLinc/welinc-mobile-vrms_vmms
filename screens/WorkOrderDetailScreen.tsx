@@ -512,6 +512,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       laborCost: order.laborCost,
       rejectionRemarks: order.rejectionRemarks, approvalStatus: order.approvalStatus,
       mechanicSubmitted: order.mechanicSubmitted, workflowStatus: order.status, action,
+      ...(order.mechanicReturnedItemIds !== undefined
+        ? { mechanicReturnedItemIds: order.mechanicReturnedItemIds }
+        : {}),
       partsCost,
       totalCost,
     };
@@ -519,9 +522,6 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     progressRevision.current.set(order.id, revision);
     const pendingProgress = {
       ...progress,
-      ...(order.mechanicReturnedItemIds?.length
-        ? { mechanicReturnedItemIds: order.mechanicReturnedItemIds }
-        : {}),
       _syncPending: true,
       _localRevision: revision,
     };
@@ -2095,12 +2095,10 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                   </Card>
                 ) : null}
 
-                <Card style={styles.card}>
-                  <Text style={type.h2}>{isMechanicRole ? "Photos and evidence" : "Parts and photos"}</Text>
+                {!isMechanicRole ? <Card style={styles.card}>
+                  <Text style={type.h2}>Parts and photos</Text>
                   {recordedParts.length === 0 ? (
-                    <Text style={[styles.muted, styles.topGap]}>
-                      {isMechanicRole ? "No photos or evidence uploaded yet." : "No parts recorded yet."}
-                    </Text>
+                    <Text style={[styles.muted, styles.topGap]}>No parts recorded yet.</Text>
                   ) : (
                     recordedParts.map(({ item, entry }, index) => (
                       <View key={item.id} style={[styles.partBlock, index > 0 && styles.line]}>
@@ -2113,9 +2111,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                             </Text>
                             <Text style={styles.money}>{formatPeso(calculatePartLineTotal(entry.quantity, entry.materialCost))}</Text>
                           </>
-                        ) : <Text style={styles.rowHint}>
-                          {isMechanicRole ? "Photo evidence" : "Photo evidence for checked item"}
-                        </Text>}
+                        ) : <Text style={styles.rowHint}>Photo evidence for checked item</Text>}
                         {Array.isArray(entry.attachments) && entry.attachments.length > 0
                           ? entry.attachments.map((file) => (
                               <View key={file.id} style={styles.fileRow}>
@@ -2136,7 +2132,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                       </View>
                     ))
                   )}
-                </Card>
+                </Card> : null}
               </View>
             ) : null}
 

@@ -462,16 +462,21 @@ export const parseWorkOrderProgress = (
           (id): id is string => typeof id === "string",
         )
       : [];
-    let returnedItemIds =
-      storedReturnedItemIds.length > 0 ? storedReturnedItemIds : undefined;
-    if (
-      !returnedItemIds &&
-      (parsed.mechanicReturned === true || parsed.workflowStatus === "Returned")
-    ) {
+    let returnedItemIds = Array.isArray(parsed.mechanicReturnedItemIds)
+      ? storedReturnedItemIds
+      : undefined;
+    if (!returnedItemIds) {
       const latestReview = inspectionHistory[inspectionHistory.length - 1];
-      if (latestReview && latestReview.outcome !== "PASS") {
+      if (parsed.workflowStatus === "Returned" && latestReview?.outcome === "NOT_CHECKED") {
         returnedItemIds = latestReview.items
-          .filter((item) => item.status === "fail" || item.status === "notChecked")
+          .filter((item) => item.status === "notChecked")
+          .map((item) => item.id);
+      } else if (
+        (parsed.workflowStatus === "For Repair" || parsed.mechanicReturned === true) &&
+        latestReview?.outcome === "FAILED"
+      ) {
+        returnedItemIds = latestReview.items
+          .filter((item) => item.status === "fail")
           .map((item) => item.id);
       }
     }
@@ -790,7 +795,7 @@ export async function loadWorkOrdersFromCache(
             );
             const returnedItemIds = Array.isArray(
               savedProgress.mechanicReturnedItemIds,
-            ) && savedProgress.mechanicReturnedItemIds.length > 0
+            )
               ? new Set(savedProgress.mechanicReturnedItemIds)
               : null;
             const executionItems = returnedItemIds
