@@ -29,6 +29,8 @@ const labels = {
   ESCALATION: "Overdue escalation",
   CRITICAL_ESCALATION: "Critical escalation",
   WORK_ORDER_REVIEW: "Work order awaiting review",
+  SCHEDULE_EXTENSION: "Schedule extension",
+  SCHEDULE_REVIEW: "Schedule review update",
   REPORT: "Fleet report",
   GENERAL: "Notification",
   VRMS_REFERRAL_ACCEPTED: "Repair referral accepted",
