@@ -517,7 +517,14 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     };
     const revision = (progressRevision.current.get(order.id) ?? 0) + 1;
     progressRevision.current.set(order.id, revision);
-    const pendingProgress = { ...progress, _syncPending: true, _localRevision: revision };
+    const pendingProgress = {
+      ...progress,
+      ...(order.mechanicReturnedItemIds?.length
+        ? { mechanicReturnedItemIds: order.mechanicReturnedItemIds }
+        : {}),
+      _syncPending: true,
+      _localRevision: revision,
+    };
     const pendingProgressJson = JSON.stringify(pendingProgress);
     // Keep the in-memory work-order snapshot in step with its local save. The
     // checklist reload on re-entry reads this field to restore item statuses.
