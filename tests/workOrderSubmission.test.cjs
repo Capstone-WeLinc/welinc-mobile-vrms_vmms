@@ -94,6 +94,14 @@ test('empty and unknown-status checklists cannot pass local validation', () => {
   assert.match(getChecklistSubmissionError([{ label: 'Brakes', status: 'unknown' }]), /- Brakes/);
 });
 
+test('checklist-configured notes are required before mechanic submission', () => {
+  const items = [{ label: 'Oil', status: 'checked', requiresNote: true, note: '' }];
+  assert.match(getChecklistSubmissionError(items), /Oil/);
+  assert.equal(getChecklistSubmissionError([
+    { ...items[0], note: 'Leak found and repaired.' },
+  ]), null);
+});
+
 test('changed checklist items require an attachment but not parts details from the mechanic', () => {
   const items = [{ id: 'brakes', label: 'Brakes', status: 'changed' }];
   assert.match(getRequiredPhotoSubmissionError(items, {}), /Brakes/);
@@ -101,6 +109,14 @@ test('changed checklist items require an attachment but not parts details from t
     brakes: {
       attachments: [{ name: 'receipt.jpg' }],
     },
+  }), null);
+});
+
+test('checklist-configured photos are required even when an item is Checked', () => {
+  const items = [{ id: 'oil', label: 'Oil', status: 'checked', requiresPhoto: true }];
+  assert.match(getRequiredPhotoSubmissionError(items, {}), /Oil/);
+  assert.equal(getRequiredPhotoSubmissionError(items, {
+    oil: { attachments: [{ name: 'oil-check.jpg' }] },
   }), null);
 });
 
