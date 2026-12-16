@@ -1,6 +1,6 @@
 // VRMS spec 0044 AC-45 to AC-47: the phone's Known fixes rules, the two feedback outbox kinds and
 // the known fix copies the phone fetches again.
-import { appliesTo, canFlag, canSayWhy, canUseFix, headlineText, madeForTruck, noteError, offersFor, rememberNotFollowed, saidReason } from "../logic/knownFixes";
+import { appliesTo, canFlag, canSayWhy, canUseFix, usesText, madeForTruck, noteError, offersFor, rememberNotFollowed, saidReason } from "../logic/knownFixes";
 import { sendBody } from "../logic/forms";
 import { refusedTitle } from "../logic/refused";
 import { entryIdsNeedingCopy } from "../repositories/ticketCache";
@@ -60,8 +60,10 @@ describe("the fix's words", () => {
   });
 
   it("reads the headline and ranks at most five offers", () => {
-    expect(headlineText(null)).toBe("Not enough uses yet");
-    expect(headlineText(88)).toBe("88% fixed first time");
+    expect(usesText(null)).toBe("Not used yet");
+    expect(usesText(0)).toBe("Not used yet");
+    expect(usesText(1)).toBe("Used on 1 repair");
+    expect(usesText(23)).toBe("Used on 23 repairs");
     const offers = offersFor(Array.from({ length: 7 }, (_, i) => ({ id: `k${i}` })));
     expect(offers).toHaveLength(5);
     expect(offers[0]).toEqual({ entryId: "k0", rank: 1, source: "WORD_SEARCH", surface: "PHONE" });

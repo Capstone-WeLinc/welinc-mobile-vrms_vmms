@@ -380,7 +380,7 @@ export type KnowledgeEntryDetail = {
     truckModels: { label: string }[];
     trucks: { vehicleId: string; plate: string; model: string; retired: boolean }[];
   };
-  headline?: { percent: number | null; label: string };
+  headline?: { uses?: number; lastUsedAt?: string | null; label?: string };
   openUnsafe?: { flaggedAt: string; note: string | null } | null;
 };
 
@@ -390,7 +390,8 @@ export type KnownFixRow = {
   name: string;
   category: { id: string; name: string };
   component: { id: string; name: string } | null;
-  fixedFirstTime: number | null;
+  /** Closed repairs in the last 12 months that used the fix (spec 0051 AC-7); older servers leave it out. */
+  uses?: number | null;
 };
 
 export type KnownFixSystem = { id: string; name: string };

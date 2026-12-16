@@ -40,7 +40,7 @@ test("a version 2 database upgrades to the current version in place and keeps it
   await ensureVrmsTables(fake.db as never);
   expect(fake.columns.vrms_tickets).toEqual(expect.arrayContaining(["in_signoff", "in_done"]));
   expect(fake.metadata.get("vrms_schema_version")).toBe(String(VRMS_SCHEMA_VERSION));
-  expect(VRMS_SCHEMA_VERSION).toBe(4);
+  expect(VRMS_SCHEMA_VERSION).toBe(5);
   expect(fake.outbox).toHaveLength(1);
   const created = fake.statements.join("\n");
   expect(created).toContain("CREATE TABLE IF NOT EXISTS vrms_transfer_requests");

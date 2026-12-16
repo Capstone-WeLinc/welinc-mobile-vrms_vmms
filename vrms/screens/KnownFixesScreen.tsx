@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { isOfflineError } from '../api/client';
 import { fetchFixSystems, fetchKnownFixes, recordOffers } from '../api/endpoints';
-import { headlineText, offersFor, savedRows } from '../logic/knownFixes';
+import { usesText, offersFor, savedRows } from '../logic/knownFixes';
 import type { RepairsScreenProps } from '../navigation';
 import { readKnowledgeEntries } from '../repositories/ticketCache';
 import { useVrmsSession } from '../session';
@@ -134,11 +134,11 @@ export function KnownFixesScreen({ navigation, route }: RepairsScreenProps<'Know
             {rows.map((row, index) => (
               <View key={row.id}>
                 {index > 0 ? <Divider inset={16} /> : null}
-                <Row label={`${row.name}, ${headlineText(row.fixedFirstTime)}`} onPress={() => open(row.id)}>
+                <Row label={`${row.name}, ${usesText(row.uses)}`} onPress={() => open(row.id)}>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={styles.name}>{row.name}</Text>
                     {row.component ? <Text style={type.cap}>{row.component.name}</Text> : null}
-                    <Text style={[styles.headline, row.fixedFirstTime == null && { color: ui.muted, fontWeight: '400' }]}>{headlineText(row.fixedFirstTime)}</Text>
+                    <Text style={[styles.headline, !row.uses && { color: ui.muted, fontWeight: '400' }]}>{usesText(row.uses)}</Text>
                   </View>
                   <ChevronRight size={ICON.md} color={ui.faint} />
                 </Row>
