@@ -28,7 +28,7 @@ const mockEntry = {
   category: { id: "c1", name: "Brakes" },
   component: { id: "m1", name: "Brake pads" },
   appliesTo: { truckModels: [{ label: "Isuzu Elf NKR" }], trucks: [{ vehicleId: "v1", plate: "ABC 1234", model: "", retired: false }] },
-  headline: { percent: 88, label: "" },
+  headline: { uses: 23, lastUsedAt: null, label: "" },
   openUnsafe: { flaggedAt: "2026-12-05T02:00:00.000Z", note: "Jack slipped" },
 };
 const mockTicket = {
@@ -54,7 +54,7 @@ const mockRecord = jest.fn(async (_issueId: string, _offers: unknown[]) => undef
 jest.mock("../vrms/api/endpoints", () => ({
   fetchKnowledgeEntry: async () => mockEntry,
   fetchFixSystems: async () => [{ id: "c1", name: "Brakes" }],
-  fetchKnownFixes: async () => [{ id: "k1", name: "Brake pads worn", category: { id: "c1", name: "Brakes" }, component: { id: "m1", name: "Brake pads" }, fixedFirstTime: 88 }],
+  fetchKnownFixes: async () => [{ id: "k1", name: "Brake pads worn", category: { id: "c1", name: "Brakes" }, component: { id: "m1", name: "Brake pads" }, uses: 23 }],
   recordOffers: (issueId: string, offers: unknown[]) => mockRecord(issueId, offers),
   linkKnownFix: jest.fn(),
 }));
@@ -74,9 +74,9 @@ beforeEach(() => {
 test("opened from an issue it lists that issue's matches, records them and opens one", async () => {
   const view = await render(<KnownFixesScreen {...props({ ticketId: "t1", issueId: "i1" })} />);
   expect(await view.findByText("Best matches for this issue")).toBeTruthy();
-  expect(view.getByText("88% fixed first time")).toBeTruthy();
+  expect(view.getByText("Used on 23 repairs")).toBeTruthy();
   await waitFor(() => expect(mockRecord).toHaveBeenCalledWith("i1", [{ entryId: "k1", rank: 1, source: "WORD_SEARCH", surface: "PHONE" }]));
-  await fireEvent.press(view.getByLabelText("Brake pads worn, 88% fixed first time"));
+  await fireEvent.press(view.getByLabelText("Brake pads worn, Used on 23 repairs"));
   expect(navigation.navigate).toHaveBeenCalledWith("KnownFix", { entryId: "k1", ticketId: "t1", issueId: "i1" });
 });
 

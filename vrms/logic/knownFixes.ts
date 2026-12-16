@@ -53,8 +53,9 @@ export function canSayWhy(ticket: TicketDetail, issue: TicketIssue, entryId: str
   return canFlag(permissions) && works(ticket, permissions) && ticket.status !== 'CANCELLED' && issue.knowledgeEntry?.id === entryId;
 }
 
-export const headlineText = (percent: number | null | undefined) =>
-  percent == null ? 'Not enough uses yet' : `${percent}% fixed first time`;
+/** "Used on 23 repairs", or "Not used yet" (spec 0051 AC-7). */
+export const usesText = (uses: number | null | undefined) =>
+  !uses ? 'Not used yet' : `Used on ${uses} ${uses === 1 ? 'repair' : 'repairs'}`;
 
 /** AC-46: models first, then pinned trucks that are not retired (drawn as plates), or "All trucks". */
 export function appliesTo(entry: Pick<KnowledgeEntryDetail, 'appliesTo'>): { models: string; plates: string[]; all: boolean } {
@@ -110,6 +111,6 @@ export function savedRows(entries: KnowledgeEntryDetail[], term: string, system:
       name: entry.name,
       category: entry.category ?? { id: '', name: '' },
       component: entry.component ?? null,
-      fixedFirstTime: entry.headline?.percent ?? null,
+      uses: entry.headline?.uses ?? null,
     }));
 }

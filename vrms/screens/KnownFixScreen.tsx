@@ -9,7 +9,7 @@ import { queueNotFollowed } from '../actions';
 import { isOfflineError } from '../api/client';
 import { fetchKnowledgeEntry, linkKnownFix } from '../api/endpoints';
 import { useTicket } from '../hooks/useTicket';
-import { appliesTo, canFlag, canSayWhy, canUseFix, fixMeta, headlineText, knowledgeOn, madeForTruck, NOT_FOLLOWED_REASONS, partText, saidReason, type SaidWhy } from '../logic/knownFixes';
+import { appliesTo, canFlag, canSayWhy, canUseFix, fixMeta, usesText, knowledgeOn, madeForTruck, NOT_FOLLOWED_REASONS, partText, saidReason, type SaidWhy } from '../logic/knownFixes';
 import { changedStepsLine } from '../logic/ticketRules';
 import type { RepairsScreenProps } from '../navigation';
 import { readKnowledgeEntry, readMeta, saveDetail } from '../repositories/ticketCache';
@@ -186,7 +186,7 @@ function FixView({ navigation, route, context }: Props & { context: Context | nu
                 {shown.name}
               </Text>
               <Text style={type.cap}>{fixMeta(shown)}</Text>
-              <Text style={[styles.headline, shown.headline?.percent == null && { color: ui.muted, fontWeight: '400' }]}>{headlineText(shown.headline?.percent)}</Text>
+              <Text style={[styles.headline, !shown.headline?.uses && { color: ui.muted, fontWeight: '400' }]}>{usesText(shown.headline?.uses)}</Text>
               {savedAt && offline ? <Text style={type.cap}>As of {asOf(savedAt)}</Text> : null}
               {context && madeForTruck(shown, context.ticket.vehicleId) ? <Text style={styles.made}>Made for this truck</Text> : null}
             </View>
