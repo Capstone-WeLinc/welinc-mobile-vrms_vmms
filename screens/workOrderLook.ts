@@ -1,6 +1,6 @@
 import type { DuePill } from "../vrms/logic/myTickets";
-import { ui } from "../vrms/ui/tokens";
 import type { WorkOrder, WorkOrderStatus } from "./workOrderModel";
+import { vmmsWorkOrderStatus } from "./workOrderStatusTokens";
 
 // Keep VMMS work-order labels in sentence case and use the same semantic status palette in the
 // list and detail views. Text remains present so status meaning does not depend on color alone.
@@ -13,7 +13,7 @@ const STATUS_TEXT: Record<WorkOrderStatus, string> = {
   Overdue: "Overdue",
   Completed: "Completed",
   Cancelled: "Cancelled",
-  Done: "Done, waiting for the chief",
+  Done: "Awaiting review",
   Rejected: "Sent back",
   Returned: "Sent back",
   "For Repair": "Sent to repair",
@@ -33,25 +33,26 @@ export function displayedWorkOrderStatus(
 export function workOrderStatusColors(status: WorkOrderStatus) {
   switch (status) {
     case "Overdue":
-      return { backgroundColor: ui.statusErrorBg, color: ui.statusErrorFg };
+      return vmmsWorkOrderStatus.overdue;
     case "In Progress":
+      return vmmsWorkOrderStatus.inProgress;
+    case "Due":
+      return vmmsWorkOrderStatus.due;
     case "Done":
     case "For Verification":
-      return { backgroundColor: ui.statusInfoBg, color: ui.statusInfoFg };
-    case "Due":
-      return { backgroundColor: ui.soonBg, color: ui.soonFg };
+      return vmmsWorkOrderStatus.awaitingReview;
     case "Completed":
-      return { backgroundColor: ui.okBg, color: ui.ok };
+      return vmmsWorkOrderStatus.completed;
     case "Rejected":
     case "Returned":
-      return { backgroundColor: ui.statusErrorBg, color: ui.statusErrorFg };
+      return vmmsWorkOrderStatus.returned;
     case "For Repair":
-      return { backgroundColor: ui.statusCautionBg, color: ui.statusCautionFg };
+      return vmmsWorkOrderStatus.forRepair;
     case "Upcoming":
     case "Cancelled":
-      return { backgroundColor: ui.soft, color: ui.body };
+      return status === "Upcoming" ? vmmsWorkOrderStatus.upcoming : vmmsWorkOrderStatus.cancelled;
   }
-  return { backgroundColor: ui.soft, color: ui.body };
+  return vmmsWorkOrderStatus.upcoming;
 }
 
 /** Only High gets a tag, as on a repair ticket (Medium and Low carry none). */

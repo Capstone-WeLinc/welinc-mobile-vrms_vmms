@@ -882,14 +882,10 @@ export async function loadWorkOrdersFromCache(
               checklistTemplateId: resolvedTemplate.templateId,
               scheduleDetails: [
                 {
-                  label: "Work order no.",
-                  value: getPersistedWorkOrderNumber(schedule.workOrderNumber),
-                },
-                {
                   label: "Vehicle",
                   value: vehicle
-                    ? `${vehicle.plateNumber}${vehicle.model ? ` · ${vehicle.model}` : ""} (${schedule.vehicleId})`
-                    : formatScheduleField("vehicleId", schedule.vehicleId),
+                    ? `${vehicle.plateNumber}${vehicle.model ? ` · ${vehicle.model}` : ""}`
+                    : "Vehicle details unavailable",
                 },
                 {
                   label: "Checklist template",
