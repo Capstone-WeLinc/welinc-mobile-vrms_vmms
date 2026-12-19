@@ -680,7 +680,12 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     actionInFlight.current = true;
     setSavingAction(true);
     try {
-      const result = await persistWorkOrder(selectedOrder, undefined, action);
+      const result = action === "RESUME"
+        ? await new AuthService(API_BASE_URL).updateMaintenanceProgress(
+            selectedOrder.id,
+            { action: "RESUME", workOrderProgress: {} },
+          )
+        : await persistWorkOrder(selectedOrder, undefined, action);
       const saved = parseWorkOrderProgress(
         JSON.stringify(result.workOrderProgress),
         selectedOrder.executionItems,
@@ -698,6 +703,9 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         if (referral?.status === "FAILED") haptic.warning();
         else haptic.success();
         notify({ kind: (referral?.status === "FAILED" ? "err" : "ok"), title: referral?.status === "FAILED" ? "Couldn't reach VRMS" : "Repair referral updated", sub: repairReferralSubmissionMessage(referral) });
+      } else if (action === "RESUME") {
+        haptic.success();
+        notify({ kind: "ok", title: "Work resumed", sub: "Your saved maintenance progress is ready to continue." });
       } else if (action === "START") {
         haptic.success();
         notify({ kind: "ok", title: "Work started" });
@@ -705,7 +713,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         haptic.success();
         notify({ kind: "ok", title: action === "SUBMIT" ? "Sent to the chief for review" : action === "APPROVE" ? "Work order completed" : "Returned to the mechanic", sub: action === "SUBMIT" ? "It waits for the chief mechanic's approval." : undefined });
       }
-      if (action !== "START" && action !== "REPAIR") {
+      if (action !== "START" && action !== "REPAIR" && action !== "RESUME") {
         closeOrder();
       }
     } catch (error) {
@@ -714,7 +722,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       const detail = Array.isArray(message)
         ? message.join("\n")
         : message || "Check your connection, refresh the work order and try again.";
-      const vehicleRepairConflict = action === "START" && /VRMS repair|marked Under Repair/i.test(detail);
+      const vehicleRepairConflict = (action === "START" || action === "RESUME") && /VRMS repair|marked Under Repair|repair is open/i.test(detail);
       haptic.warning();
       notify({
         kind: "refused",
@@ -1537,11 +1545,14 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       canStart: canManuallyStart,
       blockers: activeBlockers,
     });
-    const repairBlocked = isStartBlockedByVehicleRepair({
+    const repairHoldBlocked = selectedOrder.maintenanceRepairHold?.state === "BLOCKED";
+    const repairHoldReady = selectedOrder.maintenanceRepairHold?.state === "READY_TO_RESUME";
+    const repairStartBlocked = isStartBlockedByVehicleRepair({
       isMechanic: isMechanicRole,
       canStart: canManuallyStart,
       vehicleStatus: selectedOrder.vehicleStatus,
     });
+    const repairBlocked = repairStartBlocked || repairHoldBlocked;
     const blockerSummary = formatQueueBlockerSummary(activeBlockers);
     const remainingBlockers = activeBlockers.length - Math.min(activeBlockers.length, 2);
     const startDateReached = isWorkOrderStartDateReached(selectedOrder.startDate);
@@ -1561,9 +1572,10 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
         selectedOrder.approvalStatus !== "Rejected" &&
         !(selectedOrder.approvalStatus === "For Repair" && !selectedOrder.mechanicSubmitted)
       ));
-    const canRemovePhotos = isMechanicRole && selectedOrder.assignedMechanicId === user.id && !mechanicOrderLocked;
-    const executionReadOnly = isChiefMechanicRole || mechanicOrderLocked;
-    const canEditDetails = isMechanicRole && !selectedOrder.mechanicSubmitted && !mechanicOrderLocked;
+    const repairHoldLocked = repairHoldBlocked || repairHoldReady;
+    const canRemovePhotos = isMechanicRole && selectedOrder.assignedMechanicId === user.id && !mechanicOrderLocked && !repairHoldLocked;
+    const executionReadOnly = isChiefMechanicRole || mechanicOrderLocked || repairHoldLocked;
+    const canEditDetails = isMechanicRole && !selectedOrder.mechanicSubmitted && !mechanicOrderLocked && !repairHoldLocked;
     const recordedParts = selectedOrder.executionItems.flatMap((item) => {
       const entry = selectedOrder.partDetails[item.id];
       const hasPartDetails = (!isMechanicRole && item.status === "changed" && (
@@ -1581,7 +1593,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
       selectedOrder.status === "In Progress" ||
       (selectedOrder.status === "Overdue" &&
         wasInProgressBeforeOverdue(selectedOrder.workOrderProgress))
-    );
+    ) && !repairHoldLocked;
     const hasPendingExtension = extensionHistory?.requests.some(
       (request) => request.reviewStatus === "PENDING",
     ) ?? false;
@@ -1618,10 +1630,15 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
     const actionDisabled = savingAction || selectedOrder.status === "Completed" || selectedOrder.status === "Cancelled" ||
       (isChiefMechanicRole && !selectedOrder.mechanicSubmitted) ||
       (isMechanicRole && selectedOrder.mechanicSubmitted) || queueBlocked || repairBlocked ||
-      (isMechanicRole && canManuallyStart && (!startDateReached || !odometerStartReady));
+      (repairHoldReady && !isAssignedMechanic) ||
+      (isMechanicRole && canManuallyStart && !repairHoldReady && (!startDateReached || !odometerStartReady));
     const actionLabel = savingAction
       ? "Saving…"
-      : isMechanicRole
+      : repairHoldBlocked
+        ? "Paused for repair"
+        : repairHoldReady
+          ? "Resume work"
+          : isMechanicRole
         ? finished
           ? "Completed"
           : selectedOrder.mechanicSubmitted
@@ -1630,12 +1647,16 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
               ? "Start work"
               : "Mark done and send"
         : getInspectionActionLabel(inspectionRemark);
-    const actionTone = isChiefMechanicRole
+    const actionTone = repairHoldReady
+      ? "gold" as const
+      : isChiefMechanicRole
       ? inspectionRemark === "For Repair" ? "danger" as const : "gold" as const
       : "navy" as const;
     const runAction = () => {
       if (isMechanicRole) {
-        if (startsWork) startSheet.current?.open();
+        if (repairHoldReady) void performWorkflowAction("RESUME");
+        else if (repairHoldBlocked) return;
+        else if (startsWork) startSheet.current?.open();
         else handleCompleteOrder();
       } else if (inspectionRemark === "For Repair") {
         if (!selectedOrder.inspectorRemarks.trim()) {
@@ -1793,7 +1814,23 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                 ) : (
                   <Text style={styles.offPath}>{track.label}</Text>
                 )}
-                {repairBlocked ? (
+                {repairHoldBlocked ? (
+                  <View style={styles.queueNotice}>
+                    <Text style={styles.queueTitle}>Paused while repair is open</Text>
+                    <Text style={styles.queueBody}>
+                      {selectedOrder.maintenanceRepairHold?.repairTickets.length
+                        ? `Repair ${selectedOrder.maintenanceRepairHold.repairTickets.map((ticket) => ticket.number ?? ticket.id).join(", ")} is open. Your maintenance progress is saved; you can resume after all repairs close.`
+                        : "A repair is open for this truck. Your maintenance progress is saved; you can resume after the repair closes."}
+                    </Text>
+                  </View>
+                ) : repairHoldReady ? (
+                  <View style={styles.queueNotice}>
+                    <Text style={styles.queueTitle}>Repair closed — ready to resume</Text>
+                    <Text style={styles.queueBody}>
+                      Your maintenance progress is saved. Select Resume work when you are ready to continue.
+                    </Text>
+                  </View>
+                ) : repairStartBlocked ? (
                   <View style={styles.queueNotice}>
                     <Text style={styles.queueTitle}>Waiting for repair to close</Text>
                     <Text style={styles.queueBody}>

@@ -149,11 +149,17 @@ export type ScheduleDetail = {
   value: string;
 };
 
+export type MaintenanceRepairHold = {
+  state: "BLOCKED" | "READY_TO_RESUME";
+  repairTickets: { id: string; number: string | null }[];
+};
+
 export type WorkOrder = {
   id: string;
   number: string;
   plate: string;
   vehicleStatus?: VehicleStatus | null;
+  maintenanceRepairHold?: MaintenanceRepairHold | null;
   maintenanceType: string;
   maintenanceClass: "REPAIR" | "PREVENTIVE" | "";
   serviceOdometerReading: number | null;
@@ -402,6 +408,7 @@ export type PersistedWorkOrderProgress = Omit<
   mechanicSubmitted?: boolean;
   workflowStatus?: WorkOrderStatus | "Pending";
   approvalStatus?: InspectionRemark | "Incomplete" | "Unverified Remarks";
+  maintenanceRepairHold?: MaintenanceRepairHold | null;
 };
 
 function parseInspectionHistory(value: unknown): InspectionReview[] {
@@ -529,6 +536,24 @@ export const parseWorkOrderProgress = (
             ? parsed.inspectorRemarks
             : "",
       mechanicSubmitted: parsed.mechanicSubmitted === true,
+      maintenanceRepairHold:
+        parsed.maintenanceRepairHold &&
+        (parsed.maintenanceRepairHold.state === "BLOCKED" ||
+          parsed.maintenanceRepairHold.state === "READY_TO_RESUME")
+          ? {
+              state: parsed.maintenanceRepairHold.state,
+              repairTickets: Array.isArray(parsed.maintenanceRepairHold.repairTickets)
+                ? parsed.maintenanceRepairHold.repairTickets.flatMap((ticket) =>
+                    ticket && typeof ticket.id === "string"
+                      ? [{
+                          id: ticket.id,
+                          number: typeof ticket.number === "string" ? ticket.number : null,
+                        }]
+                      : [],
+                  )
+                : [],
+            }
+          : null,
       status: parsed.workflowStatus === "Pending"
         ? "Upcoming"
         : parsed.workflowStatus,
