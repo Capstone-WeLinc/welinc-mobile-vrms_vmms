@@ -40,13 +40,25 @@ export type TodayBand = 0 | 1 | 2;
 export type VmmsAccessRole = "chiefMechanic" | "mechanic";
 
 /** VMMS's Dashboard rule plus AC-35's filter: OVERDUE or DUE, not deleted, and yours. */
-export function vmmsTodaySchedules(schedules: MaintenanceSchedule[], userId: string, role: VmmsAccessRole): MaintenanceSchedule[] {
-  return schedules.filter(
-    (schedule) =>
-      (schedule.status === "OVERDUE" || schedule.status === "DUE") &&
-      schedule.deletedAt === null &&
-      (role === "chiefMechanic" ? schedule.chiefMechanicId === userId : schedule.assignedMechanicId === userId),
-  );
+export function vmmsTodaySchedules(
+  schedules: MaintenanceSchedule[],
+  userId: string,
+  role: VmmsAccessRole,
+  resolvedWorkOrderStatuses: ReadonlyMap<string, string> = new Map(),
+): MaintenanceSchedule[] {
+  return schedules
+    .filter((schedule) => {
+      const status = resolvedWorkOrderStatuses.get(schedule.id)?.toUpperCase() ?? schedule.status;
+      return (status === "OVERDUE" || status === "DUE") &&
+        schedule.deletedAt === null &&
+        (role === "chiefMechanic" ? schedule.chiefMechanicId === userId : schedule.assignedMechanicId === userId);
+    })
+    .map((schedule) => {
+      const status = resolvedWorkOrderStatuses.get(schedule.id)?.toUpperCase();
+      return status && status !== schedule.status
+        ? { ...schedule, status: status as MaintenanceSchedule["status"] }
+        : schedule;
+    });
 }
 
 function time(iso: string | null): number {
@@ -74,7 +86,7 @@ export function buildTodayRows(vrms: VrmsTodayItem[], vmms: MaintenanceSchedule[
       system: "VMMS" as const,
       key: `VMMS:${schedule.id}`,
       band: (schedule.status === "OVERDUE" ? 0 : 1) as TodayBand,
-      at: schedule.startDate,
+      at: schedule.dueDate ?? schedule.startDate,
       schedule,
     })),
   ];

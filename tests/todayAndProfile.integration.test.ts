@@ -62,6 +62,18 @@ describe("Today list (AC-35)", () => {
     expect(vmmsTodaySchedules(all, "chief", "chiefMechanic").map((s) => s.id)).toEqual(["a", "b", "d"]);
   });
 
+  test("uses the locally resolved work-order status when the cached schedule status is stale", () => {
+    const staleUpcoming = schedule("a", "UPCOMING", "2026-12-01T00:00:00.000Z", {
+      dueDate: "2026-12-01",
+    });
+    const resolvedStatuses = new Map([["a", "Overdue"]]);
+    const today = vmmsTodaySchedules([staleUpcoming], "me", "mechanic", resolvedStatuses);
+
+    expect(today).toHaveLength(1);
+    expect(today[0].status).toBe("OVERDUE");
+    expect(buildTodayRows([], today)[0]).toMatchObject({ system: "VMMS", band: 0, at: "2026-12-01" });
+  });
+
   test("late repairs, OVERDUE, due repairs, DUE, then in progress; earliest first within each", () => {
     const rows = buildTodayRows(
       [
