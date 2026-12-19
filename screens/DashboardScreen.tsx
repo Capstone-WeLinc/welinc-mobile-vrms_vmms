@@ -57,8 +57,14 @@ export function DashboardScreen({
   const role = user.roles.find((item) => item.system === "VMMS")?.role;
   const accessRole = role === "CHIEF_MECHANIC" ? "chiefMechanic" : "mechanic";
   const todayRows = useMemo(
-    () => buildTodayRows(repairs?.today.items ?? [], vmmsTodaySchedules(schedules, user.id, accessRole)),
-    [repairs?.today.items, schedules, user.id, accessRole],
+    () => {
+      // Use the same date/odometer-derived status shown in the Maintenance list. The raw
+      // cached schedule can still say UPCOMING or DUE after its local work-order status is Overdue.
+      const resolvedStatuses = new Map<string, string>(workOrders.map((order) => [order.id, order.status]));
+      const todaySchedules = vmmsTodaySchedules(schedules, user.id, accessRole, resolvedStatuses);
+      return buildTodayRows(repairs?.today.items ?? [], todaySchedules);
+    },
+    [repairs?.today.items, schedules, workOrders, user.id, accessRole],
   );
   // AC-35: the Offline pill follows the connection live, and "Last synced" ages by the minute
   const [netOffline, setNetOffline] = useState(false);
