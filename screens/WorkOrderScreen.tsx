@@ -11,7 +11,6 @@ import {
   Divider,
   EmptyState,
   Plate,
-  PriorityTag,
   Row,
   SkeletonRows,
   StepRing,
@@ -25,7 +24,7 @@ import {
   type DashboardWorkOrderFilter,
 } from "./workOrderDashboardFilter";
 import { WORK_ORDER_ROUTE, type WorkOrderRouteParams } from "./workOrderDeps";
-import { checklistCount, displayedWorkOrderStatus, priorityTag, statusText } from "./workOrderLook";
+import { checklistCount, displayedWorkOrderStatus, statusText } from "./workOrderLook";
 import { WorkOrderStatusTag } from "./WorkOrderStatusTag";
 import { loadWorkOrdersFromCache, type WorkOrder } from "./workOrderModel";
 import { sortWorkOrdersForQueue } from "./workOrderPriority";
@@ -325,7 +324,18 @@ export function WorkOrderScreen({ accessRole, user, initialDashboardFilter, sync
 
 export function WorkOrderRow({ order, chief, reviewing = false, onPress }: { order: WorkOrder; chief: boolean; reviewing?: boolean; onPress: () => void }) {
   const { done, total } = checklistCount(order);
-  const facts = [order.number, chief ? order.mechanic : null];
+  const dueDate = order.scheduleTriggerType === "TIME"
+    ? order.scheduleDetails.find((item) => item.label === "Due date")?.value
+    : null;
+  const dueOdometer = order.scheduleTriggerType === "ODOMETER"
+    ? order.scheduleDetails.find((item) => item.label === "Due odometer (km)")?.value
+    : null;
+  const facts = [
+    dueDate && dueDate !== "N/A" ? `Due ${dueDate}` : null,
+    dueOdometer && dueOdometer !== "N/A" ? `Due at ${dueOdometer} km` : null,
+    chief ? order.mechanic : null,
+    order.number,
+  ];
   const displayStatus = displayedWorkOrderStatus(order);
   return (
     <Row
@@ -336,7 +346,7 @@ export function WorkOrderRow({ order, chief, reviewing = false, onPress }: { ord
       <View style={styles.middle}>
         <View style={styles.top}>
           <Plate plate={order.plate} />
-          <PriorityTag label={priorityTag(order.priority)} />
+          {order.priority === "HIGH" ? <Text style={styles.priorityText}>High</Text> : null}
           <WorkOrderStatusTag status={displayStatus} />
         </View>
         <Text style={styles.task} numberOfLines={2}>{order.maintenanceType}</Text>
@@ -406,6 +416,7 @@ const styles = StyleSheet.create({
   last: { borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card },
   middle: { flex: 1, minWidth: 0 },
   top: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
+  priorityText: { fontSize: 13, fontWeight: "600", color: ui.ink },
   task: { fontSize: 14, color: ui.body, marginTop: 2 },
   facts: { fontSize: 13, color: ui.muted, marginTop: 2 },
   clear: { alignSelf: "center", minWidth: 160 },

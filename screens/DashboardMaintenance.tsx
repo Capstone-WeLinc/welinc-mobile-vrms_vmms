@@ -7,9 +7,10 @@ import { type as text, ui } from "../vrms/ui/tokens";
 import type { DashboardWorkOrderFilter, DashboardWorkOrderStatus } from "./workOrderDashboardFilter";
 import { isForRepairWorkOrder } from "./workOrderDashboardFilter";
 import type { WorkOrder } from "./workOrderModel";
+import { vmmsWorkOrderStatus } from "./workOrderStatusTokens";
 
-// VRMS spec 0035 child 0002, AC-3 and AC-35 (board D3): VMMS's overview under Today. Same counts
-// and taps as before, in plain tiles: no colour carries meaning, so there is no legend.
+// VRMS spec 0035 child 0002, AC-3 and AC-35 (board D3): VMMS's overview under Today. Status
+// counts stay neutral; red is reserved for the role's immediately actionable counts.
 
 type MechanicPerformanceSummary = {
   key: string;
@@ -164,6 +165,7 @@ function Overview({ summary, chief = false, onPick }: { summary: MechanicPerform
           const name = label === "For Repair"
             ? "Sent to repair"
             : label.charAt(0) + label.slice(1).toLowerCase();
+          const hot = value > 0 && (chief ? label === "Awaiting Review" : label === "Returned");
           return (
             <Pressable
               key={label}
@@ -172,7 +174,7 @@ function Overview({ summary, chief = false, onPick }: { summary: MechanicPerform
               onPress={() => onPick(label)}
               style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
             >
-              <Text style={[styles.count, value === 0 && styles.zero]} maxFontSizeMultiplier={1.3}>{value}</Text>
+              <Text style={[styles.count, value === 0 && styles.zero, hot && styles.hotCount]} maxFontSizeMultiplier={1.3}>{value}</Text>
               <Text style={styles.tileLabel} maxFontSizeMultiplier={1.2}>{name}</Text>
             </Pressable>
           );
@@ -212,7 +214,8 @@ const styles = StyleSheet.create({
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   tile: { flexBasis: "22%", flexGrow: 1, minHeight: 76, paddingVertical: 8, paddingHorizontal: 5, alignItems: "center", borderRadius: 14, backgroundColor: ui.softPress, gap: 2 },
   pressed: { backgroundColor: ui.soft },
-  count: { fontFamily: "monospace", fontSize: 22, fontWeight: "600", color: ui.ink },
+  count: { fontSize: 30, lineHeight: 34, fontWeight: "600", color: ui.ink, fontVariant: ["tabular-nums"] },
+  hotCount: { alignSelf: "center", overflow: "hidden", paddingHorizontal: 8, borderRadius: 999, backgroundColor: vmmsWorkOrderStatus.hot.backgroundColor, color: vmmsWorkOrderStatus.hot.color },
   zero: { color: ui.faint },
   tileLabel: { fontSize: 11, color: ui.body, textAlign: "center" },
   progressHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 8 },

@@ -31,9 +31,9 @@ import { haptic, showToast } from "../vrms/ui/feedback";
 import { Camera, ChevronLeft, CircleX, FileDown, Image as ImageIcon, MoreHorizontal } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Sheet, type SheetHandle } from "../vrms/ui/Sheet";
-import { Button, Card, ErrorLine, IconButton, Plate, PriorityTag, SkeletonRows, Tracker, UnderlineTabs } from "../vrms/ui/primitives";
+import { Button, Card, ErrorLine, IconButton, Plate, SkeletonRows, Tracker, UnderlineTabs } from "../vrms/ui/primitives";
 import { TOUCH, radius, type, ui } from "../vrms/ui/tokens";
-import { WORK_ORDER_TRACKER, checklistCount, displayedWorkOrderStatus, priorityTag, statusText, workOrderTrack } from "./workOrderLook";
+import { WORK_ORDER_TRACKER, checklistCount, displayedWorkOrderStatus, statusText, workOrderTrack } from "./workOrderLook";
 import { WorkOrderStatusTag } from "./WorkOrderStatusTag";
 import {
   ActivityIndicator,
@@ -1797,7 +1797,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
               <Card style={styles.header}>
                 <View style={styles.headerTop}>
                   <Plate plate={selectedOrder.plate} size={24} />
-                  <PriorityTag label={priorityTag(selectedOrder.priority)} />
+                  {selectedOrder.priority === "HIGH" ? <Text style={styles.priorityText}>High priority</Text> : null}
                   <WorkOrderStatusTag status={displayStatus} />
                   <View style={styles.flex} />
                 </View>
@@ -1920,7 +1920,10 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                     .map((detail, idx) => (
                     <View key={idx} style={[styles.infoRow, idx > 0 && styles.line]}>
                       <Text style={styles.infoLabel}>{detail.label}</Text>
-                      <Text style={styles.infoValue}>
+                      <Text style={[
+                        styles.infoValue,
+                        detail.label === "Priority" && (selectedOrder.priority === "HIGH" ? styles.priorityDetailHigh : styles.priorityDetailMuted),
+                      ]}>
                         {detail.label === "Priority" ? priorityText(selectedOrder.priority) : detail.value}
                       </Text>
                     </View>
@@ -2884,7 +2887,8 @@ const styles = StyleSheet.create({
   headerWrap: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 18, gap: 12 },
   header: { padding: 18 },
   headerTop: { flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" },
-  headerTitle: { fontSize: 18, fontWeight: "600", color: ui.ink, marginTop: 8 },
+  priorityText: { fontSize: 13, fontWeight: "600", color: ui.ink },
+  headerTitle: { fontSize: 24, lineHeight: 29, fontWeight: "600", color: ui.ink, marginTop: 8 },
   headerLine: { fontSize: 15, lineHeight: 22, color: ui.body, marginTop: 4 },
   mono: { fontFamily: "monospace", fontWeight: "500", color: ui.inkSoft },
   offPath: { marginTop: 12, alignSelf: "flex-start", fontSize: 13, fontWeight: "700", color: ui.body, backgroundColor: ui.soft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, overflow: "hidden" },
@@ -2911,6 +2915,8 @@ const styles = StyleSheet.create({
   infoRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 14, paddingVertical: 16, paddingHorizontal: 18 },
   infoLabel: { fontSize: 14, color: ui.muted, flexShrink: 0, maxWidth: "45%" },
   infoValue: { fontSize: 14, color: ui.ink, fontWeight: "500", flex: 1, textAlign: "right" },
+  priorityDetailHigh: { fontWeight: "600", color: ui.ink },
+  priorityDetailMuted: { fontWeight: "500", color: ui.muted },
   itemBlock: { paddingHorizontal: 18, paddingVertical: 18, gap: 8 },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 12 },
   choicesInvalid: { borderWidth: 1.5, borderColor: ui.statusErrorFg, borderRadius: radius.field, padding: 6 },
