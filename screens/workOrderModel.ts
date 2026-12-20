@@ -172,6 +172,7 @@ export type WorkOrder = {
   startDate: string | null;
   scheduleTriggerType?: MaintenanceSchedule["triggerType"];
   scheduleDueAt?: string | null;
+  scheduleOverdueAt?: string | null;
   scheduleDueOdometer?: number | null;
   status: WorkOrderStatus;
   priority: "HIGH" | "MEDIUM" | "LOW";
@@ -407,6 +408,7 @@ export type PersistedWorkOrderProgress = Omit<
   serviceOdometerReading?: number | null;
   mechanicSubmitted?: boolean;
   workflowStatus?: WorkOrderStatus | "Pending";
+  overdueAt?: string;
   approvalStatus?: InspectionRemark | "Incomplete" | "Unverified Remarks";
   maintenanceRepairHold?: MaintenanceRepairHold | null;
 };
@@ -488,6 +490,8 @@ export const parseWorkOrderProgress = (
       }
     }
     return {
+      scheduleOverdueAt:
+        typeof parsed.overdueAt === "string" ? parsed.overdueAt : null,
       executionItems: Array.isArray(parsed.executionItems)
         ? parsed.executionItems
         : executionItems,
@@ -870,6 +874,7 @@ export async function loadWorkOrdersFromCache(
               startDate: schedule.startDate,
               scheduleTriggerType: schedule.triggerType,
               scheduleDueAt,
+              scheduleOverdueAt: savedProgress.scheduleOverdueAt ?? null,
               scheduleDueOdometer,
               status: resolveWorkOrderStatus(schedule, savedProgress.status, vehicle?.odometer),
               priority: schedule.priority ?? "MEDIUM",

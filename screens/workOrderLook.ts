@@ -19,7 +19,43 @@ const STATUS_TEXT: Record<WorkOrderStatus, string> = {
   "For Repair": "Sent to repair",
 };
 
-export function statusText(status: WorkOrderStatus): string {
+function manilaDateKey(value: string): string | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((entry) => entry.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+export function statusText(
+  status: WorkOrderStatus,
+  dueAt?: string | null,
+  overdueAt?: string | null,
+): string {
+  if (status === "Overdue") {
+    const today = manilaDateKey(new Date().toISOString());
+    const start = dueAt ? manilaDateKey(dueAt) : null;
+    const recorded = overdueAt ? manilaDateKey(overdueAt) : null;
+    const overdueDay = start && today && start < today ? start : recorded;
+    if (overdueDay && today) {
+      const days = Math.max(
+        1,
+        Math.floor(
+          (Date.parse(`${today}T00:00:00Z`) -
+            Date.parse(`${overdueDay}T00:00:00Z`)) /
+            86_400_000,
+        ),
+      );
+      return `${days} ${days === 1 ? "day" : "days"} overdue`;
+    }
+  }
   return STATUS_TEXT[status] ?? status;
 }
 

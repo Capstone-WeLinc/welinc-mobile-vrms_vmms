@@ -1798,7 +1798,7 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                 <View style={styles.headerTop}>
                   <Plate plate={selectedOrder.plate} size={24} />
                   {selectedOrder.priority === "HIGH" ? <Text style={styles.priorityText}>High priority</Text> : null}
-                  <WorkOrderStatusTag status={displayStatus} />
+                  <WorkOrderStatusTag status={displayStatus} dueAt={selectedOrder.scheduleDueAt} overdueAt={selectedOrder.scheduleOverdueAt} />
                   <View style={styles.flex} />
                 </View>
                 <Text style={styles.headerTitle}>{selectedOrder.maintenanceType}</Text>

@@ -4,17 +4,22 @@ import { radius } from "../vrms/ui/tokens";
 import { statusText, workOrderStatusColors } from "./workOrderLook";
 import type { WorkOrderStatus } from "./workOrderModel";
 
-export function WorkOrderStatusTag({ status }: { status: WorkOrderStatus }) {
+export function WorkOrderStatusTag({ status, dueAt, overdueAt }: {
+  status: WorkOrderStatus;
+  dueAt?: string | null;
+  overdueAt?: string | null;
+}) {
   const colors = workOrderStatusColors(status);
+  const label = statusText(status, dueAt, overdueAt);
   return (
     <View
       accessible
       accessibilityRole="text"
-      accessibilityLabel={statusText(status)}
+      accessibilityLabel={label}
       style={[styles.tag, { backgroundColor: colors.backgroundColor }]}
     >
       <Text style={[styles.label, { color: colors.color }]} maxFontSizeMultiplier={1.3}>
-        {statusText(status)}
+        {label}
       </Text>
     </View>
   );
