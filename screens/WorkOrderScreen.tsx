@@ -339,7 +339,7 @@ export function WorkOrderRow({ order, chief, reviewing = false, onPress }: { ord
   const displayStatus = displayedWorkOrderStatus(order);
   return (
     <Row
-      label={`${reviewing ? "Review" : "Open"} work order ${order.number}, ${order.plate}, ${order.maintenanceType}, ${statusText(displayStatus)}, ${sentence(order.priority)} priority`}
+      label={`${reviewing ? "Review" : "Open"} work order ${order.number}, ${order.plate}, ${order.maintenanceType}, ${statusText(displayStatus, order.scheduleDueAt, order.scheduleOverdueAt)}, ${sentence(order.priority)} priority`}
       onPress={onPress}
     >
       <StepRing ticked={done} total={total} />
@@ -347,7 +347,7 @@ export function WorkOrderRow({ order, chief, reviewing = false, onPress }: { ord
         <View style={styles.top}>
           <Plate plate={order.plate} />
           {order.priority === "HIGH" ? <Text style={styles.priorityText}>High</Text> : null}
-          <WorkOrderStatusTag status={displayStatus} />
+          <WorkOrderStatusTag status={displayStatus} dueAt={order.scheduleDueAt} overdueAt={order.scheduleOverdueAt} />
         </View>
         <Text style={styles.task} numberOfLines={2}>{order.maintenanceType}</Text>
         <Text style={styles.facts} numberOfLines={1}>{facts.filter(Boolean).join(" · ")}</Text>
