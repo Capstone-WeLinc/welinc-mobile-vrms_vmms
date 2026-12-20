@@ -343,11 +343,11 @@ export function repairReferralSubmissionMessage(
   }
   switch (referral.status) {
     case "QUEUED":
-      return "The referral is queued for delivery. VMMS will retry automatically.";
+      return "The referral is queued for delivery. VMMMS will retry automatically.";
     case "SENT":
       return "The referral was delivered to VRMS and is waiting for their Admin to review it.";
     case "FAILED":
-      return "VMMS couldn't reach VRMS. Ask a VMMS Admin to retry the referral.";
+      return "VMMMS couldn't reach VRMS. Ask a VMMMS Admin to retry the referral.";
     case "ACCEPTED":
       return `VRMS accepted the referral${referral.repairTicketNumber ? ` as ${referral.repairTicketNumber}` : ""}.`;
     case "REJECTED":

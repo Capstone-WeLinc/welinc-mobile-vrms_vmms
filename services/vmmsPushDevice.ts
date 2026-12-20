@@ -17,7 +17,7 @@ export async function registerVmmsPushDevice(): Promise<void> {
   if (!Device.isDevice || Platform.OS === 'web') return;
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(CHANNEL, {
-      name: 'VMMS alerts',
+      name: 'VMMMS alerts',
       importance: Notifications.AndroidImportance.HIGH,
     });
   }

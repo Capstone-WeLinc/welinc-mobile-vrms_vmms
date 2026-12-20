@@ -64,7 +64,7 @@ export function VmmsNotificationSettingsScreen({ role, onBack }: Props) {
     let active = true;
     void getVmmsNotificationPreferences()
       .then((result) => { if (active) setPreferences(result); })
-      .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Couldn't load VMMS notification settings."); })
+      .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Couldn't load VMMMS notification settings."); })
       .finally(() => { if (active) setLoading(false); });
     void readPushAccess().then((access) => { if (active) setPushAccess(access); });
     return () => { active = false; };
@@ -194,7 +194,7 @@ export function VmmsNotificationSettingsScreen({ role, onBack }: Props) {
           {showEmailChannel ? <Legend channel="email" /> : null}
           {events.some((event) => event.delivery === "inApp") ? <Text style={styles.legendText}>— Inbox only</Text> : null}
         </View>
-        {showEmailChannel || loading || error ? null : <Text style={styles.muted}>Email controls are unavailable until VMMS email delivery is configured. Inbox notifications remain available.</Text>}
+        {showEmailChannel || loading || error ? null : <Text style={styles.muted}>Email controls are unavailable until VMMMS email delivery is configured. Inbox notifications remain available.</Text>}
         {pushAccess === "blocked" && showPushChannel ? (
           <View style={styles.banner}>
             <BellOff size={20} color={ui.soonFg} />
@@ -254,7 +254,7 @@ export function VmmsNotificationSettingsScreen({ role, onBack }: Props) {
             </View>
           </View>
         )) : null}
-        {!loading && !error ? <Text style={styles.footnote}>Alert recipients are determined by the event and work-order assignment. Settings here affect this VMMS account only.</Text> : null}
+        {!loading && !error ? <Text style={styles.footnote}>Alert recipients are determined by the event and work-order assignment. Settings here affect this VMMMS account only.</Text> : null}
       </ScrollView>
 
       <Sheet ref={menu}>
@@ -280,7 +280,7 @@ export function VmmsNotificationSettingsScreen({ role, onBack }: Props) {
               <Text style={[styles.policyTag, currentEvent.required ? styles.requiredTag : styles.optionalTag]}>{currentEvent.required ? "Required" : "Optional"}</Text>
             </View>
             <Text style={styles.sheetDescription}>{currentEvent.description}</Text>
-            <Text style={styles.sheetNote}>{currentEvent.required ? currentEvent.delivery === "inApp" ? "Inbox alerts are always on. This update is delivered in the inbox only." : "These channels are required by VMMS and cannot be turned off." : "Choose which channels you want for this alert."}</Text>
+            <Text style={styles.sheetNote}>{currentEvent.required ? currentEvent.delivery === "inApp" ? "Inbox alerts are always on. This update is delivered in the inbox only." : "These channels are required by VMMMS and cannot be turned off." : "Choose which channels you want for this alert."}</Text>
             {showPushChannel ? <PreferenceSwitch label="Push" channel="push" event={currentEvent} preferences={preferences} pushAccess={pushAccess} disabled={currentEvent.required || !preferences || saving || offline} onChange={(enabled) => currentEvent.pushKey && void update(currentEvent.pushKey, enabled)} /> : null}
             <PreferenceSwitch label="Inbox" channel="inbox" event={currentEvent} preferences={preferences} pushAccess={pushAccess} disabled value onChange={() => undefined} note="Always on" />
             {showEmailChannel ? <PreferenceSwitch label="Email" channel="email" event={currentEvent} preferences={preferences} pushAccess={pushAccess} disabled={currentEvent.required || !preferences || saving || offline} onChange={(enabled) => currentEvent.emailKey && void update(currentEvent.emailKey, enabled)} /> : null}

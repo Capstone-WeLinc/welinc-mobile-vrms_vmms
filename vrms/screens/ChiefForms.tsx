@@ -186,7 +186,7 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
               <FormLabel text="Why can’t it be repaired?" />
               <FormText value={form.beyondRepairReason} onChange={(text) => set({ beyondRepairReason: text })} max={REMARKS_MAX} minHeight={100} error={shown.beyondRepairReason} placeholder="What you found, and why fixing it isn’t worth it" accessibilityLabel="Why it can't be repaired" />
               <FormNumber label="Fixing it would cost (optional)" value={form.estimatedRepairCost} onChange={(text) => set({ estimatedRepairCost: text })} error={shown.estimatedRepairCost} prefix="₱" placeholder="0.00" decimal />
-              <Text style={type.cap}>So VMMS can weigh it against retiring the truck.</Text>
+              <Text style={type.cap}>So VMMMS can weigh it against retiring the truck.</Text>
             </>
           ) : null}
         </>
@@ -214,7 +214,7 @@ function VerifyCloseForm({ navigation, ticket, reload }: { navigation: RepairsSc
       {shape.costs === 'blocked' ? <FormError text="Costs are needed to close. Ask the Admin to add them." /> : null}
       {shape.showsOutcome ? (
         <Text style={type.cap}>
-          {form.outcome === 'REPAIRED' ? 'The mechanics get a note, and VMMS gets the truck back.' : 'VMMS is asked to retire the truck. It stays Under repair there until VMMS answers.'}
+          {form.outcome === 'REPAIRED' ? 'The mechanics get a note, and VMMMS gets the truck back.' : 'VMMMS is asked to retire the truck. It stays Under repair there until VMMMS answers.'}
         </Text>
       ) : null}
       <FormError text={failure} />

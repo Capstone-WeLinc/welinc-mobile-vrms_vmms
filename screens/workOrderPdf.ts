@@ -170,7 +170,7 @@ export function buildWorkOrderPdfHtml(
   </head>
   <body>
     <header>
-      <div class="brand">WELINC VMMS</div>
+      <div class="brand">WELINC VMMMS</div>
       <h1>Work order ${escapeHtml(displayValue(workOrder.number))}</h1>
       <p class="generated">Generated ${escapeHtml(generatedLabel)}</p>
     </header>
