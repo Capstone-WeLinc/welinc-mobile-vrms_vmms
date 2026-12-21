@@ -23,6 +23,8 @@ import type {
   TransferQueueItem,
 } from '../types';
 import { vrmsTransaction } from './transaction';
+import { allWaitingRows } from './outbox';
+import { applyWaiting } from '../sync/overlay';
 
 export type { TicketList } from '../logic/cacheRules';
 
@@ -253,13 +255,27 @@ export async function saveListPage(
   ticketsChanged();
 }
 
+/**
+ * A move or hold still waiting to send, drawn on the cached copy, so a list puts the ticket in the
+ * section the person just moved it to (AC-2). Ticked steps only show on the ticket itself.
+ */
+async function waitingMoves(ownerUserId: string): Promise<<T extends TicketView | TicketDetail>(ticket: T) => T> {
+  const rows = await allWaitingRows(ownerUserId).catch(() => []);
+  return (ticket) =>
+    applyWaiting(
+      ticket,
+      rows.filter((row) => row.target_id === ticket.id && row.kind !== 'ticket.step'),
+    );
+}
+
 export async function readList(ownerUserId: string, list: TicketList): Promise<TicketView[]> {
   const database = await vrmsDb();
   const rows = await database.getAllAsync<Pick<CachedTicketRow, 'json' | 'pending_count'>>(
     `SELECT json, pending_count FROM vrms_tickets WHERE owner_user_id = ? AND ${LIST_FLAG[list]} = 1 ORDER BY sort_key`,
     ownerUserId,
   );
-  return rows.map((row) => ({ ...(JSON.parse(row.json) as TicketView), pendingCount: row.pending_count ?? 0 }));
+  const shown = await waitingMoves(ownerUserId);
+  return rows.map((row) => shown({ ...(JSON.parse(row.json) as TicketView), pendingCount: row.pending_count ?? 0 }));
 }
 
 /** Every cached ticket of this person with the lists it sits in (search, the Today list). */
@@ -271,8 +287,9 @@ export async function readCachedTickets(
     'SELECT * FROM vrms_tickets WHERE owner_user_id = ? ORDER BY sort_key',
     ownerUserId,
   );
+  const shown = await waitingMoves(ownerUserId);
   return rows.map((row) => ({
-    ticket: { ...(JSON.parse(row.json) as TicketView), pendingCount: row.pending_count ?? 0 },
+    ticket: shown({ ...(JSON.parse(row.json) as TicketView), pendingCount: row.pending_count ?? 0 }),
     hasDetail: row.has_detail === 1,
     lists: (Object.keys(LIST_FLAG) as TicketList[]).filter((list) => row[LIST_FLAG[list]] === 1),
   }));
