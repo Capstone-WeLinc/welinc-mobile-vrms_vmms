@@ -262,3 +262,25 @@ describe("waiting changes on top of the cached ticket (child 0001, AC-2, AC-3)",
     expect(waitingLabel(3)).toBe("3 waiting to send");
   });
 });
+
+describe("a change made while the queue is sending", () => {
+  it("sends neither a cancelled row nor the old group of a regrouped photo", async () => {
+    const rows = [photo("t1"), photo("t1"), photo("t1")];
+    const [, cancelled, regrouped] = rows;
+    const { store } = fakeStore(rows);
+    store.markSending = async (id) => rows.find((r) => r.id === id) ?? null;
+    const groups: string[] = [];
+    const api = fakeApi({
+      uploadPhoto: async (_id, _file, sent) => {
+        // During the first upload the person cancels the second and moves the third
+        if (groups.length === 0) {
+          rows.splice(rows.indexOf(cancelled!), 1);
+          rows[rows.indexOf(regrouped!)] = { ...regrouped!, payload: JSON.stringify({ group: "BEFORE", takenAt: "2026-12-02T01:00:00.000Z" }) };
+        }
+        groups.push(sent.group);
+      },
+    });
+    await replayPass(OWNER, store, api, NOW);
+    expect(groups).toEqual(["AFTER", "BEFORE"]);
+  });
+});
