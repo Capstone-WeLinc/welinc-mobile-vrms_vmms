@@ -154,7 +154,7 @@ export function DeleteAccountScreen({
   onDeleted,
 }: {
   authService: Pick<AuthService, "deleteOwnAccount">;
-  /** Repairs changes on this phone not sent yet: they are lost with the account. */
+  /** Changes on this phone not sent yet: they are lost with the account. */
   unsent: () => Promise<number>;
   onDeleted: () => void;
 }) {
@@ -208,7 +208,7 @@ export function DeleteAccountScreen({
         title="Delete your account?"
         body={
           waiting > 0
-            ? `This can't be undone. ${waiting === 1 ? "1 Repairs change" : `${waiting} Repairs changes`} on this phone haven't been sent and will be lost.`
+            ? `This can't be undone. ${waiting === 1 ? "1 change on this phone hasn't" : `${waiting} changes on this phone haven't`} been sent and will be lost.`
             : "This can't be undone."
         }
         confirmLabel={busy ? "Deleting…" : "Delete my account"}

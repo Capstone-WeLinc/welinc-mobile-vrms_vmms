@@ -94,7 +94,7 @@ test("delete account: password, then the confirm names unsent changes, then the 
   const view = await render(inStack(<DeleteAccountScreen authService={{ deleteOwnAccount }} unsent={async () => 2} onDeleted={onDeleted} />));
   await fireEvent.changeText(view.getByLabelText("Your password"), "secret");
   await fireEvent.press(view.getByRole("button", { name: "Delete" }));
-  await waitFor(() => expect(view.getByText(/2 Repairs changes on this phone haven't been sent/)).toBeTruthy());
+  await waitFor(() => expect(view.getByText(/2 changes on this phone haven't been sent/)).toBeTruthy());
   await fireEvent.press(view.getByRole("button", { name: "Delete my account" }));
   await waitFor(() => expect(onDeleted).toHaveBeenCalled());
   expect(deleteOwnAccount).toHaveBeenCalledWith("secret");

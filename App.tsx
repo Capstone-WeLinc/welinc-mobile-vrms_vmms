@@ -29,7 +29,7 @@ import { ChangePasswordScreen, DeleteAccountScreen, PersonalDetailsScreen } from
 import { FuelApprovalsScreen } from "./screens/FuelApprovalsScreen";
 import { NotificationsScreen } from "./screens/NotificationsScreen";
 import { useFuelApprovals } from "./services/useFuelApprovals";
-import { clearUserData, prepareForUser } from "./services/userData";
+import { clearUserData, prepareForUser, unsentChanges } from "./services/userData";
 import { applyDarkNavigationButtons, keepDarkNavigationButtons } from "./services/systemBars";
 import { setMonitoringUser } from "./services/monitoring";
 import { useNotifications } from "./services/useNotifications";
@@ -61,7 +61,7 @@ import {
   subscribeAudiences,
   type AudienceState,
 } from "./services/mobileAudiences";
-import { clearOutbox, waitingCount } from "./vrms/repositories/outbox";
+import { clearOutbox } from "./vrms/repositories/outbox";
 import { useOutboxSync } from "./vrms/sync/useOutboxSync";
 import {
   FULL_SCREEN_ROUTES,
@@ -238,7 +238,8 @@ export default function App() {
 
   /**
    * VRMS spec 0035 child 0001, AC-11: a sign out the person chose deletes the VRMS queue (they
-   * were warned); one forced by the session ending keeps it for when they sign in again.
+   * were warned); one forced by the session ending keeps it for when they sign in again. Unsent
+   * Maintenance work is kept the same way.
    */
   const logout = async (forced = false) => {
     syncService.stopAutoSync();
@@ -249,7 +250,7 @@ export default function App() {
       await authService.recordLogout();
       await authService.clearSession();
       // Prevent one account from seeing another account's cached data.
-      await clearUserData();
+      await clearUserData({ keepUnsentMaintenance: forced });
       if (!forced) await clearOutbox().catch(() => undefined);
     } finally {
       // S4: nothing from the person who left stays on screen (a toast about their work order)
@@ -344,8 +345,8 @@ export default function App() {
   const confirmLogout = () => {
     setUnsentCount(0);
     signOutSheet.current?.open();
-    if (userId && holdsVrms) {
-      void waitingCount(userId).then(setUnsentCount).catch(() => undefined);
+    if (userId) {
+      void unsentChanges(userId, holdsVrms).then(setUnsentCount).catch(() => undefined);
     }
   };
 
@@ -764,7 +765,7 @@ export default function App() {
             deleteAccount: () => (
               <DeleteAccountScreen
                 authService={authService}
-                unsent={() => (holdsVrms ? waitingCount(user.id) : Promise.resolve(0))}
+                unsent={() => unsentChanges(user.id, holdsVrms)}
                 onDeleted={() => {
                   // Every session already ended on the server: the phone forgets this person and their queue
                   void logout(false).then(() => notify({ kind: "info", title: "Your account is deleted", sub: "You're signed out on this phone." }));

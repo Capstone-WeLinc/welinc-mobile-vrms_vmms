@@ -2,7 +2,8 @@ import * as SecureStore from "expo-secure-store";
 import { Directory, Paths } from "expo-file-system";
 import * as Notifications from "expo-notifications";
 
-import { clearDatabase } from "../database/database";
+import { clearDatabase, countUnsentMaintenance } from "../database/database";
+import { waitingCount } from "../vrms/repositories/outbox";
 import { clearPhotoFiles } from "../vrms/repositories/photoFiles";
 import { clearVrmsData } from "../vrms/repositories/ticketCache";
 import { clearVrmsPreferences } from "../vrms/screens";
@@ -27,9 +28,14 @@ export function attachmentCacheDirectory(): Directory {
 
 const LAST_USER_KEY = "mobile_last_user_id";
 
-/** Everything kept for the person signed in, except their unsent changes. */
-export async function clearUserData(): Promise<void> {
-  await clearDatabase();
+/**
+ * Everything kept for the person signed in, except their unsent changes. `keepUnsentMaintenance` is
+ * for a sign out the person did not choose: the Maintenance database stays while it holds unsent
+ * work, hidden behind sign in, and goes when a different person signs in (prepareForUser).
+ */
+export async function clearUserData({ keepUnsentMaintenance = false } = {}): Promise<void> {
+  const keep = keepUnsentMaintenance && (await countUnsentMaintenance().catch(() => 0)) > 0;
+  if (!keep) await clearDatabase();
   await clearVrmsData();
   await clearAllRecentSearches();
   clearVrmsPreferences();
@@ -58,6 +64,15 @@ function clearShownNotifications(): void {
   ]) {
     void Promise.resolve().then(step).catch(() => undefined);
   }
+}
+
+/** What signing out would lose: both systems' changes still waiting to send. */
+export async function unsentChanges(userId: string, holdsVrms: boolean): Promise<number> {
+  const [maintenance, repairs] = await Promise.all([
+    countUnsentMaintenance(),
+    holdsVrms ? waitingCount(userId) : 0,
+  ]);
+  return maintenance + repairs;
 }
 
 /** On every sign in and session restore: a different person than last time starts clean. */

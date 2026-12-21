@@ -158,3 +158,5 @@ rejecting a hold) are never queued and require a connection.
 - Rows belong to one person. A sign out the person chose deletes them (after a warning);
   one forced by the session ending keeps them; another person signing in on the phone
   gets an empty cache and queue.
+- Unsent Maintenance work (saved progress and photo removals) is named in the same warning. A forced
+  sign out keeps the Maintenance database while it holds any; another person signing in clears it.
