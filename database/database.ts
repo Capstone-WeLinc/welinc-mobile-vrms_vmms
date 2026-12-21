@@ -885,6 +885,17 @@ export async function clearDatabase(): Promise<void> {
   }
 }
 
+/** Maintenance changes this phone has not sent yet: saved work order progress and photo removals. */
+export async function countUnsentMaintenance(): Promise<number> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ count: number }>(
+    `SELECT
+       (SELECT COUNT(*) FROM maintenance_schedules WHERE workOrderProgress LIKE '%"_syncPending":true%') +
+       (SELECT COUNT(*) FROM sync_metadata WHERE key LIKE 'photoRemoval:%') AS count`,
+  );
+  return row?.count ?? 0;
+}
+
 // Convenience service functions. Repositories remain available for dependency injection/testing.
 export async function insertVehicle(vehicle: Vehicle): Promise<void> {
   return new VehicleRepository(await getDatabase()).insertVehicle(vehicle);
