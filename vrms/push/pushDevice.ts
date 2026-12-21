@@ -6,6 +6,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 import { REFRESH_TOKEN_KEY } from '../../services/mobileAuthRefresh';
+import { finishPushTokenDrop } from '../../services/pushToken';
 import { vrmsApi } from '../api/client';
 import { isExpoPushToken, pushPermissionOf, type PushPermission } from '../logic/push';
 
@@ -71,6 +72,7 @@ async function register(): Promise<{ outcome: RegisterResult; detail?: string }>
     if (permission !== 'granted') return { outcome: 'blocked', detail: permission };
     const id = projectId();
     if (!id) return { outcome: 'unavailable', detail: 'no project id' };
+    if (!(await finishPushTokenDrop())) return { outcome: 'unavailable', detail: 'old token not dropped yet' };
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: id });
     if (!isExpoPushToken(token)) return { outcome: 'unavailable', detail: 'bad token' };
     await vrmsApi.put('/vrms/notifications/push-devices', {
@@ -101,17 +103,20 @@ export async function registerIfNewlyAllowed(): Promise<void> {
 
 /**
  * AC-18: sign out drops this phone from VRMS first, so the next person on a shared phone gets
- * none of these pushes. Bounded and silent: a failed unregister never blocks sign out.
+ * none of these pushes. Bounded and silent: a failed unregister never blocks sign out. False
+ * when VRMS may still hold the token.
  */
-export async function unregisterPushDevice(): Promise<void> {
+export async function unregisterPushDevice(): Promise<boolean> {
   try {
     const token = await SecureStore.getItemAsync(TOKEN_KEY);
-    if (!token) return;
+    if (!token) return true;
     await vrmsApi.post('/vrms/notifications/push-devices/unregister', { expoToken: token }, {
       timeout: UNREGISTER_TIMEOUT_MS,
     });
+    return true;
   } catch {
-    // The token stays on the server until the next person registers this phone, which moves it
+    // The caller drops the phone's own token instead
+    return false;
   } finally {
     await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => undefined);
   }

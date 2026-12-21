@@ -4,6 +4,7 @@ import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { registerVmmsPushToken, unregisterVmmsPushToken } from './NotificationService';
+import { finishPushTokenDrop } from './pushToken';
 
 const TOKEN_KEY = 'vmms_push_token';
 const CHANNEL = 'vmms-alerts';
@@ -27,18 +28,21 @@ export async function registerVmmsPushDevice(): Promise<void> {
   }
   if (permission.status !== 'granted') return;
   const id = projectId();
-  if (!id) return;
+  if (!id || !(await finishPushTokenDrop())) return;
   const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: id });
   await registerVmmsPushToken(token, Platform.OS === 'ios' ? 'ios' : 'android');
   await SecureStore.setItemAsync(TOKEN_KEY, token);
 }
 
-export async function unregisterVmmsPushDevice(): Promise<void> {
+/** False when VMMS may still hold the token. */
+export async function unregisterVmmsPushDevice(): Promise<boolean> {
   try {
     const token = await SecureStore.getItemAsync(TOKEN_KEY);
     if (token) await unregisterVmmsPushToken(token);
+    return true;
   } catch {
     // Removing a device must not block sign out.
+    return false;
   } finally {
     await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => undefined);
   }

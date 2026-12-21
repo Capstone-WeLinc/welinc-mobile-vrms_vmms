@@ -31,7 +31,9 @@ import { NotificationsScreen } from "./screens/NotificationsScreen";
 import { useFuelApprovals } from "./services/useFuelApprovals";
 import { clearUserData, prepareForUser, unsentChanges } from "./services/userData";
 import { applyDarkNavigationButtons, keepDarkNavigationButtons } from "./services/systemBars";
+import NetInfo from "@react-native-community/netinfo";
 import { setMonitoringUser } from "./services/monitoring";
+import { dropPushToken, finishPushTokenDrop } from "./services/pushToken";
 import { useNotifications } from "./services/useNotifications";
 import { registerVmmsPushDevice, registerVmmsPushDeviceIfAllowed, unregisterVmmsPushDevice } from "./services/vmmsPushDevice";
 import * as Notifications from "expo-notifications";
@@ -245,8 +247,10 @@ export default function App() {
     syncService.stopAutoSync();
     try {
       // VRMS spec 0035, AC-18: drop this phone from VRMS push first; bounded, never blocks sign out
-      await unregisterPushDevice();
-      await unregisterVmmsPushDevice();
+      const droppedRepairs = await unregisterPushDevice();
+      const droppedMaintenance = await unregisterVmmsPushDevice();
+      // Offline (or a dead session): the servers still hold this phone, so it drops its own token
+      if (!droppedRepairs || !droppedMaintenance) await dropPushToken();
       await authService.recordLogout();
       await authService.clearSession();
       // Prevent one account from seeing another account's cached data.
@@ -297,6 +301,15 @@ export default function App() {
     };
     // logout is recreated each render; the subscription only follows the person
   }, [userId]);
+
+  // A push token drop owed by an offline sign out: retried at start and whenever the phone is online
+  useEffect(
+    () =>
+      NetInfo.addEventListener((state) => {
+        if (state.isConnected) void finishPushTokenDrop();
+      }),
+    [],
+  );
 
   // VRMS spec 0035 child 0001, AC-4: the offline queue sends itself
   useOutboxSync(userId, holdsVrms);
