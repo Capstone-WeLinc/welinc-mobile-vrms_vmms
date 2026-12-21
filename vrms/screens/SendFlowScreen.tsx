@@ -347,8 +347,11 @@ function IssuePage({ plate, issue, form, error, onChange }: { plate: string; iss
  * Time on an issue: the common values as chips, then whole working days and quarter hours, each
  * by stepper or typed (QA: long jobs in days). 1 d = 8 h; the hours are what is sent.
  */
-function HoursField({ hours, quick, typical, onChange }: { hours: number | null; quick: number[]; typical: number | null; onChange: (hours: number | null) => void }) {
+export function HoursField({ hours, quick, typical, onChange }: { hours: number | null; quick: number[]; typical: number | null; onChange: (hours: number | null) => void }) {
   const parts = splitDays(hours);
+  // Typing 8 or more hours makes a day at once; the next key must not add that day again, so the
+  // days are held as they were when the Hours box got focus
+  const [daysAtFocus, setDaysAtFocus] = useState<number | null>(null);
   const caption = typical ? `Usually about ${hoursText(typical)}. 1 d = 8 h of work` : 'Optional. 1 d = 8 h of work';
   return (
     <View style={{ gap: 10, marginTop: 12 }}>
@@ -373,8 +376,13 @@ function HoursField({ hours, quick, typical, onChange }: { hours: number | null;
         shown={String(parts.hours)}
         keyboard="decimal-pad"
         parse={(text) => (text.trim() ? parseHours(text) : 0)}
-        onType={(typed) => onChange(joinDays(parts.days, typed))}
-        onStep={(direction) => onChange(stepHours(hours, direction))}
+        onFocus={() => setDaysAtFocus(parts.days)}
+        onBlur={() => setDaysAtFocus(null)}
+        onType={(typed) => onChange(joinDays(daysAtFocus ?? parts.days, typed))}
+        onStep={(direction) => {
+          setDaysAtFocus(null);
+          onChange(stepHours(hours, direction));
+        }}
       />
       <View style={styles.quick}>
         {quick.map((value) => {
@@ -410,6 +418,8 @@ function UnitStepper({
   parse,
   onType,
   onStep,
+  onFocus,
+  onBlur,
 }: {
   label: string;
   unit: string;
@@ -419,6 +429,8 @@ function UnitStepper({
   parse: (text: string) => number | null;
   onType: (value: number) => void;
   onStep: (direction: 1 | -1) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
 }) {
   const [text, setText] = useState<string | null>(null);
   return (
@@ -430,13 +442,19 @@ function UnitStepper({
         </Pressable>
         <TextInput
           value={text ?? (value === 0 ? '' : shown)}
-          onFocus={() => setText(value === 0 ? '' : shown)}
+          onFocus={() => {
+            setText(value === 0 ? '' : shown);
+            onFocus?.();
+          }}
           onChangeText={(typed) => {
             setText(typed);
             const parsed = parse(typed);
             if (parsed !== null) onType(parsed);
           }}
-          onBlur={() => setText(null)}
+          onBlur={() => {
+            setText(null);
+            onBlur?.();
+          }}
           placeholder="0"
           placeholderTextColor={ui.faint}
           keyboardType={keyboard}

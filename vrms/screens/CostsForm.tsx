@@ -45,10 +45,15 @@ export function CostsFormScreen({ navigation, route }: RepairsScreenProps<'Costs
   // Filled once, when the ticket first shows: a reload after a 409 keeps what was typed
   const [start, setStart] = useState<CostForm | null>(null);
   const [form, setForm] = useState<CostForm | null>(null);
+  // The version the fields were filled from: Save sends it, so the server refuses (409) when the
+  // costs changed since, even if a newer copy of the ticket arrived while the form was open.
+  // After a 409 it is null: the next Save sends the freshly loaded version, the typed values kept
+  const [filledFrom, setFilledFrom] = useState<string | null>(null);
   if (ticket && !start) {
     const first = costFormFrom(ticket);
     setStart(first);
     setForm(first);
+    setFilledFrom(ticket.updatedAt);
   }
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -80,7 +85,7 @@ export function CostsFormScreen({ navigation, route }: RepairsScreenProps<'Costs
     }
     setBusy(true);
     try {
-      const detail = await updateCosts(ticket.id, costBody(form, ticket.updatedAt));
+      const detail = await updateCosts(ticket.id, costBody(form, filledFrom ?? ticket.updatedAt));
       await saveDetail(userId, detail).catch(() => undefined);
       haptic.success();
       showToast('Costs saved', { description: `${ticket.vehiclePlate} · ${pesoText(costTotal(form))}` });
@@ -91,6 +96,7 @@ export function CostsFormScreen({ navigation, route }: RepairsScreenProps<'Costs
       if (status === null) return setFailure('Costs need a connection');
       if (status !== 409) return setFailure(message ?? 'Costs didn’t save. Try again.');
       // Stale: keep the typed values; the reload gives the next save the new version
+      setFilledFrom(null);
       await state.reload();
       setFailure(STALE_COSTS);
     } finally {

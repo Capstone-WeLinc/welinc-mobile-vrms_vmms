@@ -92,10 +92,23 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
   const list = finished ? home.done : home.mine;
   const showOffline = offline || list.offline;
 
+  // To check owns its list (the garage filter), so it hands its loader up through this ref
+  const loadMoreToCheck = useRef<(() => void) | null>(null);
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (!finished && all !== 'checked') return;
+    // Every list is paged 20 at a time: the next page comes when the scroll nears the end
+    const more =
+      all === 'checked'
+        ? checked.loadMore
+        : finished
+          ? home.done.loadMore
+          : all || tab === 'team'
+            ? null
+            : tab === 'toCheck'
+              ? loadMoreToCheck.current
+              : home.mine.loadMore;
+    if (!more) return;
     const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
-    if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 400) void (finished ? home.done.loadMore() : checked.loadMore());
+    if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 400) void more();
   };
 
   useFocusEffect(
@@ -192,7 +205,7 @@ export function MyTicketsScreen({ navigation }: RepairsScreenProps<'MyTickets'>)
         ) : null}
         {all === 'finished' ? <Done list={home.done} open={open} /> : null}
         {tab === 'toCheck' && !all ? (
-          <ToCheckView onCount={setToCheckCount} navigation={navigation} checked={checked} onAllChecked={() => showAll('checked')} pulled={pulled + refreshSignal} garage={garages.garage} />
+          <ToCheckView onCount={setToCheckCount} navigation={navigation} checked={checked} onAllChecked={() => showAll('checked')} pulled={pulled + refreshSignal} garage={garages.garage} loadMoreRef={loadMoreToCheck} />
         ) : null}
         {tab === 'myWork' && !all ? <MyWork home={home} open={open} onAll={() => showAll('finished')} /> : null}
         {tab === 'team' ? <TeamView data={team} open={open} onAll={showsOpenList(permissions) ? (filter) => navigation.navigate('OpenTickets', { filter }) : undefined} /> : null}

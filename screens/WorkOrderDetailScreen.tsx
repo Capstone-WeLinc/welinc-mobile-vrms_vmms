@@ -59,6 +59,7 @@ import { File, Paths } from "expo-file-system";
 import { attachmentCacheDirectory } from "../services/userData";
 import { PartPhotoViewer } from "../components/PartPhotoViewer";
 import { ConfirmSheet } from "../components/ConfirmSheet";
+import { LaborCostInput } from "../components/LaborCostInput";
 import { REMOVE_AFTER_MS, UNDO_MS, cancelPhotoRemoval, queuePhotoRemoval, queuedPhotoRemovals, sendPhotoRemovals, withoutPhotos } from "../services/photoRemovals";
 
 import type {
@@ -2482,12 +2483,13 @@ export function WorkOrderDetailScreen({ route, navigation }: Props) {
                   <Card style={styles.card}>
                     <Text style={type.h2}>Labor and parts</Text>
                     <Text style={[styles.label, styles.labelGap]}>Labor cost (PHP)</Text>
-                    <TextInput
+                    <LaborCostInput
                       style={[styles.input, laborCostInvalid && styles.inputInvalid]}
                       keyboardType="decimal-pad"
                       placeholder="0.00"
                       placeholderTextColor={ui.faint}
-                      value={selectedOrder.laborCost == null ? "" : String(selectedOrder.laborCost)}
+                      value={selectedOrder.laborCost}
+                      clean={(text) => normalizeNumericEntry(text, 2)}
                       onChangeText={(text) => updateLaborCost(selectedOrder.id, text)}
                       accessibilityLabel="Labor cost"
                     />

@@ -1,6 +1,6 @@
 import { useFocusEffect } from '@react-navigation/native';
 import { ArrowLeftRight, ChevronRight, CirclePause, ClipboardCheck, ImageIcon } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { issueText } from '../logic/issueText';
@@ -45,13 +45,23 @@ type Props = {
   pulled: number;
   /** Spec 0046: the garage picked on this tab; null is all. */
   garage: GarageRef | null;
+  /** Gets this list's "next page" loader, for the screen's scroll. */
+  loadMoreRef?: MutableRefObject<(() => void) | null>;
 };
 
 const CHECKED_SHOWN = 3;
 
-export function ToCheckView({ onCount, navigation, checked, onAllChecked, pulled, garage }: Props) {
+export function ToCheckView({ onCount, navigation, checked, onAllChecked, pulled, garage, loadMoreRef }: Props) {
   const { userId, offline, permissions } = useVrmsSession();
   const signoff = useTicketList(userId, 'signoff', '', true, garage);
+  const { loadMore } = signoff;
+  useEffect(() => {
+    if (!loadMoreRef) return undefined;
+    loadMoreRef.current = loadMore;
+    return () => {
+      loadMoreRef.current = null;
+    };
+  }, [loadMore, loadMoreRef]);
   const [queue, setQueue] = useState<TransferQueue | null>(null);
   const [deciding, setDeciding] = useState<Deciding | null>(null);
   const decideSheet = useRef<SheetHandle>(null);
