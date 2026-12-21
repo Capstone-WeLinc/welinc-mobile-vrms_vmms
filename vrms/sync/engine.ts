@@ -33,6 +33,10 @@ export function onUploadProgress(listener: ProgressListener): () => void {
   };
 }
 
+// Android counts the client's timeout against the whole call, so a photo on a weak signal needs far
+// longer than the 15 seconds every other request gets, or it starts again from nothing for ever
+const PHOTO_UPLOAD_TIMEOUT_MS = 3 * 60_000;
+
 const locallyNotifiedSwitches = new Set<string>();
 
 /** Remember a switch we already toasted locally so the server's reply doesn't toast it twice. */
@@ -69,6 +73,7 @@ export const liveApi: ReplayApi = {
     form.append('takenAt', photo.takenAt);
     await vrmsApi.post(`/vrms/repairs/${ticketId}/attachments`, form, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: PHOTO_UPLOAD_TIMEOUT_MS,
       onUploadProgress: (event) => {
         if (!event.total) return;
         // 1 only once the server stored it: the bytes arrive before its answer, and a reload then
