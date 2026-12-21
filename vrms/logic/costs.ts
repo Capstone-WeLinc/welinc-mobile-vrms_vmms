@@ -1,5 +1,6 @@
 import type { TicketDetail } from '../types';
 import { formatPeso } from './format';
+import { ESTIMATE_MAX } from './forms';
 
 // QA (defense build): the chief edits costs and parts on the phone, with the web's rules
 // (welinc-web-vrms CostsSection and nextAction.canEditCosts) and its route, PATCH
@@ -36,6 +37,10 @@ export const EMPTY_PART: CostPartForm = { description: '', unitCost: '', quantit
 export const PART_DESCRIPTION_MAX = 200;
 
 const AMOUNT = /^\d+(\.\d{1,2})?$/;
+/** The columns: amounts and a line's total are Decimal(10,2), a quantity an Int. */
+const MAX_TEXT = formatPeso(ESTIMATE_MAX).slice(1);
+const TOO_LARGE = `Enter ${MAX_TEXT} or less.`;
+const QUANTITY_MAX = 2_147_483_647;
 const clean = (text: string) => text.trim().replace(/,/g, '');
 const toNumber = (text: string) => {
   const value = Number(clean(text));
@@ -63,7 +68,8 @@ export function costFormFrom(ticket: Pick<TicketDetail, 'isLumpSum' | 'repairPar
 
 function amountError(text: string, what: string): string | undefined {
   if (!clean(text)) return `Enter the ${what}`;
-  return AMOUNT.test(clean(text)) ? undefined : 'Pesos of 0 or more, with up to 2 decimals';
+  if (!AMOUNT.test(clean(text))) return 'Pesos of 0 or more, with up to 2 decimals';
+  return Number(clean(text)) > ESTIMATE_MAX ? TOO_LARGE : undefined;
 }
 
 /** The web's checks; only the picked mode is checked. Null when the form can be saved. */
@@ -84,7 +90,10 @@ export function costErrors(form: CostForm): CostFormErrors | null {
       else if (description.length > PART_DESCRIPTION_MAX) row.description = `Keep it to ${PART_DESCRIPTION_MAX} characters`;
       const unitCost = amountError(part.unitCost, 'unit cost');
       if (unitCost) row.unitCost = unitCost;
-      if (!/^[1-9]\d*$/.test(part.quantity.trim())) row.quantity = 'A whole number, 1 or more';
+      const quantity = part.quantity.trim();
+      if (!/^[1-9]\d*$/.test(quantity)) row.quantity = 'A whole number, 1 or more';
+      else if (Number(quantity) > QUANTITY_MAX) row.quantity = `Enter ${QUANTITY_MAX.toLocaleString('en-US')} or less.`;
+      else if (!unitCost && toNumber(part.unitCost) * Number(quantity) > ESTIMATE_MAX) row.quantity = `Unit cost times quantity must be ${MAX_TEXT} or less.`;
       if (Object.keys(row).length > 0) bad = true;
       return row;
     });

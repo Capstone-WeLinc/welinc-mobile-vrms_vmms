@@ -1,6 +1,6 @@
 import type { VrmsPermissions } from '../types';
 import { chiefActions, type ChiefActions } from './chiefActions';
-import { byDue, lateText } from './myTickets';
+import { byDue, lateMs } from './myTickets';
 import { hasKey } from './permissions';
 import type { TeamTicket } from './team';
 
@@ -25,13 +25,13 @@ export function matchesPlate(ticket: Pick<TeamTicket, 'vehiclePlate' | 'repairNu
 /** The rows shown: the filter and the typed plate, Critical first, then the earliest due. */
 export function openRows<T extends TeamTicket>(tickets: T[], filter: OpenFilter, term: string, now: Date = new Date()): T[] {
   return tickets
-    .filter((ticket) => (filter === 'late' ? lateText(ticket, now) !== null : true))
+    .filter((ticket) => (filter === 'late' ? lateMs(ticket, now) > 0 : true))
     .filter((ticket) => matchesPlate(ticket, term))
     .sort(byDue);
 }
 
 export function lateCount(tickets: TeamTicket[], now: Date = new Date()): number {
-  return tickets.filter((ticket) => lateText(ticket, now) !== null).length;
+  return tickets.filter((ticket) => lateMs(ticket, now) > 0).length;
 }
 
 /** What a row's "…" offers: the ticket's own `can` when the list sent it, else the keys. */

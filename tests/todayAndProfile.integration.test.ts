@@ -171,4 +171,9 @@ test("Today's pill says how late, or when it is due", () => {
   expect(todayPill({ system: "VRMS", band: 0, at: at(3, 9) }, now)).toEqual({ text: "3 h late", tone: "late" });
   expect(todayPill({ system: "VMMS", band: 1, at: at(3, 0) }, now)).toEqual({ text: "Today", tone: "soon" });
   expect(todayPill({ system: "VRMS", band: 2, at: null }, now)).toBeNull();
+  // A work order is late by Manila days: due 19 Dec is "1 day late" from 00:30 on 20 Dec, never "16 h late"
+  const manila = (iso: string) => new Date(iso);
+  expect(todayPill({ system: "VMMS", band: 0, at: "2026-12-19" }, manila("2026-12-19T16:30:00Z"))).toEqual({ text: "1 day late", tone: "late" });
+  expect(todayPill({ system: "VMMS", band: 0, at: "2026-12-19" }, manila("2026-12-21T02:00:00Z"))).toEqual({ text: "2 days late", tone: "late" });
+  expect(todayPill({ system: "VMMS", band: 0, at: "2026-12-19" }, manila("2026-12-19T15:00:00Z"))).toEqual({ text: "Late", tone: "late" });
 });

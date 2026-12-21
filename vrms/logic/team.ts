@@ -2,7 +2,7 @@ import { issueText } from './issueText';
 import type { TicketView } from '../types';
 import type { RosterRow } from './decisions';
 import { statusLabel } from './moves';
-import { byDue } from './myTickets';
+import { byDue, lateMs } from './myTickets';
 import { formatClock, formatDay } from './format';
 
 // D4b M1: the chief's Team part, worked out from the same two reads as the web chief dashboard:
@@ -10,14 +10,14 @@ import { formatClock, formatDay } from './format';
 
 export type TeamTicket = Pick<
   TicketView,
-  'id' | 'vehiclePlate' | 'issueDescription' | 'status' | 'priority' | 'dueAt' | 'dueSoonAt' | 'statusChangedAt' | 'createdAt' | 'updatedAt' | 'mechanics' | 'transferPending'
+  'id' | 'vehiclePlate' | 'issueDescription' | 'status' | 'priority' | 'dueAt' | 'dueSoonAt' | 'statusChangedAt' | 'createdAt' | 'updatedAt' | 'mechanics' | 'transferPending' | 'hold'
 > &
   Partial<Pick<TicketView, 'garage' | 'garageLocation' | 'repairNumber' | 'can' | 'vehicleModel'>>;
 
 /** What the phone keeps of an open ticket for Team. */
 export function teamTicket(ticket: TicketView): TeamTicket {
-  const { id, vehiclePlate, issueDescription, status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending, garage, garageLocation, repairNumber, can, vehicleModel } = ticket;
-  return { id, vehiclePlate, issueDescription: issueText(issueDescription), status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending, garage, garageLocation, repairNumber, can, vehicleModel };
+  const { id, vehiclePlate, issueDescription, status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending, hold, garage, garageLocation, repairNumber, can, vehicleModel } = ticket;
+  return { id, vehiclePlate, issueDescription: issueText(issueDescription), status, priority, dueAt, dueSoonAt, statusChangedAt, createdAt, updatedAt, mechanics, transferPending, hold, garage, garageLocation, repairNumber, can, vehicleModel };
 }
 
 export type TeamTone = 'late' | 'soon' | 'ok' | 'plain';
@@ -30,11 +30,6 @@ export type Team = {
 
 /** At an outside shop or waiting for its approval: off the mechanics on purpose. */
 const AWAY = ['OUTSOURCED', 'PENDING_APPROVAL'];
-
-function lateBy(ticket: TeamTicket, now: Date): number {
-  if (!ticket.dueAt || ticket.status === 'PENDING_APPROVAL') return 0;
-  return Math.max(0, now.getTime() - new Date(ticket.dueAt).getTime());
-}
 
 /** "Late 40 min", "Late 1 h 20 min", "Late 2 days" */
 export function lateSpan(ms: number): string {
@@ -63,7 +58,7 @@ export function buildTeam(roster: RosterRow[], tickets: TeamTicket[], viewerId: 
       // A job sent to the chief no longer keeps its mechanic busy
       const jobs = theirs.filter((ticket) => ticket.status !== 'FOR_VERIFICATION' && !AWAY.includes(ticket.status));
       const checking = theirs.find((ticket) => ticket.status === 'FOR_VERIFICATION');
-      const late = Math.max(0, ...jobs.map((job) => lateBy(job, now)));
+      const late = Math.max(0, ...jobs.map((job) => lateMs(job, now)));
       const line = jobs[0] ? `${jobs[0].vehiclePlate} · ${jobs[0].issueDescription}` : checking ? `${checking.vehiclePlate} waits for a check` : 'No open jobs';
       return { row, late, person: { id: row.mechanicId, name: row.name, chip: chipOf(jobs, late, row.isActive), line, jobs } };
     })
@@ -73,7 +68,7 @@ export function buildTeam(roster: RosterRow[], tickets: TeamTicket[], viewerId: 
   return {
     stats: {
       open: tickets.length,
-      late: tickets.filter((ticket) => lateBy(ticket, now) > 0).length,
+      late: tickets.filter((ticket) => lateMs(ticket, now) > 0).length,
       nobody: nobody.length,
       free: rows.filter(({ row, person }) => row.isActive && person.jobs.length === 0).length,
     },

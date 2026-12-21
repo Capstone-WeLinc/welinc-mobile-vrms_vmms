@@ -60,6 +60,15 @@ describe("the form", () => {
     expect(costErrors({ ...items, parts: [] })?.parts).toBe("Add at least one part");
   });
 
+  it("refuses what the columns cannot hold", () => {
+    const row = (unitCost: string, quantity: string): CostForm => ({ mode: "itemized", partsCost: "", laborCost: "0", parts: [{ description: "Pads", unitCost, quantity }] });
+    expect(costErrors({ mode: "lump", partsCost: "99,999,999.99", laborCost: "100000000", parts: [] })).toEqual({ laborCost: "Enter 99,999,999.99 or less.", rows: [] });
+    expect(costErrors(row("100000000", "1"))?.rows[0]).toEqual({ unitCost: "Enter 99,999,999.99 or less." });
+    expect(costErrors(row("50000000", "3"))?.rows[0]).toEqual({ quantity: "Unit cost times quantity must be 99,999,999.99 or less." });
+    expect(costErrors(row("1", "2147483648"))?.rows[0]).toEqual({ quantity: "Enter 2,147,483,647 or less." });
+    expect(costErrors(row("99999999.99", "1"))).toBeNull();
+  });
+
   it("totals parts and labour and sends the web's body", () => {
     const form: CostForm = { mode: "itemized", partsCost: "", laborCost: "1,000", parts: [{ description: " Pads ", unitCost: "750", quantity: "2", knowledgeEntryPartId: "k1" }, { description: "Fluid", unitCost: "170", quantity: "1" }] };
     expect(costTotal(form)).toBe(2670);

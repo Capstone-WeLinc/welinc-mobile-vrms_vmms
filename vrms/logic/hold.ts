@@ -2,6 +2,7 @@ import type { HoldDetail, HoldPart, HoldShort, TicketDetail, TicketView, VrmsPer
 import { dueAtOf, type DuePick } from './chiefActions';
 import { hasKey } from './permissions';
 import { formatClock, formatDay, formatWeekday } from './format';
+import { holdPastDate } from './myTickets';
 
 // VRMS spec 0049 on the phone (AC-22, AC-23): pure rules for holds. They follow the web's
 // features/repair/lib/hold.ts so both say the same; the server checks every rule again.
@@ -113,8 +114,7 @@ export function detailHold(ticket: Pick<TicketView, 'hold' | 'status'> | null | 
 
 /** AC-14: past its expected date. The server's `late` is as of its read, so the phone checks again. */
 export function holdIsLate(hold: Pick<HoldShort, 'expectedAt' | 'late'>, now: Date): boolean {
-  const expected = Date.parse(hold.expectedAt);
-  return hold.late || (Number.isFinite(expected) && expected < now.getTime());
+  return holdPastDate(hold, now);
 }
 
 /** AC-14: "Parts late" for a parts hold, "Hold past its date" for any other. */

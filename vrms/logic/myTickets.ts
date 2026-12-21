@@ -1,5 +1,5 @@
 import { issueText } from './issueText';
-import type { TicketDetail, TicketView } from '../types';
+import type { HoldShort, TicketDetail, TicketView } from '../types';
 import { formatClock, formatDay, formatWeekday } from './format';
 
 // VRMS spec 0035 child 0002, K6: the pure rules behind My tickets (AC-7 to AC-10, AC-12), kept
@@ -78,6 +78,31 @@ export function duePill(
   if (dayDiff <= 0) return { tone: 'soon', text: 'Due today' };
   if (dayDiff === 1) return { tone: 'soon', text: 'Due tomorrow' };
   return { tone: 'soon', text: formatWeekday(due, true) };
+}
+
+/** Spec 0049, AC-14: a hold is past its date. The server's `late` is as of its read, so the phone checks again. */
+export function holdPastDate(hold: Pick<HoldShort, 'expectedAt' | 'late'>, now: Date): boolean {
+  const expected = Date.parse(hold.expectedAt);
+  return hold.late || (Number.isFinite(expected) && expected < now.getTime());
+}
+
+/**
+ * How long a ticket has been late, in ms; 0 when it is not. One rule for Team (the count, a
+ * mechanic's chip and the order) and the Late list, the server's `isLate`: Pending approval is
+ * never late; On hold is late only past its hold's expected date (spec 0049, AC-14), never by
+ * its due date; any other open ticket by its due date.
+ */
+export function lateMs(ticket: Pick<TicketView, 'dueAt' | 'status' | 'hold'>, now: Date = new Date()): number {
+  if (ticket.status === 'CLOSED' || ticket.status === 'CANCELLED' || ticket.status === 'PENDING_APPROVAL') return 0;
+  if (ticket.status === 'ON_HOLD') {
+    const hold = ticket.hold;
+    if (!hold || !holdPastDate(hold, now)) return 0;
+    const expected = Date.parse(hold.expectedAt);
+    return Math.max(1, Number.isFinite(expected) ? now.getTime() - expected : 0);
+  }
+  if (!ticket.dueAt) return 0;
+  const due = Date.parse(ticket.dueAt);
+  return Number.isFinite(due) ? Math.max(0, now.getTime() - due) : 0;
 }
 
 export type DueChip = { tone: 'late' | 'soon' | 'plain'; text: string };
