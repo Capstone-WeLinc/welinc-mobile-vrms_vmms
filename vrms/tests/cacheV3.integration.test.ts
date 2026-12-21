@@ -143,6 +143,10 @@ test("the strip opens on its first tab", () => {
 
 test("a changed permissions version refreshes the tab", () => {
   expect(permissionsChanged(null, perms([]))).toBe(true);
-  expect(permissionsChanged(perms([]), perms(["x"]))).toBe(false);
+  expect(permissionsChanged(perms(["a", "b"]), perms(["b", "a"]))).toBe(false);
+  // A new role, roster place or garage keeps the matrix version
+  expect(permissionsChanged(perms([]), perms(["x"]))).toBe(true);
+  expect(permissionsChanged(perms([]), { ...perms([]), inRoster: !perms([]).inRoster })).toBe(true);
+  expect(permissionsChanged(perms([]), { ...perms([]), garages: { all: false, items: [{ id: "g1", name: "Marikina" }] } })).toBe(true);
   expect(permissionsChanged({ ...perms([]), version: 3 }, perms([]))).toBe(true);
 });

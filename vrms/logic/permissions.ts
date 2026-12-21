@@ -51,12 +51,25 @@ export function firstTab(tabs: TabKey[]): TabKey | null {
   return tabs[0] ?? null;
 }
 
-/** AC-4: a changed `version` refreshes the tab, its To check gate and the "…" menu. */
-/** AC-4: keep the current object while `version` is the same, so nothing re-renders. */
+/** AC-4: keep the current object while nothing the screens read has changed, so nothing re-renders. */
 export function nextPermissions(current: VrmsPermissions | null, fetched: VrmsPermissions): VrmsPermissions {
   return current && !permissionsChanged(current, fetched) ? current : fetched;
 }
 
+/**
+ * AC-4: a changed answer refreshes the tab, its To check gate and the "…" menu. `version` only counts
+ * edits to the role matrix, so a new role, garage or roster place is read from the answer itself.
+ */
 export function permissionsChanged(before: VrmsPermissions | null, after: VrmsPermissions): boolean {
-  return before === null || String(before.version) !== String(after.version);
+  return before === null || fingerprint(before) !== fingerprint(after);
+}
+
+function fingerprint({ version, keys, modules, inRoster, garages }: VrmsPermissions): string {
+  return JSON.stringify([
+    String(version),
+    [...(keys ?? [])].sort(),
+    Object.entries(modules ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+    inRoster,
+    garages ? [garages.all, garages.items.map((garage) => `${garage.id} ${garage.name}`).sort()] : null,
+  ]);
 }
