@@ -351,6 +351,16 @@ export async function nextTryTime(owner: string): Promise<string | null> {
 }
 
 /** AC-3: waiting changes in all (the Repairs tab) or for one ticket. */
+/** Refused photos still kept on the phone: a sign out deletes them, so it says so too. */
+export async function refusedPhotoCount(owner: string): Promise<number> {
+  const database = await vrmsDb();
+  const row = await database.getFirstAsync<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM sync_outbox WHERE owner_user_id = ? AND state = 'not_applied' AND file_path IS NOT NULL",
+    owner,
+  );
+  return row?.n ?? 0;
+}
+
 export async function waitingCount(owner: string, ticketId?: string): Promise<number> {
   const database = await vrmsDb();
   const row = ticketId

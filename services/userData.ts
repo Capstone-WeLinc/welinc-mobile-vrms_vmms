@@ -3,7 +3,7 @@ import { Directory, Paths } from "expo-file-system";
 import * as Notifications from "expo-notifications";
 
 import { clearDatabase, countUnsentMaintenance } from "../database/database";
-import { waitingCount } from "../vrms/repositories/outbox";
+import { clearOutbox, refusedPhotoCount, waitingCount } from "../vrms/repositories/outbox";
 import { clearPhotoFiles } from "../vrms/repositories/photoFiles";
 import { clearVrmsData } from "../vrms/repositories/ticketCache";
 import { clearVrmsPreferences } from "../vrms/screens";
@@ -66,18 +66,23 @@ function clearShownNotifications(): void {
   }
 }
 
-/** What signing out would lose: both systems' changes still waiting to send. */
+/** What signing out would lose: changes still waiting to send, and refused photos still kept. */
 export async function unsentChanges(userId: string, holdsVrms: boolean): Promise<number> {
-  const [maintenance, repairs] = await Promise.all([
+  const [maintenance, repairs, photos] = await Promise.all([
     countUnsentMaintenance(),
     holdsVrms ? waitingCount(userId) : 0,
+    holdsVrms ? refusedPhotoCount(userId) : 0,
   ]);
-  return maintenance + repairs;
+  return maintenance + repairs + photos;
 }
 
 /** On every sign in and session restore: a different person than last time starts clean. */
 export async function prepareForUser(userId: string): Promise<void> {
   const last = await SecureStore.getItemAsync(LAST_USER_KEY);
-  if (last && last !== userId) await clearUserData();
+  if (last && last !== userId) {
+    await clearUserData();
+    // Their queue and photos too: the queue's own cleanup only runs for someone who holds VRMS
+    await clearOutbox(userId).catch(() => undefined);
+  }
   if (last !== userId) await SecureStore.setItemAsync(LAST_USER_KEY, userId);
 }

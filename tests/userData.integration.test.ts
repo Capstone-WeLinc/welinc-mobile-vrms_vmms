@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 
 import { clearDatabase, countUnsentMaintenance } from "../database/database";
+import { clearOutbox } from "../vrms/repositories/outbox";
 import { clearVrmsData } from "../vrms/repositories/ticketCache";
 import { clearAllRecentSearches } from "../services/searchHistory";
 import { clearUserData, prepareForUser, unsentChanges } from "../services/userData";
@@ -14,7 +15,11 @@ jest.mock("expo-secure-store", () => {
 });
 jest.mock("expo-file-system", () => ({ Paths: { cache: "cache" }, Directory: jest.fn(() => ({ exists: false, delete: jest.fn() })) }));
 jest.mock("../database/database", () => ({ clearDatabase: jest.fn(), countUnsentMaintenance: jest.fn(async () => 0) }));
-jest.mock("../vrms/repositories/outbox", () => ({ waitingCount: jest.fn(async () => 2) }));
+jest.mock("../vrms/repositories/outbox", () => ({
+  waitingCount: jest.fn(async () => 2),
+  refusedPhotoCount: jest.fn(async () => 1),
+  clearOutbox: jest.fn(async () => undefined),
+}));
 jest.mock("../vrms/repositories/ticketCache", () => ({ clearVrmsData: jest.fn() }));
 jest.mock("../vrms/screens", () => ({ clearVrmsPreferences: jest.fn() }));
 jest.mock("../services/searchHistory", () => ({ clearAllRecentSearches: jest.fn() }));
@@ -32,6 +37,7 @@ test("a different person signing in on the same phone starts clean; the same per
   expect(clearVrmsData).toHaveBeenCalledTimes(1);
   expect(clearAllRecentSearches).toHaveBeenCalledTimes(1);
   expect(await SecureStore.getItemAsync("mobile_last_user_id")).toBe("vrms-chief");
+  expect(clearOutbox).toHaveBeenCalledWith("vrms-chief");
 });
 
 test("the last person's pushes leave the shade with their data, and their last tap is not followed", async () => {
@@ -64,8 +70,8 @@ test("a sign out nobody chose keeps unsent work orders; a chosen one, or nothing
   expect(clearDatabase).toHaveBeenCalledTimes(2);
 });
 
-test("the sign out warning counts unsent work orders as well as repairs changes", async () => {
+test("the sign out warning counts unsent work orders, repairs changes and refused photos", async () => {
   (countUnsentMaintenance as jest.Mock).mockResolvedValue(3);
-  expect(await unsentChanges("u1", true)).toBe(5);
+  expect(await unsentChanges("u1", true)).toBe(6);
   expect(await unsentChanges("u1", false)).toBe(3);
 });
