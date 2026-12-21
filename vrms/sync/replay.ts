@@ -359,6 +359,7 @@ async function sendRow(
   index: number,
   store: OutboxStore,
   api: ReplayApi,
+  retried = false,
 ): Promise<SendOutcome> {
   // A photo can unblock the next move, so the cached ticket takes the server's fresh moves. The
   // photo is already stored: a failed read here must not send it again.
@@ -381,7 +382,15 @@ async function sendRow(
         failedEntryId: typeof payload.clockEntryId === 'string' ? payload.clockEntryId : undefined,
       };
     }
-    const updated = await api.move(row.target_id, { ...payload, lastUpdatedAt: current.updatedAt });
+    let updated: TicketDetail;
+    try {
+      updated = await api.move(row.target_id, { ...payload, lastUpdatedAt: current.updatedAt });
+    } catch (error) {
+      // Someone saved the ticket between the read and this send: decide again on the new copy, once
+      if (retried || failureOf(error).status !== 409) throw error;
+      if ((await api.readTicket(row.target_id)).updatedAt === current.updatedAt) throw error;
+      return sendRow(owner, row, rows, index, store, api, true);
+    }
     await store.saveDetail(owner, updated);
     if (updated.clockSwitched) {
       await syncSwitched(owner, updated.clockSwitched, payload.clockAt ?? updated.updatedAt, store, api);
@@ -447,8 +456,9 @@ async function sendRow(
     } else {
       await api.withdrawTransfer(JSON.parse(row.payload) as TransferWithdrawPayload);
     }
-    // The ticket's Transfer asked card reads the detail's transferRequest (AC-21)
-    await store.saveDetail(owner, await api.readTicket(row.target_id));
+    // The ticket's Transfer asked card reads the detail's transferRequest (AC-21). It is already
+    // sent: a failed read here must not send it again and report it as refused
+    await refresh();
     return { kind: 'done' };
   }
   if (row.kind === 'knowledge.suggestion') {

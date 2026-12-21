@@ -20,7 +20,7 @@ jest.mock("expo-secure-store", () => mockSecureStore);
 
 // Import after registering mocks so the service receives the mocked clients.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { installMobileAuthRefresh, subscribeSessionEnded } = require("../services/mobileAuthRefresh");
+const { clearStoredSession, installMobileAuthRefresh, refreshAccessTokenFor, subscribeSessionEnded } = require("../services/mobileAuthRefresh");
 
 // Like axios: an error with a request config or a response is an axios error, a plain Error is not
 const axiosLike = (error: unknown) => Boolean((error as { config?: unknown; response?: unknown } | null)?.config || (error as { response?: unknown } | null)?.response);
@@ -310,4 +310,17 @@ test.each([
   // B2: the refresh POST has its own time limit
   expect(mockAxiosPost.mock.calls[0][2]).toEqual(expect.objectContaining({ timeout: 15_000 }));
   unsubscribe();
+});
+
+test("a refresh that finishes after sign out writes no tokens back", async () => {
+  let finish!: (response: { data: { access_token: string; refresh_token: string } }) => void;
+  mockAxiosPost.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  const refresh = refreshAccessTokenFor("https://vmms.example.test/api", "VMMS");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  await clearStoredSession();
+  finish({ data: { access_token: "late-access", refresh_token: "late-refresh" } });
+
+  await expect(refresh).rejects.toThrow("Signed out while refreshing.");
+  expect(mockSecureStore.setItemAsync).not.toHaveBeenCalled();
 });

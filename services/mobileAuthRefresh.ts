@@ -73,6 +73,16 @@ type TokenAnswer = {
   user?: { audiences?: unknown; roles?: unknown };
 };
 
+// Counts sign outs, so work that was in flight across one can tell and keeps its answer to itself
+let epoch = 0;
+
+export function sessionEpoch(): number {
+  return epoch;
+}
+
+// Not the "session expired" message: that one would sign out whoever signed in meanwhile
+const SIGNED_OUT_MEANWHILE = 'Signed out while refreshing.';
+
 // Each refresh rotates the one refresh token, so refreshes for any system run one at a time.
 // A second ask for the same system while one is waiting shares it.
 let refreshChain: Promise<unknown> = Promise.resolve();
@@ -95,6 +105,7 @@ export function refreshAccessToken(apiBaseUrl: string): Promise<string> {
 }
 
 async function runRefresh(apiBaseUrl: string, audience: MobileAudience): Promise<string> {
+  const started = epoch;
   const refreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
   if (!refreshToken) throw new Error(NO_REFRESH_TOKEN);
   const form = new URLSearchParams({
@@ -111,6 +122,7 @@ async function runRefresh(apiBaseUrl: string, audience: MobileAudience): Promise
       { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: REFRESH_TIMEOUT_MS },
     );
   } catch (error) {
+    if (epoch !== started) throw new Error(SIGNED_OUT_MEANWHILE);
     const code = lostAccessCode(error);
     if (code) {
       // AC-4: hide this system's tabs; the listeners sign out when none is left
@@ -119,6 +131,7 @@ async function runRefresh(apiBaseUrl: string, audience: MobileAudience): Promise
     }
     throw error;
   }
+  if (epoch !== started) throw new Error(SIGNED_OUT_MEANWHILE);
   if (!response.data.access_token || !response.data.refresh_token) {
     throw new Error('The sign in service returned an invalid refreshed session.');
   }
@@ -139,6 +152,7 @@ export function lostAccessCode(error: unknown): string | null {
 
 /** Every token and the stored session, for sign out and an ended session. */
 export async function clearStoredSession(): Promise<void> {
+  epoch += 1;
   await Promise.all([
     SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
     SecureStore.deleteItemAsync(VRMS_ACCESS_TOKEN_KEY),

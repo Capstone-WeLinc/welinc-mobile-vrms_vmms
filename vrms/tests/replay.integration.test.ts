@@ -284,3 +284,52 @@ describe("a change made while the queue is sending", () => {
     expect(groups).toEqual(["AFTER", "BEFORE"]);
   });
 });
+
+describe("answers that must not undo a sent change", () => {
+  const stale = () => Object.assign(new Error("Conflict"), { status: 409 });
+
+  it("does not send a transfer request again when only the read after it fails", async () => {
+    const rows = [row({ kind: "transfer.request", target_id: "t1", payload: "{}" })];
+    const { store } = fakeStore(rows);
+    let sends = 0;
+    const api = fakeApi({
+      requestTransfer: async () => {
+        sends += 1;
+      },
+      readTicket: async () => {
+        throw new Error("Network Error");
+      },
+    });
+    expect(await replayPass(OWNER, store, api, NOW)).toEqual({ sent: 1, notApplied: 0, waiting: 0 });
+    expect(sends).toBe(1);
+  });
+
+  it("tries a move once more when someone saved the ticket between the read and the send", async () => {
+    const { store } = fakeStore([startWork("t1")]);
+    const reads = ["05:00", "05:01", "05:01"];
+    const sent: unknown[] = [];
+    const api = fakeApi({
+      readTicket: async () => ({ ...detail("ASSIGNED"), updatedAt: reads.shift()! }),
+      move: async (_id, body) => {
+        sent.push(body.lastUpdatedAt);
+        if (sent.length === 1) throw stale();
+        return detail("IN_PROGRESS");
+      },
+    });
+    expect(await replayPass(OWNER, store, api, NOW)).toEqual({ sent: 1, notApplied: 0, waiting: 0 });
+    expect(sent).toEqual(["05:00", "05:01"]);
+  });
+
+  it("keeps a refusal that no edit explains", async () => {
+    const { store } = fakeStore([startWork("t1")]);
+    let sends = 0;
+    const api = fakeApi({
+      move: async () => {
+        sends += 1;
+        throw stale();
+      },
+    });
+    expect(await replayPass(OWNER, store, api, NOW)).toEqual({ sent: 0, notApplied: 1, waiting: 0 });
+    expect(sends).toBe(1);
+  });
+});

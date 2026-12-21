@@ -1,3 +1,4 @@
+import { sessionEpoch } from '../../services/mobileAuthRefresh';
 import { vrmsApi } from '../api/client';
 import { outboxStore } from '../repositories/outbox';
 import type { TicketDetail, TimePauseResponse, TimeStartResponse, TimeSwitched } from '../types';
@@ -150,11 +151,19 @@ export function syncNow(owner: string): Promise<PassResult> {
     again = true;
     return running;
   }
+  // A ticket answered after sign out is not saved: it would outlive the person on this phone
+  const epoch = sessionEpoch();
+  const store: typeof outboxStore = {
+    ...outboxStore,
+    async saveDetail(rowOwner, detail) {
+      if (sessionEpoch() === epoch) await outboxStore.saveDetail(rowOwner, detail);
+    },
+  };
   running = (async () => {
     let total: PassResult = { sent: 0, notApplied: 0, waiting: 0 };
     do {
       again = false;
-      const pass = await replayPass(owner, outboxStore, liveApi);
+      const pass = await replayPass(owner, store, liveApi);
       total = {
         sent: total.sent + pass.sent,
         notApplied: total.notApplied + pass.notApplied,
