@@ -1,4 +1,5 @@
 import type { RosterRow } from "../logic/decisions";
+import { lateCount, openRows } from "../logic/openTickets";
 import { buildTeam, checkedLine, jobState, lateSpan, type TeamTicket } from "../logic/team";
 
 const now = new Date("2026-12-04T15:20:00");
@@ -52,4 +53,18 @@ test("a checked job names its mechanic once the server sends one", () => {
   const row = { id: "1", vehiclePlate: "KAB 1093", vehicleModel: "Isuzu", verifiedAt: at("11:20"), closedAt: null };
   expect(checkedLine(row, now)).toBe("Verified by you 11:20");
   expect(checkedLine({ ...row, mechanics: [{ id: "ana", name: "Ana Reyes" }] }, now)).toBe("Ana · verified by you 11:20");
+});
+
+// Spec 0049, AC-14 and the server's isLate: Team and the Late list it opens use one rule
+test("a held ticket is late by its hold's date, not its due date, and Pending approval is never late", () => {
+  const held = (id: string, expectedAt: string, more: Partial<TeamTicket> = {}) =>
+    job(id, ["juan"], { status: "ON_HOLD", dueAt: at("10:00"), hold: { reasonName: "Waiting for parts", startedAt: at("09:00"), expectedAt, decision: "CONFIRMED", late: false }, ...more });
+  const notLate = buildTeam(roster, [held("h1", at("17:00")), job("p1", ["ana"], { status: "PENDING_APPROVAL", dueAt: at("10:00") })], "auth-chief", now);
+  expect(notLate.stats.late).toBe(0);
+  expect(notLate.people.find((one) => one.name === "Juan")?.chip.text).toBe("On hold");
+  const late = buildTeam(roster, [held("h2", at("13:20"))], "auth-chief", now);
+  expect(late.stats.late).toBe(1);
+  expect(late.people[0].chip).toEqual({ text: "Late 2 h", tone: "late" });
+  expect(openRows([held("h1", at("17:00")), held("h2", at("13:20"))], "late", "", now).map((one) => one.id)).toEqual(["h2"]);
+  expect(lateCount([held("h1", at("17:00")), held("h2", at("13:20"))], now)).toBe(1);
 });

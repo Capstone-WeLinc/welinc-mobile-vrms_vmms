@@ -25,15 +25,18 @@ const GROUPS: { key: SearchTab; title: string }[] = [
   { key: 'done', title: 'Done' },
 ];
 
+const NONE: TicketView[] = [];
+
 export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
   const { userId, offline, permissions } = useVrmsSession();
   const insets = useSafeAreaInsets();
   const [term, setTerm] = useState('');
   const [entries, setEntries] = useState<{ ticket: TicketView; lists: string[] }[]>([]);
-  const [server, setServer] = useState<TicketView[]>([]);
+  // Each answer keeps the word it was asked for; it is used only while that word is still typed
+  const [server, setServer] = useState<{ term: string; hits: TicketView[] } | null>(null);
   const [serverOffline, setServerOffline] = useState(false);
   // A chief (ticket.view_all) also finds anyone's open ticket by plate, as the web's All open
-  const [openHits, setOpenHits] = useState<TicketView[]>([]);
+  const [openHits, setOpenHits] = useState<{ term: string; hits: TicketView[] } | null>(null);
   const seesAll = showsOpenList(permissions);
   const latest = useRef(0);
 
@@ -50,35 +53,40 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
         .get<TicketPage>('/vrms/repairs/history', { params: { search: trimmed, page: 1, limit: 20 } })
         .then(({ data }) => {
           if (request === latest.current) {
-            setServer(data.data);
+            setServer({ term: trimmed, hits: data.data });
             setServerOffline(false);
           }
         })
         .catch((error: unknown) => {
-          if (request === latest.current && isOfflineError(error)) setServerOffline(true);
+          if (request !== latest.current) return;
+          if (isOfflineError(error)) setServerOffline(true);
+          setServer({ term: trimmed, hits: [] });
         });
       if (seesAll) {
         vrmsApi
           .get<TicketPage>('/vrms/repairs', { params: openSearchParams(trimmed) })
           .then(({ data }) => {
-            if (request === latest.current) setOpenHits(data.data);
+            if (request === latest.current) setOpenHits({ term: trimmed, hits: data.data });
           })
           .catch(() => {
-            if (request === latest.current) setOpenHits([]);
+            if (request === latest.current) setOpenHits({ term: trimmed, hits: [] });
           });
       }
     }, 300);
     return () => clearTimeout(timer);
   }, [offline, seesAll, term]);
 
-  const result: SearchResult = useMemo(
-    () =>
-      mergeServerDone(searchCache(entries, term), term.trim().length >= 2 && !offline ? server : []),
-    [entries, offline, server, term],
-  );
+  const trimmedTerm = term.trim();
+  const online = trimmedTerm.length >= 2 && !offline;
+  const serverHits = (online && server?.term === trimmedTerm ? server.hits : null) ?? NONE;
+  const openHitsNow = (online && openHits?.term === trimmedTerm ? openHits.hits : null) ?? NONE;
+  // Waiting for the server's answer to this word: no "No matches" yet
+  const searching = online && (server?.term !== trimmedTerm || (seesAll && openHits?.term !== trimmedTerm));
+
+  const result: SearchResult = useMemo(() => mergeServerDone(searchCache(entries, term), serverHits), [entries, serverHits, term]);
   const others = useMemo(
-    () => (term.trim().length >= 2 && !offline ? otherOpenHits([...result.toDo, ...result.waiting, ...result.done], openHits) : []),
-    [offline, openHits, result, term],
+    () => (online ? otherOpenHits([...result.toDo, ...result.waiting, ...result.done], openHitsNow) : []),
+    [online, openHitsNow, result],
   );
   const total = result.toDo.length + result.waiting.length + result.done.length + others.length;
   const open = (ticket: TicketView) => navigation.navigate('Ticket', { ticketId: ticket.id, from: 'Repairs' });
@@ -123,7 +131,8 @@ export function SearchScreen({ navigation }: RepairsScreenProps<'Search'>) {
             </Row>
           </Card>
         ) : null}
-        {term.trim() && total === 0 ? <EmptyState icon={SearchIcon} title="No matches" body="Try the plate or the repair number." /> : null}
+        {searching && total === 0 ? <Text style={styles.searching} accessibilityLiveRegion="polite">Searching…</Text> : null}
+        {term.trim() && total === 0 && !searching ? <EmptyState icon={SearchIcon} title="No matches" body="Try the plate or the repair number." /> : null}
         {GROUPS.filter((group) => result[group.key].length > 0).map((group) => (
           <View key={group.key}>
             <SectionHead title={group.title} count={result[group.key].length} />
@@ -204,6 +213,7 @@ const styles = StyleSheet.create({
   input: { flex: 1, fontSize: 15, color: ui.ink, paddingVertical: 8 },
   offline: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingBottom: 4 },
   offlineText: { fontSize: 13, color: ui.muted },
+  searching: { fontSize: 14, color: ui.muted, paddingHorizontal: 20, paddingTop: 16 },
   inset: { marginHorizontal: 16 },
   line: { fontSize: 14, color: ui.body, marginTop: 2 },
   done: { fontSize: 13, color: ui.ok, marginTop: 4, fontWeight: '600' },

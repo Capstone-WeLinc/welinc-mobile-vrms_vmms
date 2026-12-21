@@ -121,11 +121,22 @@ function lastSyncedText(iso: string, now: Date): string | null {
   return `Last synced ${days} ${days === 1 ? "day" : "days"} ago`;
 }
 
+/** The Manila calendar day of an instant, as YYYY-MM-DD. */
+function manilaDay(now: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
 /** The row's right side: "2 days late" in red, "17:00" or "Today" in amber; nothing for work in progress. */
 export function todayPill(row: Pick<TodayRow, "system" | "band" | "at">, now: Date): { text: string; tone: "late" | "soon" } | null {
   const due = row.at ? new Date(row.at) : null;
   const valid = due !== null && !Number.isNaN(due.getTime());
   if (row.band === 0) {
+    // A work order is due on a calendar day: late by Manila days, as the Maintenance list counts
+    if (row.system === "VMMS" && row.at && /^\d{4}-\d{2}-\d{2}/.test(row.at)) {
+      const days = Math.round((Date.parse(manilaDay(now)) - Date.parse(row.at.slice(0, 10))) / 86_400_000);
+      if (days < 1) return { text: "Late", tone: "late" };
+      return { text: `${days} ${days === 1 ? "day" : "days"} late`, tone: "late" };
+    }
     if (!valid) return { text: "Late", tone: "late" };
     const hours = Math.floor((now.getTime() - due.getTime()) / 3_600_000);
     if (hours < 1) return { text: "Late", tone: "late" };
