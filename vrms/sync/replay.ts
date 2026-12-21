@@ -39,7 +39,11 @@ export interface OutboxStore {
   dueTickets(owner: string, now: string): Promise<string[]>;
   /** This ticket's `waiting` rows, oldest first. */
   waitingRows(owner: string, ticketId: string): Promise<OutboxRow[]>;
-  markSending(id: string): Promise<void>;
+  /**
+   * Marks the row as sending and answers it as it is now, since the person can change or cancel a
+   * waiting row after the pass read it. `null`: it is gone, so nothing is sent.
+   */
+  markSending(id: string): Promise<OutboxRow | null | void>;
   /** Sent or counted done: the row and its file go, the ticket's count follows. */
   remove(row: OutboxRow): Promise<void>;
   retryLater(id: string, attempts: number, at: string, error: string): Promise<void>;
@@ -147,7 +151,7 @@ async function replayTicket(
   let moveFailed = false;
   const failedEntryIds = new Set<string>();
   for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index]!;
+    let row = rows[index]!;
     // AC-6 & spec 0039 AC-13: a move or time row after a move that was not applied is not applied either
     if (moveFailed && (row.kind === 'ticket.status' || row.kind === 'time.start' || row.kind === 'time.pause' || HOLD_KINDS.has(row.kind))) {
       await store.notApplied(row.id, LATER_MOVE_REASON);
@@ -163,7 +167,12 @@ async function replayTicket(
         continue;
       }
     }
-    await store.markSending(row.id);
+    const current = await store.markSending(row.id);
+    if (current === null) continue;
+    if (current) {
+      row = current;
+      rows[index] = current;
+    }
     try {
       const outcome = await sendRow(owner, row, rows, index, store, api);
       if (outcome.kind === 'not_applied') {

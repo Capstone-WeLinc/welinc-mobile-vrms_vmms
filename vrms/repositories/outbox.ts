@@ -222,6 +222,7 @@ export const outboxStore: OutboxStore = {
       new Date().toISOString(),
       id,
     );
+    return (await database.getFirstAsync<OutboxRow>('SELECT * FROM sync_outbox WHERE id = ?', id)) ?? null;
   },
   async remove(row) {
     const database = await vrmsDb();
